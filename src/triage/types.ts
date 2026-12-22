@@ -115,10 +115,15 @@ export interface TriageListDocumentV1 {
 }
 
 const TRIAGE_STATUS_SET = new Set<string>(TRIAGE_STATUSES);
+const TRIAGE_SEVERITY_SET = new Set<string>(TRIAGE_SEVERITIES);
 const UNSAFE_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 export function isTriageStatus(value: unknown): value is TriageStatusV1 {
   return typeof value === 'string' && TRIAGE_STATUS_SET.has(value);
+}
+
+export function isTriageSeverity(value: unknown): value is TriageSeverityV1 {
+  return typeof value === 'string' && TRIAGE_SEVERITY_SET.has(value);
 }
 
 function sanitizeOptionalUrl(url: string | undefined): string | undefined {
@@ -132,20 +137,42 @@ function sanitizeOptionalUrl(url: string | undefined): string | undefined {
   return trimmed;
 }
 
+function sanitizeMetaValue(
+  value: unknown,
+  seen: WeakMap<object, unknown>,
+): unknown {
+  if (value === null || typeof value !== 'object') {
+    return value;
+  }
+  if (seen.has(value)) {
+    return seen.get(value);
+  }
+  if (Array.isArray(value)) {
+    const cleanArray: unknown[] = [];
+    seen.set(value, cleanArray);
+    for (const entry of value) {
+      cleanArray.push(sanitizeMetaValue(entry, seen));
+    }
+    return cleanArray;
+  }
+  const cleanObject: Record<string, unknown> = {};
+  seen.set(value, cleanObject);
+  for (const [key, entry] of Object.entries(value)) {
+    if (UNSAFE_KEYS.has(key)) {
+      continue;
+    }
+    cleanObject[key] = sanitizeMetaValue(entry, seen);
+  }
+  return cleanObject;
+}
+
 function sanitizeMeta(
   meta: Readonly<Record<string, unknown>> | undefined,
 ): Record<string, unknown> | undefined {
   if (!meta || typeof meta !== 'object') {
     return undefined;
   }
-  const copy: Record<string, unknown> = {};
-  for (const [key, value] of Object.entries(meta)) {
-    if (UNSAFE_KEYS.has(key)) {
-      continue;
-    }
-    copy[key] = value;
-  }
-  return copy;
+  return sanitizeMetaValue(meta, new WeakMap()) as Record<string, unknown>;
 }
 
 function normalizeEvidence(
@@ -249,7 +276,7 @@ export function normalizeTriageItem(item: TriageItemV1): TriageItemV1 {
   } = {
     id: item.id,
     title: item.title,
-    status: item.status,
+    status: isTriageStatus(item.status) ? item.status : 'open',
   };
 
   const externalRef = normalizeExternalRef(item);
@@ -278,7 +305,7 @@ export function normalizeTriageItem(item: TriageItemV1): TriageItemV1 {
     normalized.summary = item.summary;
   }
 
-  if (item.severity !== undefined) {
+  if (isTriageSeverity(item.severity)) {
     normalized.severity = item.severity;
   }
 

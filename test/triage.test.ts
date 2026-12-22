@@ -439,4 +439,108 @@ describe('renderTriageListHtml & getTriageListCss', () => {
     expect(css).not.toContain('dynacom.dev');
     expect(css).not.toContain('t3.widget.v1');
   });
+
+  it('sanitizes invalid severity and status values against XSS payloads', () => {
+    const payload = '"><img src=x onerror=alert(1)>';
+    const normalized = normalizeTriageItem({
+      id: 'xss-enum',
+      title: 'Enum XSS',
+      status: payload as TriageItemV1['status'],
+      severity: payload as NonNullable<TriageItemV1['severity']>,
+    });
+
+    expect(normalized.status).toBe('open');
+    expect(normalized.severity).toBeUndefined();
+
+    const html = renderTriageListHtml({
+      items: [
+        {
+          id: 'xss-enum',
+          title: 'Enum XSS',
+          status: payload as TriageItemV1['status'],
+          severity: payload as NonNullable<TriageItemV1['severity']>,
+          evidence: [
+            {
+              label: 'Shot',
+              image_url: 'https://example.org/shot.png',
+            },
+          ],
+        },
+      ],
+    });
+
+    expect(html).not.toContain('<img src=x');
+    expect(html).not.toContain('onerror=');
+    expect(html).toContain('data-as-status="open"');
+    expect(html).toContain('referrerpolicy="no-referrer"');
+  });
+
+  it('ignores inherited Object.prototype keys as statusOverrides', () => {
+    const controller = createTriageListController({
+      surfaceId: 'proto-check',
+      items: [
+        { id: 'constructor', title: 'Ctor', status: 'open' },
+        { id: '__proto__', title: 'Proto', status: 'open' },
+        { id: 'toString', title: 'ToStr', status: 'open' },
+      ],
+    });
+
+    expect(controller.getItem('constructor')?.status).toBe('open');
+    expect(controller.getItem('__proto__')?.status).toBe('open');
+    expect(controller.getItem('toString')?.status).toBe('open');
+  });
+
+  it('catches rejected saveState promises on fire-and-forget updates', async () => {
+    const errors: unknown[] = [];
+    const controller = createTriageListController({
+      surfaceId: 'persist-err',
+      items: [{ id: 'a', title: 'Item A', status: 'open' }],
+      stateStore: {
+        loadState: () => null,
+        saveState: () => Promise.reject(new Error('disk full')),
+      },
+      onPersistenceError: (error) => {
+        errors.push(error);
+      },
+    });
+
+    controller.toggleSelect('a');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(errors).toHaveLength(1);
+    expect((errors[0] as Error).message).toBe('disk full');
+  });
+
+  it('recursively strips unsafe keys from meta and guards against cycles', () => {
+    const nested: Record<string, unknown> = { ok: true };
+    Object.defineProperty(nested, '__proto__', {
+      value: { polluted: true },
+      enumerable: true,
+    });
+    nested['constructor'] = { bad: true };
+    nested['prototype'] = { bad: true };
+    nested['self'] = nested;
+
+    const normalized = normalizeTriageItem({
+      id: 'meta-1',
+      title: 'Meta test',
+      status: 'open',
+      meta: {
+        nested,
+        list: [nested, 'value'],
+      },
+    });
+
+    const outNested = normalized.meta?.['nested'] as Record<string, unknown>;
+    expect(outNested['ok']).toBe(true);
+    expect(Object.hasOwn(outNested, '__proto__')).toBe(false);
+    expect(Object.hasOwn(outNested, 'constructor')).toBe(false);
+    expect(Object.hasOwn(outNested, 'prototype')).toBe(false);
+    expect(outNested['self']).toBe(outNested);
+
+    const outList = normalized.meta?.['list'] as unknown[];
+    expect(outList[0]).toBe(outNested);
+    expect(outList[1]).toBe('value');
+  });
 });

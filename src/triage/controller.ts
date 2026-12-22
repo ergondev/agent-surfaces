@@ -32,6 +32,7 @@ export interface TriageListControllerOptions {
   readonly adapter?: SurfaceHostAdapterV1<TriageActionV1, TriageListStateV1>;
   readonly stateStore?: SurfaceStateStoreV1<TriageListStateV1>;
   readonly defaultGroup?: string;
+  readonly onPersistenceError?: (error: unknown) => void;
 }
 
 export interface TriageListController {
@@ -89,8 +90,8 @@ function dedupeStrings(values: readonly string[] | undefined): string[] {
 
 function sanitizeStatusOverrides(
   overrides: Readonly<Record<string, unknown>> | undefined,
-): Record<string, TriageStatusV1> {
-  const clean: Record<string, TriageStatusV1> = {};
+): Map<string, TriageStatusV1> {
+  const clean = new Map<string, TriageStatusV1>();
   if (!overrides || typeof overrides !== 'object') {
     return clean;
   }
@@ -99,20 +100,33 @@ function sanitizeStatusOverrides(
       continue;
     }
     if (isTriageStatus(value)) {
-      clean[key] = value;
+      clean.set(key, value);
     }
   }
   return clean;
 }
 
+function statusOverridesToRecord(
+  overrides: ReadonlyMap<string, TriageStatusV1>,
+): Record<string, TriageStatusV1> {
+  const record: Record<string, TriageStatusV1> = {};
+  for (const [key, value] of overrides.entries()) {
+    if (UNSAFE_KEYS.has(key)) {
+      continue;
+    }
+    record[key] = value;
+  }
+  return record;
+}
+
 function cloneState(state: {
   selectedIds: string[];
-  statusOverrides: Record<string, TriageStatusV1>;
+  statusOverrides: Map<string, TriageStatusV1>;
   collapsedGroups: string[];
 }): TriageListStateV1 {
   return {
     selectedIds: [...state.selectedIds],
-    statusOverrides: { ...state.statusOverrides },
+    statusOverrides: statusOverridesToRecord(state.statusOverrides),
     collapsedGroups: [...state.collapsedGroups],
   };
 }
@@ -120,7 +134,7 @@ function cloneState(state: {
 export function createTriageListController(
   options: TriageListControllerOptions,
 ): TriageListController {
-  const { surfaceId, adapter } = options;
+  const { surfaceId, adapter, onPersistenceError } = options;
   const store = options.stateStore ?? adapter?.stateStore;
   const defaultGroup = options.defaultGroup?.trim() || DEFAULT_TRIAGE_GROUP;
 
@@ -129,11 +143,11 @@ export function createTriageListController(
 
   const state: {
     selectedIds: string[];
-    statusOverrides: Record<string, TriageStatusV1>;
+    statusOverrides: Map<string, TriageStatusV1>;
     collapsedGroups: string[];
   } = {
     selectedIds: [],
-    statusOverrides: {},
+    statusOverrides: new Map(),
     collapsedGroups: [],
   };
 
@@ -178,8 +192,21 @@ export function createTriageListController(
     return store.saveState(surfaceId, cloneState(state));
   }
 
+  function persistStateFireAndForget(): void {
+    try {
+      const result = persistState();
+      if (isPromiseLike<void>(result)) {
+        void Promise.resolve(result).catch((error) => {
+          onPersistenceError?.(error);
+        });
+      }
+    } catch (error) {
+      onPersistenceError?.(error);
+    }
+  }
+
   function toEffectiveItem(item: TriageItemV1): TriageItemV1 {
-    const override = state.statusOverrides[item.id];
+    const override = state.statusOverrides.get(item.id);
     if (override === undefined || override === item.status) {
       return item;
     }
@@ -280,7 +307,7 @@ export function createTriageListController(
         state.selectedIds = [...state.selectedIds, itemId];
       }
 
-      void persistState();
+      persistStateFireAndForget();
       notify();
       return cloneState(state);
     },
@@ -298,7 +325,7 @@ export function createTriageListController(
         state.selectedIds = Array.from(selected);
       }
 
-      void persistState();
+      persistStateFireAndForget();
       notify();
       return cloneState(state);
     },
@@ -308,7 +335,7 @@ export function createTriageListController(
         return cloneState(state);
       }
       state.selectedIds = [];
-      void persistState();
+      persistStateFireAndForget();
       notify();
       return cloneState(state);
     },
@@ -323,7 +350,7 @@ export function createTriageListController(
         state.collapsedGroups = [...state.collapsedGroups, groupName];
       }
 
-      void persistState();
+      persistStateFireAndForget();
       notify();
       return cloneState(state);
     },
@@ -344,10 +371,7 @@ export function createTriageListController(
         };
       }
 
-      state.statusOverrides = {
-        ...state.statusOverrides,
-        [itemId]: status,
-      };
+      state.statusOverrides.set(itemId, status);
 
       await persistState();
       notify();

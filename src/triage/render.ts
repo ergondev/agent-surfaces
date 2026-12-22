@@ -82,7 +82,7 @@ function renderEvidenceItem(evidence: TriageEvidenceV1): string {
 
   if (evidence.image_url && isSafeSurfaceUrl(evidence.image_url)) {
     parts.push(
-      `<img class="as-triage-evidence-img" src="${escapeHtml(evidence.image_url)}" alt="${escapedLabel}" loading="lazy" decoding="async" />`,
+      `<img class="as-triage-evidence-img" src="${escapeHtml(evidence.image_url)}" alt="${escapedLabel}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`,
     );
   }
 
@@ -96,14 +96,20 @@ function renderTriageRow(
 ): string {
   const item = normalizeTriageItem(rawItem);
   const escapedId = escapeHtml(item.id);
-  const statusMod = STATUS_MODIFIER[effectiveStatus];
-  const statusLabel = STATUS_LABELS[effectiveStatus];
+  const safeStatus = isTriageStatus(effectiveStatus) ? effectiveStatus : 'open';
+  const escapedStatus = escapeHtml(safeStatus);
+  const statusMod = escapeHtml(STATUS_MODIFIER[safeStatus]);
+  const statusLabel = escapeHtml(STATUS_LABELS[safeStatus]);
 
   const metaBadges: string[] = [];
 
   if (item.severity) {
+    const escapedSeverity = escapeHtml(item.severity);
+    const severityLabel = escapeHtml(
+      SEVERITY_LABELS[item.severity] ?? item.severity,
+    );
     metaBadges.push(
-      `<span class="as-chip as-triage-severity as-triage-severity--${item.severity}" data-as-severity="${item.severity}">${SEVERITY_LABELS[item.severity]}</span>`,
+      `<span class="as-chip as-triage-severity as-triage-severity--${escapedSeverity}" data-as-severity="${escapedSeverity}">${severityLabel}</span>`,
     );
   }
 
@@ -149,7 +155,7 @@ function renderTriageRow(
     .join('');
 
   return [
-    `<li class="as-triage-row${selected ? ' as-triage-row--selected' : ''}" data-as-item-id="${escapedId}" data-as-status="${effectiveStatus}">`,
+    `<li class="as-triage-row${selected ? ' as-triage-row--selected' : ''}" data-as-item-id="${escapedId}" data-as-status="${escapedStatus}">`,
     `<div class="as-triage-row-main">`,
     `<label class="as-triage-check-wrap">`,
     `<input type="checkbox" class="as-triage-checkbox" data-as-action="toggle-select" data-as-item-id="${escapedId}"${selected ? ' checked' : ''} aria-label="Select ${escapeHtml(item.title)}" />`,
@@ -157,7 +163,7 @@ function renderTriageRow(
     `<div class="as-triage-body">`,
     `<div class="as-triage-row-header">`,
     `<span class="as-triage-title">${escapeHtml(item.title)}</span>`,
-    `<span class="as-chip as-triage-status as-triage-status--${statusMod}" data-as-status="${effectiveStatus}">${statusLabel}</span>`,
+    `<span class="as-chip as-triage-status as-triage-status--${statusMod}" data-as-status="${escapedStatus}">${statusLabel}</span>`,
     `</div>`,
     metaBadges.length > 0
       ? `<div class="as-triage-meta">${metaBadges.join('')}</div>`
@@ -232,7 +238,9 @@ export function renderTriageListHtml(props: RenderTriageListProps): string {
       ? ''
       : `<ul class="as-triage-list">${items
           .map((item) => {
-            const override = statusOverrides[item.id];
+            const override = Object.hasOwn(statusOverrides, item.id)
+              ? statusOverrides[item.id]
+              : undefined;
             const effectiveStatus = isTriageStatus(override)
               ? override
               : item.status;
