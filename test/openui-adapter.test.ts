@@ -360,8 +360,39 @@ describe('renderOpenUiSurfaceDocument', () => {
     expect(fromOptions).toContain(
       'data-openui-header-field="subtitle">Options Flat Subtitle</div>',
     );
-    expect(fromOptions).toContain('data-openui-header-field="scope">env-scope</span>');
+    expect(fromOptions).not.toContain('data-openui-header-field="scope"');
     expect(fromOptions).toContain('data-openui-header-field="project">options-project</span>');
+  });
+
+  it('does not duplicate title into wrapper header for bare triage documents', () => {
+    const bareTriageHtml = renderOpenUiSurfaceDocument({
+      schema: TRIAGE_LIST_SCHEMA_ID,
+      title: 'Bare Triage Heading',
+      items: [createSampleTriageItem()],
+    });
+
+    expect(bareTriageHtml).not.toContain('<header class="as-openui-header">');
+    expect(bareTriageHtml.match(/Bare Triage Heading/g)).toHaveLength(1);
+  });
+
+  it('allows explicit empty or whitespace host options to suppress envelope header fields', () => {
+    const suppressed = renderOpenUiSurfaceDocument(
+      {
+        protocol: 'openui',
+        schema: TRIAGE_LIST_SCHEMA_ID,
+        scope: 'env-scope',
+        project: 'env-project',
+        payload: { items: [createSampleTriageItem()] },
+      },
+      {
+        scope: '   ',
+        project: '',
+      },
+    );
+
+    expect(suppressed).not.toContain('<header class="as-openui-header">');
+    expect(suppressed).not.toContain('env-scope');
+    expect(suppressed).not.toContain('env-project');
   });
 
   it('omits header element when header fields are absent or empty', () => {
@@ -414,6 +445,10 @@ describe('renderOpenUiSurfaceDocument', () => {
     expect(css).toContain('min-width: 0;');
     expect(css).toContain('overflow-x: clip;');
     expect(css).toContain('overflow-wrap: anywhere;');
+    expect(css).toContain('font-family: var(--as-font-sans);');
+    expect(css).toContain('border: 1px solid var(--as-border-hairline);');
+    expect(css).toContain('border-radius: var(--as-radius-sm, 6px);');
+    expect(css).not.toContain('var(--as-border,');
     expect(css).not.toMatch(/max-height\s*:/i);
     expect(css).not.toMatch(/overflow-y\s*:\s*(?:auto|scroll)/i);
 

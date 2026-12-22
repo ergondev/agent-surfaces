@@ -248,11 +248,20 @@ function resolveHeaderField(
     ? envelope['header']
     : undefined;
 
+  if (typeof optionsHeader?.[field] === 'string') {
+    return normalizeHeaderValue(optionsHeader[field]);
+  }
+  if (typeof options?.[field] === 'string') {
+    return normalizeHeaderValue(options[field]);
+  }
+
+  const hasPayload = 'payload' in envelope && envelope['payload'] !== undefined;
+
   return (
-    normalizeHeaderValue(optionsHeader?.[field]) ??
-    normalizeHeaderValue(options?.[field]) ??
     normalizeHeaderValue(envelopeHeader?.[field]) ??
-    normalizeHeaderValue(envelope[field])
+    (hasPayload || field !== 'title'
+      ? normalizeHeaderValue(envelope[field])
+      : undefined)
   );
 }
 
@@ -331,6 +340,7 @@ export function getOpenUiWrapperCss(): string {
   min-width: 0;
   overflow-x: clip;
   overflow-wrap: anywhere;
+  font-family: var(--as-font-sans);
 }
 
 .as-openui-surface *,
@@ -349,10 +359,11 @@ export function getOpenUiWrapperCss(): string {
   min-width: 0;
   padding: 0.625rem 0.75rem;
   margin-bottom: 0.5rem;
-  border: 1px solid var(--as-border, rgba(148, 163, 184, 0.24));
+  border: 1px solid var(--as-border-hairline);
   border-radius: var(--as-radius-md, 0.5rem);
   background: var(--as-bg-surface, transparent);
   color: var(--as-text-primary, inherit);
+  font-family: var(--as-font-sans);
   overflow-wrap: anywhere;
 }
 
@@ -368,6 +379,7 @@ export function getOpenUiWrapperCss(): string {
 .as-openui-header-project {
   max-width: 100%;
   min-width: 0;
+  border-radius: var(--as-radius-sm, 6px);
   overflow-wrap: anywhere;
   word-break: break-word;
   white-space: normal;
