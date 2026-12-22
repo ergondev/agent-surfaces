@@ -33,6 +33,8 @@ const REQUIRED_SUBPATHS = [
   './adapters/ag-ui',
 ] as const;
 
+const REQUIRED_CSS_SUBPATHS = ['./tokens.css', './core/tokens.css'] as const;
+
 describe('@ergondev/agent-surfaces subpath exports', () => {
   it('declares all required subpaths in package.json exports', () => {
     expect(packageJson.name).toBe('@ergondev/agent-surfaces');
@@ -46,6 +48,11 @@ describe('@ergondev/agent-surfaces subpath exports', () => {
         expect(entry.import.endsWith('.js')).toBe(true);
         expect(entry.types.endsWith('.d.ts')).toBe(true);
       }
+    }
+
+    for (const cssSubpath of REQUIRED_CSS_SUBPATHS) {
+      const entry = packageJson.exports[cssSubpath];
+      expect(entry).toBe('./dist/core/tokens.css');
     }
   });
 
@@ -101,6 +108,10 @@ describe('@ergondev/agent-surfaces subpath exports', () => {
 
   it('re-exports every surface and adapter module from the root entry', () => {
     expect(rootModule.CORE_SURFACE_METADATA).toEqual(coreModule.CORE_SURFACE_METADATA);
+    expect(rootModule.createMemoryStateStore).toBe(coreModule.createMemoryStateStore);
+    expect(rootModule.AS_CSS_TOKENS).toEqual(coreModule.AS_CSS_TOKENS);
+    expect(rootModule.getBaseTokensCss).toBe(coreModule.getBaseTokensCss);
+    expect(rootModule.CORE_JSON_SCHEMAS).toEqual(coreModule.CORE_JSON_SCHEMAS);
     expect(rootModule.TRIAGE_SURFACE_METADATA).toEqual(triageModule.TRIAGE_SURFACE_METADATA);
     expect(rootModule.CHOICE_SURFACE_METADATA).toEqual(choiceModule.CHOICE_SURFACE_METADATA);
     expect(rootModule.OPENUI_ADAPTER_METADATA).toEqual(openuiModule.OPENUI_ADAPTER_METADATA);
@@ -128,6 +139,16 @@ describe('@ergondev/agent-surfaces subpath exports', () => {
           : `${packageJson.name}/${subpath.slice(2)}`;
       const loaded = (await import(specifier)) as Record<string, unknown>;
       expect(Object.keys(loaded).length).toBeGreaterThan(0);
+    }
+
+    for (const cssSubpath of REQUIRED_CSS_SUBPATHS) {
+      const entry = packageJson.exports[cssSubpath];
+      if (typeof entry !== 'string') {
+        throw new Error(`Expected string CSS export for ${cssSubpath}`);
+      }
+      const cssPath = resolve(repoRoot, entry);
+      expect(existsSync(cssPath)).toBe(true);
+      expect(readFileSync(cssPath, 'utf8')).toBe(coreModule.getBaseTokensCss());
     }
   });
 });
