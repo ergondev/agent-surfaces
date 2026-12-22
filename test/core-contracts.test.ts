@@ -12,6 +12,7 @@ import {
   SURFACE_THEME_MODE_JSON_SCHEMA,
   createMemoryStateStore,
   createSurfaceActionEnvelope,
+  isSafeSurfaceUrl,
   type SurfaceActionEnvelopeV1,
   type SurfaceDispatchResultV1,
   type SurfaceHostAdapterV1,
@@ -90,6 +91,70 @@ describe('createMemoryStateStore', () => {
 
     loaded?.expandedIds?.push('row-3');
     expect(store.loadState('surface-1')?.expandedIds).toEqual(['row-1']);
+  });
+
+  it('drops unsafe prototype keys and keeps state isolated after __proto__ payloads', () => {
+    const store = createMemoryStateStore<Record<string, unknown>>();
+    const topLevelPayload = JSON.parse('{"x":1,"__proto__":{"isAdmin":true}}') as Record<
+      string,
+      unknown
+    >;
+    const nestedPayload = JSON.parse(
+      '{"nested":{"ok":true,"__proto__":{"isAdmin":true}}}',
+    ) as Record<string, unknown>;
+
+    store.saveState('surface-proto', { ...topLevelPayload, ...nestedPayload });
+    const firstLoad = store.loadState('surface-proto');
+
+    expect(firstLoad).toEqual({ x: 1, nested: { ok: true } });
+    expect((firstLoad as Record<string, unknown>)['isAdmin']).toBeUndefined();
+    expect(
+      ((firstLoad as Record<string, unknown>)['nested'] as Record<string, unknown>)['isAdmin'],
+    ).toBeUndefined();
+    expect(({} as Record<string, unknown>)['isAdmin']).toBeUndefined();
+    expect(Object.prototype.hasOwnProperty.call(firstLoad, '__proto__')).toBe(false);
+
+    if (firstLoad) {
+      firstLoad['x'] = 999;
+      (firstLoad['nested'] as Record<string, unknown>)['ok'] = false;
+    }
+
+    const secondLoad = store.loadState('surface-proto');
+    expect(secondLoad).toEqual({ x: 1, nested: { ok: true } });
+  });
+
+  it('handles cyclic objects without throwing RangeError', () => {
+    const store = createMemoryStateStore<Record<string, unknown>>();
+    const cyclic: Record<string, unknown> = { name: 'node' };
+    cyclic['self'] = cyclic;
+
+    expect(() => store.saveState('surface-cyclic', cyclic)).not.toThrow();
+    const loaded = store.loadState('surface-cyclic');
+    expect(loaded?.['name']).toBe('node');
+    expect(loaded?.['self']).toBe(loaded);
+  });
+});
+
+describe('isSafeSurfaceUrl', () => {
+  it('allows https, http, and mailto URLs', () => {
+    expect(isSafeSurfaceUrl('https://example.org/docs')).toBe(true);
+    expect(isSafeSurfaceUrl('http://example.org/path?a=1#top')).toBe(true);
+    expect(isSafeSurfaceUrl('mailto:team@example.org')).toBe(true);
+    expect(isSafeSurfaceUrl('  HTTPS://example.org  ')).toBe(true);
+  });
+
+  it('rejects unsafe schemes, relative paths, empty strings, and control characters', () => {
+    expect(isSafeSurfaceUrl('javascript:alert(1)')).toBe(false);
+    expect(isSafeSurfaceUrl('JAVASCRIPT:alert(1)')).toBe(false);
+    expect(isSafeSurfaceUrl('data:text/html,<script>alert(1)</script>')).toBe(false);
+    expect(isSafeSurfaceUrl('vbscript:msgbox(1)')).toBe(false);
+    expect(isSafeSurfaceUrl('file:///etc/passwd')).toBe(false);
+    expect(isSafeSurfaceUrl('/relative/path')).toBe(false);
+    expect(isSafeSurfaceUrl('')).toBe(false);
+    expect(isSafeSurfaceUrl('   ')).toBe(false);
+    expect(isSafeSurfaceUrl('https://example.org/\nfoo')).toBe(false);
+    expect(isSafeSurfaceUrl('java\tscript:alert(1)')).toBe(false);
+    expect(isSafeSurfaceUrl('https://example.org/\u0000bad')).toBe(false);
   });
 });
 

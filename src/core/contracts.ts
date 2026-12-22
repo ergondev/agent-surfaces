@@ -70,18 +70,66 @@ export interface SurfaceHostAdapterV1<
   dispatch(
     action: TAction,
   ): Promise<SurfaceDispatchResultV1 | void> | SurfaceDispatchResultV1 | void;
+  /**
+   * Opens an external link requested by a surface.
+   * Hosts must validate `url` against an allowlist such as `isSafeSurfaceUrl`
+   * before navigating or launching an external handler.
+   */
   openLink?(url: string): Promise<void> | void;
   readonly stateStore?: SurfaceStateStoreV1<TState>;
   readonly capabilities?: SurfaceHostCapabilitiesV1;
 }
 
-function cloneValue<T>(value: T): T {
+const SAFE_SURFACE_URL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:']);
+const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+export function isSafeSurfaceUrl(url: string): boolean {
+  if (typeof url !== 'string') {
+    return false;
+  }
+
+  if (/[\u0000-\u001f\u007f]/.test(url)) {
+    return false;
+  }
+
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return false;
+  }
+
+  const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
+  if (!match || !match[1]) {
+    return false;
+  }
+
+  const protocol = `${match[1].toLowerCase()}:`;
+  if (!SAFE_SURFACE_URL_PROTOCOLS.has(protocol)) {
+    return false;
+  }
+
+  if (protocol === 'http:' || protocol === 'https:') {
+    return /^https?:\/\/[^/\s]+/i.test(trimmed);
+  }
+
+  return trimmed.length > protocol.length;
+}
+
+function cloneValue<T>(value: T, seen = new WeakMap<object, unknown>()): T {
   if (value === null || typeof value !== 'object') {
     return value;
   }
 
+  if (seen.has(value)) {
+    return seen.get(value) as T;
+  }
+
   if (Array.isArray(value)) {
-    return value.map((item) => cloneValue(item)) as unknown as T;
+    const copy: unknown[] = [];
+    seen.set(value, copy);
+    for (const item of value) {
+      copy.push(cloneValue(item, seen));
+    }
+    return copy as unknown as T;
   }
 
   if (value instanceof Date) {
@@ -94,8 +142,12 @@ function cloneValue<T>(value: T): T {
   }
 
   const copy: Record<string, unknown> = {};
+  seen.set(value, copy);
   for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    copy[key] = cloneValue(entry);
+    if (UNSAFE_OBJECT_KEYS.has(key)) {
+      continue;
+    }
+    copy[key] = cloneValue(entry, seen);
   }
   return copy as T;
 }
