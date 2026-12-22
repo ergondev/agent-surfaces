@@ -1,0 +1,59 @@
+{
+  "name": "@ergondev/agent-surfaces",
+  "version": "0.1.0",
+  "description": "Host-agnostic dynamic agentic UI surface kit for A2UI, AG-UI, OpenUI, Choice UI, and TriageList.",
+  "license": "MIT",
+  "type": "module",
+  "sideEffects": false,
+  "packageManager": "pnpm@10.34.9",
+  "engines": {
+    "node": ">=20"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    },
+    "./triage": {
+      "types": "./dist/triage/index.d.ts",
+      "import": "./dist/triage/index.js"
+    },
+    "./choice": {
+      "types": "./dist/choice/index.d.ts",
+      "import": "./dist/choice/index.js"
+    },
+    "./adapters/openui": {
+      "types": "./dist/adapters/openui/index.d.ts",
+      "import": "./dist/adapters/openui/index.js"
+    },
+    "./adapters/a2ui": {
+      "types": "./dist/adapters/a2ui/index.d.ts",
+      "import": "./dist/adapters/a2ui/index.js"
+    },
+    "./adapters/ag-ui": {
+      "types": "./dist/adapters/ag-ui/index.d.ts",
+      "import": "./dist/adapters/ag-ui/index.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.build.json",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
