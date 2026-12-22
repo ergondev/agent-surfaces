@@ -84,6 +84,15 @@ function parseTriageAction(
       }
       items.push(sanitized);
     }
+    if (
+      itemIds.length !== items.length ||
+      itemIds.some((id, index) => id !== items[index]?.id)
+    ) {
+      return fail(
+        'INVALID_ACTION_PAYLOAD',
+        'action_now item_ids must match items[].id in order',
+      );
+    }
     const note = context['note'];
     if (note !== undefined && typeof note !== 'string') {
       return fail('INVALID_ACTION_PAYLOAD', 'action_now note must be a string');
@@ -121,6 +130,9 @@ function parseTriageAction(
     const item = parseAndSanitizeTriageItem(rawItem);
     if (!item) {
       return fail('INVALID_ACTION_PAYLOAD', 'discuss requires a valid triage item');
+    }
+    if (itemId !== item.id) {
+      return fail('INVALID_ACTION_PAYLOAD', 'discuss item_id must match item.id');
     }
     if (typeof mode !== 'string' || !DISCUSS_MODE_SET.has(mode)) {
       return fail('INVALID_ACTION_PAYLOAD', 'discuss mode must be "draft" or "send"');
@@ -165,6 +177,15 @@ function parseChoiceAction(
         return fail('INVALID_ACTION_PAYLOAD', 'select_option contains an invalid choice option');
       }
       options.push(sanitized);
+    }
+    if (
+      optionIds.length !== options.length ||
+      optionIds.some((id, index) => id !== options[index]?.id)
+    ) {
+      return fail(
+        'INVALID_ACTION_PAYLOAD',
+        'select_option option_ids must match options[].id in order',
+      );
     }
     const note = context['note'];
     if (note !== undefined && typeof note !== 'string') {
@@ -268,6 +289,25 @@ export function parseA2uiUserAction(event: unknown): A2UiParseResult {
     return fail('MALFORMED_EVENT', 'A2UI userAction context must be a plain object');
   }
   const context: Record<string, unknown> = rawContext ?? {};
+
+  const surfaceIdCandidates: unknown[] = [
+    event !== rawPayload ? event['surfaceId'] : undefined,
+    event !== rawPayload ? event['surface_id'] : undefined,
+    rawPayload['surface_id'],
+    context['surfaceId'],
+    context['surface_id'],
+  ];
+  for (const candidate of surfaceIdCandidates) {
+    if (candidate === undefined) {
+      continue;
+    }
+    if (!isNonEmptyString(candidate) || isUnsafeKey(candidate) || candidate !== surfaceId) {
+      return fail(
+        'INVALID_ACTION_PAYLOAD',
+        'A2UI surfaceId conflicts with nested or outer surfaceId/surface_id',
+      );
+    }
+  }
 
   const sourceComponentId =
     typeof rawPayload['sourceComponentId'] === 'string' &&

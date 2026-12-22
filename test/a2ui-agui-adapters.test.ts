@@ -359,11 +359,14 @@ describe('AG-UI protocol adapter', () => {
 
   it('parses and dispatches AG-UI CUSTOM and TOOL_CALL_RESULT action events', async () => {
     const envelopes: SurfaceActionEnvelopeV1<string, TriageActionV1 | ChoiceActionV1>[] = [];
-    const dispatcher = createAgUiActionDispatcher({
-      dispatch(action) {
-        envelopes.push(action);
+    const dispatcher = createAgUiActionDispatcher(
+      {
+        dispatch(action) {
+          envelopes.push(action);
+        },
       },
-    });
+      { allowedToolCallIds: new Set(['tc-99']) },
+    );
 
     const customDispatch = await dispatcher.dispatch({
       type: 'CUSTOM',
@@ -436,7 +439,10 @@ describe('AG-UI protocol adapter', () => {
     }
 
     const dispatchSpy = vi.fn();
-    const dispatcher = createAgUiActionDispatcher({ dispatch: dispatchSpy });
+    const dispatcher = createAgUiActionDispatcher(
+      { dispatch: dispatchSpy },
+      { allowedToolCallIds: new Set(['tc-allowed']) },
+    );
 
     const pollutedCustom = JSON.parse(
       '{"type":"CUSTOM","name":"agent-surfaces.action","value":{"surfaceId":"t1","__proto__":{"pwn":true},"action":{"type":"set_status","item_id":"i1","status":"fixed"}}}',
@@ -447,6 +453,7 @@ describe('AG-UI protocol adapter', () => {
 
     const pollutedToolResult = await dispatcher.dispatch({
       type: 'TOOL_CALL_RESULT',
+      toolCallId: 'tc-allowed',
       content: '{"surface_id":"c1","type":"dismiss","constructor":{"prototype":{"pwn":true}}}',
     });
     expect(pollutedToolResult.ok).toBe(false);
@@ -454,6 +461,7 @@ describe('AG-UI protocol adapter', () => {
 
     const invalidJsonToolResult = await dispatcher.dispatch({
       type: 'TOOL_CALL_RESULT',
+      toolCallId: 'tc-allowed',
       content: '{not-valid-json',
     });
     expect(invalidJsonToolResult.ok).toBe(false);
@@ -462,5 +470,189 @@ describe('AG-UI protocol adapter', () => {
     expect(dispatchSpy).not.toHaveBeenCalled();
     expect(({} as Record<string, unknown>)['pwn']).toBeUndefined();
     expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+
+  it('rejects forged AG-UI CUSTOM names and untrusted TOOL_CALL_RESULT events', async () => {
+    const dispatchSpy = vi.fn();
+    const dispatcherNoAllowlist = createAgUiActionDispatcher({ dispatch: dispatchSpy });
+
+    const wrongCustomName = parseAgUiSurfaceEvent({
+      type: 'CUSTOM',
+      name: AG_UI_RENDER_EVENT_NAME,
+      value: {
+        surfaceId: 't1',
+        action: { type: 'set_status', item_id: 'i1', status: 'fixed' },
+      },
+    });
+    expect(wrongCustomName.ok).toBe(false);
+    if (!wrongCustomName.ok) {
+      expect(wrongCustomName.error.code).toBe('UNKNOWN_ACTION');
+    }
+
+    const noAllowlistRes = await dispatcherNoAllowlist.dispatch({
+      type: 'TOOL_CALL_RESULT',
+      toolCallId: 'tc-1',
+      content: JSON.stringify({ surface_id: 'c1', type: 'dismiss' }),
+    });
+    expect(noAllowlistRes.ok).toBe(false);
+    expect(noAllowlistRes.error?.code).toBe('UNTRUSTED_TOOL_CALL_RESULT');
+
+    const missingToolCallId = parseAgUiSurfaceEvent(
+      {
+        type: 'TOOL_CALL_RESULT',
+        content: JSON.stringify({ surface_id: 'c1', type: 'dismiss' }),
+      },
+      { allowedToolCallIds: new Set(['tc-1']) },
+    );
+    expect(missingToolCallId.ok).toBe(false);
+    if (!missingToolCallId.ok) {
+      expect(missingToolCallId.error.code).toBe('MALFORMED_EVENT');
+    }
+
+    const unregisteredToolCallId = parseAgUiSurfaceEvent(
+      {
+        type: 'TOOL_CALL_RESULT',
+        toolCallId: 'tc-forged',
+        content: JSON.stringify({ surface_id: 'c1', type: 'dismiss' }),
+      },
+      { allowedToolCallIds: (id) => id === 'tc-1' },
+    );
+    expect(unregisteredToolCallId.ok).toBe(false);
+    if (!unregisteredToolCallId.ok) {
+      expect(unregisteredToolCallId.error.code).toBe('UNTRUSTED_TOOL_CALL_RESULT');
+    }
+
+    expect(dispatchSpy).not.toHaveBeenCalled();
+  });
+
+  it('rejects ID mismatches and surface ID conflicts in A2UI and AG-UI actions', () => {
+    const a2uiActionNowMismatch = parseA2uiUserAction({
+      userAction: {
+        name: 'triage.action_now',
+        surfaceId: 's1',
+        context: { item_ids: ['other'], items: [SAMPLE_TRIAGE_ITEMS[0]] },
+      },
+    });
+    expect(a2uiActionNowMismatch.ok).toBe(false);
+
+    const a2uiDiscussMismatch = parseA2uiUserAction({
+      userAction: {
+        name: 'triage.discuss',
+        surfaceId: 's1',
+        context: { item_id: 'other', item: SAMPLE_TRIAGE_ITEMS[0], mode: 'send' },
+      },
+    });
+    expect(a2uiDiscussMismatch.ok).toBe(false);
+
+    const a2uiSelectMismatch = parseA2uiUserAction({
+      userAction: {
+        name: 'choice.select_option',
+        surfaceId: 'c1',
+        context: { option_ids: ['other'], options: [SAMPLE_CHOICE_SPEC.options[0]] },
+      },
+    });
+    expect(a2uiSelectMismatch.ok).toBe(false);
+
+    const a2uiOuterConflict = parseA2uiUserAction({
+      surfaceId: 'outer-s',
+      userAction: {
+        name: 'triage.set_status',
+        surfaceId: 'inner-s',
+        context: { item_id: 'i1', status: 'fixed' },
+      },
+    });
+    expect(a2uiOuterConflict.ok).toBe(false);
+
+    const agUiActionNowMismatch = parseAgUiSurfaceEvent({
+      type: 'CUSTOM',
+      name: 'agent-surfaces.action',
+      value: {
+        surfaceId: 's1',
+        action: { type: 'action_now', item_ids: ['other'], items: [SAMPLE_TRIAGE_ITEMS[0]] },
+      },
+    });
+    expect(agUiActionNowMismatch.ok).toBe(false);
+
+    const agUiDiscussMismatch = parseAgUiSurfaceEvent({
+      type: 'CUSTOM',
+      name: 'agent-surfaces.action',
+      value: {
+        surfaceId: 's1',
+        action: { type: 'discuss', item_id: 'other', item: SAMPLE_TRIAGE_ITEMS[0], mode: 'send' },
+      },
+    });
+    expect(agUiDiscussMismatch.ok).toBe(false);
+
+    const agUiSelectMismatch = parseAgUiSurfaceEvent({
+      type: 'CUSTOM',
+      name: 'agent-surfaces.action',
+      value: {
+        surfaceId: 'c1',
+        action: {
+          type: 'select_option',
+          option_ids: ['other'],
+          options: [SAMPLE_CHOICE_SPEC.options[0]],
+        },
+      },
+    });
+    expect(agUiSelectMismatch.ok).toBe(false);
+
+    const agUiSurfaceConflict = parseAgUiSurfaceEvent({
+      type: 'CUSTOM',
+      name: 'agent-surfaces.action',
+      value: {
+        surfaceId: 's1',
+        action: { type: 'dismiss', surface_id: 's2' },
+      },
+    });
+    expect(agUiSurfaceConflict.ok).toBe(false);
+  });
+
+  it('rejects invalid timestamps, missing move/copy from paths, and unsafe URL patch values', () => {
+    for (const badTimestamp of [1e20, -1e20, Number.NaN, Number.POSITIVE_INFINITY]) {
+      const res = parseAgUiSurfaceEvent({
+        type: 'CUSTOM',
+        name: 'agent-surfaces.action',
+        timestamp: badTimestamp,
+        value: {
+          surfaceId: 's1',
+          action: { type: 'set_status', item_id: 'i1', status: 'fixed' },
+        },
+      });
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error.code).toBe('MALFORMED_EVENT');
+      }
+    }
+
+    const moveMissingFrom = validateAgUiStateDelta([
+      { op: 'move', path: '/surfaces/s1/state' },
+    ]);
+    expect(moveMissingFrom.ok).toBe(false);
+
+    const copyMissingFrom = validateAgUiStateDelta([
+      { op: 'copy', path: '/surfaces/s1/state' },
+    ]);
+    expect(copyMissingFrom.ok).toBe(false);
+
+    for (const field of ['href', 'url', 'issue_url', 'image_url', 'avatar_url', 'thread_link']) {
+      const unsafeAdd = validateAgUiStateDelta([
+        { op: 'add', path: `/surfaces/s1/${field}`, value: 'javascript:alert(1)' },
+      ]);
+      expect(unsafeAdd.ok).toBe(false);
+      if (!unsafeAdd.ok) {
+        expect(unsafeAdd.error.code).toBe('UNSAFE_URL');
+      }
+
+      const unsafeReplace = validateAgUiStateDelta([
+        { op: 'replace', path: `/surfaces/s1/${field}`, value: 'data:text/html,<h1>xss</h1>' },
+      ]);
+      expect(unsafeReplace.ok).toBe(false);
+    }
+
+    const safeAdd = validateAgUiStateDelta([
+      { op: 'add', path: '/surfaces/s1/href', value: 'https://example.org/safe' },
+    ]);
+    expect(safeAdd.ok).toBe(true);
   });
 });

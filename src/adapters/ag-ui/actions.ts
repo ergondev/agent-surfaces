@@ -21,11 +21,29 @@ import {
   validateAgUiStateDelta,
 } from './security.js';
 import {
+  AG_UI_ACTION_EVENT_NAME,
   AG_UI_PROTOCOL_ID,
   type AgUiActionDispatcher,
   type AgUiParsedSurfaceAction,
   type AgUiParseResult,
 } from './types.js';
+
+export interface AgUiActionParseOptions {
+  readonly allowedToolCallIds?: ReadonlySet<string> | ((toolCallId: string) => boolean);
+}
+
+function isAllowedToolCallId(
+  toolCallId: string,
+  allowedToolCallIds: AgUiActionParseOptions['allowedToolCallIds'],
+): boolean {
+  if (!allowedToolCallIds) {
+    return false;
+  }
+  if (typeof allowedToolCallIds === 'function') {
+    return allowedToolCallIds(toolCallId) === true;
+  }
+  return allowedToolCallIds.has(toolCallId);
+}
 
 const DISCUSS_MODE_SET = new Set<string>(TRIAGE_DISCUSS_MODES);
 
@@ -88,6 +106,15 @@ function parseTriageAction(
       }
       items.push(sanitized);
     }
+    if (
+      itemIds.length !== items.length ||
+      itemIds.some((id, index) => id !== items[index]?.id)
+    ) {
+      return fail(
+        'INVALID_ACTION_PAYLOAD',
+        'action_now item_ids must match items[].id in order',
+      );
+    }
     const note = payload['note'];
     if (note !== undefined && typeof note !== 'string') {
       return fail('INVALID_ACTION_PAYLOAD', 'action_now note must be a string');
@@ -125,6 +152,9 @@ function parseTriageAction(
     const item = parseAndSanitizeAgUiTriageItem(rawItem);
     if (!item) {
       return fail('INVALID_ACTION_PAYLOAD', 'discuss requires a valid triage item');
+    }
+    if (itemId !== item.id) {
+      return fail('INVALID_ACTION_PAYLOAD', 'discuss item_id must match item.id');
     }
     if (typeof mode !== 'string' || !DISCUSS_MODE_SET.has(mode)) {
       return fail('INVALID_ACTION_PAYLOAD', 'discuss mode must be "draft" or "send"');
@@ -174,6 +204,15 @@ function parseChoiceAction(
         return fail('INVALID_ACTION_PAYLOAD', 'select_option contains an invalid choice option');
       }
       options.push(sanitized);
+    }
+    if (
+      optionIds.length !== options.length ||
+      optionIds.some((id, index) => id !== options[index]?.id)
+    ) {
+      return fail(
+        'INVALID_ACTION_PAYLOAD',
+        'select_option option_ids must match options[].id in order',
+      );
     }
     const note = payload['note'];
     if (note !== undefined && typeof note !== 'string') {
@@ -237,15 +276,32 @@ function parseActionRecord(
     ? container['action']
     : container;
 
-  const rawSurfaceId =
-    container['surfaceId'] ??
-    container['surface_id'] ??
-    actionObj['surfaceId'] ??
-    actionObj['surface_id'];
+  const surfaceIdCandidates: unknown[] = [
+    container['surfaceId'],
+    container['surface_id'],
+    ...(actionObj !== container ? [actionObj['surfaceId'], actionObj['surface_id']] : []),
+  ];
+  let resolvedSurfaceId: string | undefined;
+  for (const candidate of surfaceIdCandidates) {
+    if (candidate === undefined) {
+      continue;
+    }
+    if (!isNonEmptyString(candidate) || isAgUiUnsafeKey(candidate)) {
+      return fail('MALFORMED_EVENT', 'AG-UI surface action requires a safe non-empty surfaceId');
+    }
+    if (resolvedSurfaceId !== undefined && candidate !== resolvedSurfaceId) {
+      return fail(
+        'INVALID_ACTION_PAYLOAD',
+        'AG-UI surfaceId conflicts with nested surfaceId/surface_id',
+      );
+    }
+    resolvedSurfaceId = candidate;
+  }
 
-  if (!isNonEmptyString(rawSurfaceId) || isAgUiUnsafeKey(rawSurfaceId)) {
+  if (resolvedSurfaceId === undefined) {
     return fail('MALFORMED_EVENT', 'AG-UI surface action requires a safe non-empty surfaceId');
   }
+  const rawSurfaceId = resolvedSurfaceId;
 
   const rawActionType = actionObj['type'] ?? fallbackActionType;
   if (!isNonEmptyString(rawActionType)) {
@@ -287,7 +343,10 @@ function parseActionRecord(
   return fail('UNKNOWN_ACTION', `Unsupported AG-UI surface action "${rawActionType}"`);
 }
 
-export function parseAgUiSurfaceEvent(event: unknown): AgUiParseResult {
+export function parseAgUiSurfaceEvent(
+  event: unknown,
+  options?: AgUiActionParseOptions,
+): AgUiParseResult {
   if (!isAgUiPlainObject(event)) {
     return fail('MALFORMED_EVENT', 'AG-UI event must be a plain object');
   }
@@ -301,10 +360,18 @@ export function parseAgUiSurfaceEvent(event: unknown): AgUiParseResult {
     return fail('MALFORMED_EVENT', 'AG-UI event requires a non-empty type');
   }
 
-  const timestamp =
-    typeof event['timestamp'] === 'number' && Number.isFinite(event['timestamp'])
-      ? event['timestamp']
-      : undefined;
+  let timestamp: number | undefined;
+  if (event['timestamp'] !== undefined) {
+    const rawTimestamp = event['timestamp'];
+    if (
+      typeof rawTimestamp !== 'number' ||
+      !Number.isFinite(rawTimestamp) ||
+      Number.isNaN(new Date(rawTimestamp).getTime())
+    ) {
+      return fail('MALFORMED_EVENT', 'AG-UI event timestamp must be a valid finite epoch ms number');
+    }
+    timestamp = rawTimestamp;
+  }
 
   if (eventType === 'STATE_DELTA') {
     const deltaCheck = validateAgUiStateDelta(event);
@@ -320,6 +387,12 @@ export function parseAgUiSurfaceEvent(event: unknown): AgUiParseResult {
     if (!isNonEmptyString(name)) {
       return fail('MALFORMED_EVENT', 'AG-UI CUSTOM event requires a non-empty name');
     }
+    if (name !== AG_UI_ACTION_EVENT_NAME) {
+      return fail(
+        'UNKNOWN_ACTION',
+        `AG-UI CUSTOM event name must be "${AG_UI_ACTION_EVENT_NAME}"`,
+      );
+    }
     if (!isAgUiPlainObject(value)) {
       return fail('MALFORMED_EVENT', 'AG-UI CUSTOM event requires a plain object value');
     }
@@ -328,10 +401,20 @@ export function parseAgUiSurfaceEvent(event: unknown): AgUiParseResult {
 
   if (eventType === 'TOOL_CALL_RESULT') {
     const rawContent = event['content'];
-    const toolCallId =
-      typeof event['toolCallId'] === 'string' && event['toolCallId'].length > 0
-        ? event['toolCallId']
-        : undefined;
+    const rawToolCallId = event['toolCallId'];
+    if (!isNonEmptyString(rawToolCallId)) {
+      return fail(
+        'MALFORMED_EVENT',
+        'AG-UI TOOL_CALL_RESULT event requires a non-empty toolCallId',
+      );
+    }
+    const toolCallId = rawToolCallId;
+    if (!isAllowedToolCallId(toolCallId, options?.allowedToolCallIds)) {
+      return fail(
+        'UNTRUSTED_TOOL_CALL_RESULT',
+        `AG-UI TOOL_CALL_RESULT toolCallId "${toolCallId}" is not in allowedToolCallIds`,
+      );
+    }
 
     let parsedContent: unknown = rawContent;
     if (typeof rawContent === 'string') {
@@ -369,10 +452,11 @@ export function parseAgUiSurfaceEvent(event: unknown): AgUiParseResult {
 
 export function createAgUiActionDispatcher(
   adapter: SurfaceHostAdapterV1<SurfaceActionEnvelopeV1<string, TriageActionV1 | ChoiceActionV1>>,
+  options?: AgUiActionParseOptions,
 ): AgUiActionDispatcher {
   return {
     async dispatch(event: unknown): Promise<SurfaceDispatchResultV1> {
-      const parsed = parseAgUiSurfaceEvent(event);
+      const parsed = parseAgUiSurfaceEvent(event, options);
       if (!parsed.ok) {
         return {
           ok: false,

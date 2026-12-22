@@ -31,34 +31,32 @@ export function isPlainObject(value: unknown): value is Record<string, unknown> 
   return proto === Object.prototype || proto === null;
 }
 
-export function hasUnsafeKeysDeep(
-  value: unknown,
-  seen = new WeakSet<object>(),
-): boolean {
-  if (value === null || typeof value !== 'object') {
-    return false;
-  }
-  if (seen.has(value)) {
-    return false;
-  }
-  seen.add(value);
+export function hasUnsafeKeysDeep(value: unknown): boolean {
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [value];
 
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (hasUnsafeKeysDeep(item, seen)) {
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === null || typeof current !== 'object') {
+      continue;
+    }
+    if (seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push(item);
+      }
+      continue;
+    }
+
+    for (const key of Object.getOwnPropertyNames(current)) {
+      if (UNSAFE_OBJECT_KEYS.has(key)) {
         return true;
       }
-    }
-    return false;
-  }
-
-  for (const key of Object.getOwnPropertyNames(value)) {
-    if (UNSAFE_OBJECT_KEYS.has(key)) {
-      return true;
-    }
-    const entry = (value as Record<string, unknown>)[key];
-    if (hasUnsafeKeysDeep(entry, seen)) {
-      return true;
+      stack.push((current as Record<string, unknown>)[key]);
     }
   }
   return false;

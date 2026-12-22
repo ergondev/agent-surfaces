@@ -25,6 +25,14 @@ import {
 
 const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const PATCH_OP_SET = new Set<string>(AG_UI_JSON_PATCH_OPS);
+const URL_FIELD_NAMES = new Set([
+  'href',
+  'url',
+  'issue_url',
+  'image_url',
+  'avatar_url',
+  'thread_link',
+]);
 
 export function isAgUiUnsafeKey(key: string): boolean {
   return UNSAFE_OBJECT_KEYS.has(key);
@@ -38,34 +46,32 @@ export function isAgUiPlainObject(value: unknown): value is Record<string, unkno
   return proto === Object.prototype || proto === null;
 }
 
-export function hasAgUiUnsafeKeysDeep(
-  value: unknown,
-  seen = new WeakSet<object>(),
-): boolean {
-  if (value === null || typeof value !== 'object') {
-    return false;
-  }
-  if (seen.has(value)) {
-    return false;
-  }
-  seen.add(value);
+export function hasAgUiUnsafeKeysDeep(value: unknown): boolean {
+  const seen = new WeakSet<object>();
+  const stack: unknown[] = [value];
 
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      if (hasAgUiUnsafeKeysDeep(item, seen)) {
+  while (stack.length > 0) {
+    const current = stack.pop();
+    if (current === null || typeof current !== 'object') {
+      continue;
+    }
+    if (seen.has(current)) {
+      continue;
+    }
+    seen.add(current);
+
+    if (Array.isArray(current)) {
+      for (const item of current) {
+        stack.push(item);
+      }
+      continue;
+    }
+
+    for (const key of Object.getOwnPropertyNames(current)) {
+      if (UNSAFE_OBJECT_KEYS.has(key)) {
         return true;
       }
-    }
-    return false;
-  }
-
-  for (const key of Object.getOwnPropertyNames(value)) {
-    if (UNSAFE_OBJECT_KEYS.has(key)) {
-      return true;
-    }
-    const entry = (value as Record<string, unknown>)[key];
-    if (hasAgUiUnsafeKeysDeep(entry, seen)) {
-      return true;
+      stack.push((current as Record<string, unknown>)[key]);
     }
   }
   return false;
@@ -163,7 +169,17 @@ export function validateAgUiStateDelta(
     }
 
     const from = rawOp['from'];
-    if (from !== undefined && !isSafeAgUiJsonPointer(from)) {
+    if (op === 'move' || op === 'copy') {
+      if (!isSafeAgUiJsonPointer(from)) {
+        return {
+          ok: false,
+          error: {
+            code: 'UNSAFE_PATCH_PATH',
+            message: `JSON Patch ${op} operation requires a valid safe from path`,
+          },
+        };
+      }
+    } else if (from !== undefined && !isSafeAgUiJsonPointer(from)) {
       return {
         ok: false,
         error: {
@@ -171,6 +187,23 @@ export function validateAgUiStateDelta(
           message: 'JSON Patch from path is invalid or targets a forbidden prototype key',
         },
       };
+    }
+
+    if ((op === 'add' || op === 'replace') && Object.prototype.hasOwnProperty.call(rawOp, 'value')) {
+      const lastRawSegment = path.slice(path.lastIndexOf('/') + 1);
+      const lastSegment = unescapeJsonPointerSegment(lastRawSegment);
+      if (URL_FIELD_NAMES.has(lastSegment)) {
+        const val = rawOp['value'];
+        if (typeof val !== 'string' || !isSafeSurfaceUrl(val.trim())) {
+          return {
+            ok: false,
+            error: {
+              code: 'UNSAFE_URL',
+              message: `JSON Patch ${op} targeting URL field "${lastSegment}" contains an unsafe URL`,
+            },
+          };
+        }
+      }
     }
 
     const cleanOp: {
