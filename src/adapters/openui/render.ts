@@ -1,0 +1,287 @@
+import {
+  CHOICE_SURFACE_SCHEMA_ID,
+  getChoiceSurfaceCss,
+  isChoiceSurfaceSpecV1,
+  renderChoiceSurfaceHtml,
+  type ChoiceStateV1,
+  type ChoiceSurfaceSpecV1,
+} from '../../choice/index.js';
+import {
+  getBaseTokensCss,
+  SURFACE_THEME_MODES,
+  type SurfaceThemeMode,
+} from '../../core/index.js';
+import {
+  getTriageListCss,
+  isTriageStatus,
+  renderTriageListHtml,
+  TRIAGE_LIST_SCHEMA_ID,
+  type TriageItemV1,
+  type TriageListDocumentV1,
+  type TriageListStateV1,
+} from '../../triage/index.js';
+import {
+  OPENUI_ADAPTER_VERSION,
+  OPENUI_PROTOCOL_ID,
+} from './catalog.js';
+
+export interface OpenUiTriageSurfaceEnvelope {
+  readonly protocol?: typeof OPENUI_PROTOCOL_ID;
+  readonly schema: typeof TRIAGE_LIST_SCHEMA_ID;
+  readonly surfaceId?: string;
+  readonly payload: TriageListDocumentV1;
+  readonly state?: Partial<TriageListStateV1>;
+}
+
+export interface OpenUiChoiceSurfaceEnvelope {
+  readonly protocol?: typeof OPENUI_PROTOCOL_ID;
+  readonly schema: typeof CHOICE_SURFACE_SCHEMA_ID;
+  readonly surfaceId?: string;
+  readonly payload: ChoiceSurfaceSpecV1;
+  readonly state?: Partial<ChoiceStateV1>;
+}
+
+export type OpenUiSurfaceEnvelope =
+  | OpenUiTriageSurfaceEnvelope
+  | OpenUiChoiceSurfaceEnvelope
+  | (TriageListDocumentV1 & { readonly schema: typeof TRIAGE_LIST_SCHEMA_ID })
+  | ChoiceSurfaceSpecV1;
+
+export interface OpenUiRenderOptions {
+  readonly theme?: SurfaceThemeMode;
+  readonly tokenOverrides?: Readonly<Record<string, string>>;
+  readonly state?: Partial<TriageListStateV1> | Partial<ChoiceStateV1>;
+  readonly surfaceId?: string;
+  readonly defaultGroup?: string;
+  readonly emptyText?: string;
+}
+
+const VALID_THEME_MODES = new Set<string>(SURFACE_THEME_MODES);
+const CSS_TOKEN_NAME_PATTERN = /^--as-[a-z0-9-]+$/;
+const UNSAFE_CSS_VALUE_PATTERNS: readonly RegExp[] = [
+  /[\u0000-\u001f\u007f]/,
+  /[;{}<>\\]/,
+  /\/\*|\*\//,
+  /url\s*\(/i,
+  /@import\b/i,
+  /@charset\b/i,
+  /@namespace\b/i,
+  /expression\s*\(/i,
+  /javascript\s*:/i,
+];
+
+function escapeHtmlAttr(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isValidTriageItem(value: unknown): value is TriageItemV1 {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  return (
+    typeof value['id'] === 'string' &&
+    value['id'].trim().length > 0 &&
+    typeof value['title'] === 'string' &&
+    value['title'].trim().length > 0 &&
+    isTriageStatus(value['status'])
+  );
+}
+
+function isValidTriageDocument(value: unknown): value is TriageListDocumentV1 {
+  if (!isPlainRecord(value)) {
+    return false;
+  }
+  if (!Array.isArray(value['items'])) {
+    return false;
+  }
+  return value['items'].every(isValidTriageItem);
+}
+
+export function validateOpenUiCssTokenOverrides(
+  overrides: Readonly<Record<string, string>>,
+): ReadonlyArray<readonly [string, string]> {
+  if (!isPlainRecord(overrides)) {
+    throw new Error('OpenUI tokenOverrides must be a plain object.');
+  }
+
+  const sanitized: Array<readonly [string, string]> = [];
+
+  for (const [tokenName, rawValue] of Object.entries(overrides)) {
+    if (!CSS_TOKEN_NAME_PATTERN.test(tokenName)) {
+      throw new Error(
+        `Invalid OpenUI CSS token name "${tokenName}": must match /^--as-[a-z0-9-]+$/.`,
+      );
+    }
+
+    if (typeof rawValue !== 'string') {
+      throw new Error(
+        `Invalid OpenUI CSS token value for "${tokenName}": expected string.`,
+      );
+    }
+
+    const trimmed = rawValue.trim();
+    if (trimmed.length === 0) {
+      throw new Error(
+        `Invalid OpenUI CSS token value for "${tokenName}": value must not be empty.`,
+      );
+    }
+
+    for (const pattern of UNSAFE_CSS_VALUE_PATTERNS) {
+      if (pattern.test(trimmed)) {
+        throw new Error(
+          `Rejected unsafe OpenUI CSS token value for "${tokenName}".`,
+        );
+      }
+    }
+
+    sanitized.push([tokenName, trimmed] as const);
+  }
+
+  return sanitized;
+}
+
+function formatTokenOverrideCss(
+  overrides: Readonly<Record<string, string>> | undefined,
+): string {
+  if (!overrides) {
+    return '';
+  }
+
+  const entries = validateOpenUiCssTokenOverrides(overrides);
+  if (entries.length === 0) {
+    return '';
+  }
+
+  const declarations = entries
+    .map(([name, value]) => `  ${name}: ${value};`)
+    .join('\n');
+
+  return `\n.as-openui-surface[data-openui-protocol="${OPENUI_PROTOCOL_ID}"][data-as-theme] {\n${declarations}\n}\n`;
+}
+
+function resolveTheme(theme: SurfaceThemeMode | undefined): SurfaceThemeMode {
+  if (theme === undefined) {
+    return 'auto';
+  }
+  if (typeof theme !== 'string' || !VALID_THEME_MODES.has(theme)) {
+    throw new Error(
+      `Invalid OpenUI theme "${String(theme)}": expected "dark", "light", or "auto".`,
+    );
+  }
+  return theme;
+}
+
+export function renderOpenUiSurfaceDocument(
+  envelope: OpenUiSurfaceEnvelope,
+  options?: OpenUiRenderOptions,
+): string {
+  if (!isPlainRecord(envelope)) {
+    throw new Error('OpenUI surface envelope must be an object.');
+  }
+
+  if (
+    envelope['protocol'] !== undefined &&
+    envelope['protocol'] !== OPENUI_PROTOCOL_ID
+  ) {
+    throw new Error(
+      `Unsupported OpenUI protocol "${String(envelope['protocol'])}": expected "${OPENUI_PROTOCOL_ID}".`,
+    );
+  }
+
+  const theme = resolveTheme(options?.theme);
+  const overrideCss = formatTokenOverrideCss(options?.tokenOverrides);
+  const schema = envelope['schema'];
+
+  if (schema === TRIAGE_LIST_SCHEMA_ID) {
+    const payload =
+      'payload' in envelope && envelope.payload !== undefined
+        ? envelope.payload
+        : envelope;
+
+    if (!isValidTriageDocument(payload)) {
+      throw new Error(
+        `Invalid payload for OpenUI schema "${TRIAGE_LIST_SCHEMA_ID}".`,
+      );
+    }
+
+    const envelopeSurfaceId =
+      'surfaceId' in envelope && typeof envelope.surfaceId === 'string'
+        ? envelope.surfaceId
+        : undefined;
+    const surfaceId = options?.surfaceId ?? envelopeSurfaceId ?? payload.surfaceId;
+
+    const envelopeState =
+      'state' in envelope && isPlainRecord(envelope.state)
+        ? (envelope.state as Partial<TriageListStateV1>)
+        : undefined;
+    const mergedState =
+      (options?.state as Partial<TriageListStateV1> | undefined) ??
+      envelopeState ??
+      payload.state;
+
+    const bodyHtml = renderTriageListHtml({
+      items: payload.items,
+      includeStyles: false,
+      ...(surfaceId !== undefined ? { surfaceId } : {}),
+      ...(payload.title !== undefined ? { title: payload.title } : {}),
+      ...(payload.summary !== undefined ? { summary: payload.summary } : {}),
+      ...(mergedState !== undefined ? { state: mergedState } : {}),
+      ...(options?.defaultGroup !== undefined
+        ? { defaultGroup: options.defaultGroup }
+        : {}),
+      ...(options?.emptyText !== undefined ? { emptyText: options.emptyText } : {}),
+    });
+
+    const styleCss = `${getBaseTokensCss()}\n${getTriageListCss()}${overrideCss}`;
+    const surfaceAttr = surfaceId
+      ? ` data-as-surface-id="${escapeHtmlAttr(surfaceId)}"`
+      : '';
+
+    return `<div class="as-openui-surface" data-openui-protocol="${OPENUI_PROTOCOL_ID}" data-openui-version="${OPENUI_ADAPTER_VERSION}" data-openui-schema="${escapeHtmlAttr(TRIAGE_LIST_SCHEMA_ID)}" data-as-theme="${escapeHtmlAttr(theme)}"${surfaceAttr}><style>${styleCss}</style>${bodyHtml}</div>`;
+  }
+
+  if (schema === CHOICE_SURFACE_SCHEMA_ID) {
+    const rawPayload =
+      'payload' in envelope && envelope.payload !== undefined
+        ? envelope.payload
+        : envelope;
+
+    if (!isChoiceSurfaceSpecV1(rawPayload)) {
+      throw new Error(
+        `Invalid payload for OpenUI schema "${CHOICE_SURFACE_SCHEMA_ID}".`,
+      );
+    }
+
+    const envelopeSurfaceId =
+      'surfaceId' in envelope && typeof envelope.surfaceId === 'string'
+        ? envelope.surfaceId
+        : undefined;
+    const surfaceId = options?.surfaceId ?? envelopeSurfaceId ?? rawPayload.surface_id;
+
+    const envelopeState =
+      'state' in envelope && isPlainRecord(envelope.state)
+        ? (envelope.state as Partial<ChoiceStateV1>)
+        : undefined;
+    const mergedState =
+      (options?.state as Partial<ChoiceStateV1> | undefined) ?? envelopeState;
+
+    const bodyHtml = renderChoiceSurfaceHtml(rawPayload, mergedState);
+    const styleCss = `${getBaseTokensCss()}\n${getChoiceSurfaceCss()}${overrideCss}`;
+    const surfaceAttr = surfaceId
+      ? ` data-as-surface-id="${escapeHtmlAttr(surfaceId)}"`
+      : '';
+
+    return `<div class="as-openui-surface" data-openui-protocol="${OPENUI_PROTOCOL_ID}" data-openui-version="${OPENUI_ADAPTER_VERSION}" data-openui-schema="${escapeHtmlAttr(CHOICE_SURFACE_SCHEMA_ID)}" data-as-theme="${escapeHtmlAttr(theme)}"${surfaceAttr}><style>${styleCss}</style>${bodyHtml}</div>`;
+  }
+
+  throw new Error(`Unsupported OpenUI surface schema "${String(schema)}".`);
+}

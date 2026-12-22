@@ -1,7 +1,5 @@
 import type { SurfaceAdapter, SurfaceSchemaMetadata } from '../../core/index.js';
-
-export const OPENUI_PROTOCOL_ID = 'openui' as const;
-export const OPENUI_ADAPTER_VERSION = '0.1.0' as const;
+import { OPENUI_ADAPTER_VERSION, OPENUI_PROTOCOL_ID } from './catalog.js';
 
 export interface OpenUiSurfaceDocument {
   readonly protocol: typeof OPENUI_PROTOCOL_ID;
@@ -19,3 +17,7 @@ export const OPENUI_ADAPTER_METADATA: SurfaceSchemaMetadata = {
   id: 'adapters/openui',
   schemaVersion: OPENUI_ADAPTER_VERSION,
 };
+
+export * from './catalog.js';
+export * from './render.js';
+export * from './bridge.js';
