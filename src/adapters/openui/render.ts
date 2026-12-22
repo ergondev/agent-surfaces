@@ -60,15 +60,34 @@ const VALID_THEME_MODES = new Set<string>(SURFACE_THEME_MODES);
 const CSS_TOKEN_NAME_PATTERN = /^--as-[a-z0-9-]+$/;
 const UNSAFE_CSS_VALUE_PATTERNS: readonly RegExp[] = [
   /[\u0000-\u001f\u007f]/,
-  /[;{}<>\\]/,
+  /[;{}<>\\"']/,
   /\/\*|\*\//,
   /url\s*\(/i,
+  /(?:-webkit-)?image-set\s*\(/i,
+  /(?:^|[^a-z0-9_-])src\s*\(/i,
+  /(?:^|[^a-z0-9_-])image\s*\(/i,
   /@import\b/i,
   /@charset\b/i,
   /@namespace\b/i,
   /expression\s*\(/i,
   /javascript\s*:/i,
 ];
+
+function hasBalancedParens(value: string): boolean {
+  let depth = 0;
+  for (let i = 0; i < value.length; i += 1) {
+    const ch = value[i];
+    if (ch === '(') {
+      depth += 1;
+    } else if (ch === ')') {
+      depth -= 1;
+      if (depth < 0) {
+        return false;
+      }
+    }
+  }
+  return depth === 0;
+}
 
 function escapeHtmlAttr(value: string): string {
   return value
@@ -141,6 +160,12 @@ export function validateOpenUiCssTokenOverrides(
           `Rejected unsafe OpenUI CSS token value for "${tokenName}".`,
         );
       }
+    }
+
+    if (!hasBalancedParens(trimmed)) {
+      throw new Error(
+        `Rejected unsafe OpenUI CSS token value for "${tokenName}": unbalanced parentheses.`,
+      );
     }
 
     sanitized.push([tokenName, trimmed] as const);

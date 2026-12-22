@@ -3,10 +3,11 @@ import {
   type ChoiceActionV1,
   type ChoiceOptionV1,
 } from '../../choice/index.js';
-import type {
-  SurfaceDispatchErrorV1,
-  SurfaceDispatchResultV1,
-  SurfaceHostAdapterV1,
+import {
+  isSafeSurfaceUrl,
+  type SurfaceDispatchErrorV1,
+  type SurfaceDispatchResultV1,
+  type SurfaceHostAdapterV1,
 } from '../../core/index.js';
 import {
   isTriageStatus,
@@ -93,15 +94,108 @@ function isNonEmptyStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every(isNonEmptyString);
 }
 
+const FORBIDDEN_META_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+
+function sanitizeMetaValue(value: unknown, seen: WeakMap<object, unknown>): unknown {
+  if (typeof value !== 'object' || value === null) {
+    return value;
+  }
+  if (seen.has(value)) {
+    return seen.get(value);
+  }
+  if (Array.isArray(value)) {
+    const out: unknown[] = [];
+    seen.set(value, out);
+    for (const item of value) {
+      out.push(sanitizeMetaValue(item, seen));
+    }
+    return out;
+  }
+  const out: Record<string, unknown> = {};
+  seen.set(value, out);
+  for (const key of Object.keys(value)) {
+    if (FORBIDDEN_META_KEYS.has(key)) {
+      continue;
+    }
+    out[key] = sanitizeMetaValue((value as Record<string, unknown>)[key], seen);
+  }
+  return out;
+}
+
+function sanitizeMetaRecord(meta: Record<string, unknown>): Record<string, unknown> {
+  return sanitizeMetaValue(meta, new WeakMap()) as Record<string, unknown>;
+}
+
+function safeDescribe(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+  if (value === null || value === undefined) {
+    return String(value);
+  }
+  if (typeof value === 'number' || typeof value === 'boolean' || typeof value === 'bigint') {
+    return String(value);
+  }
+  if (typeof value === 'symbol') {
+    return value.toString();
+  }
+  return typeof value;
+}
+
+function idsMatchSequence(ids: readonly string[], objectIds: readonly string[]): boolean {
+  if (ids.length !== objectIds.length) {
+    return false;
+  }
+  for (let i = 0; i < ids.length; i += 1) {
+    if (ids[i] !== objectIds[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === 'string';
+}
+
 function isValidTriageItem(value: unknown): value is TriageItemV1 {
   if (!isPlainRecord(value)) {
     return false;
   }
-  return (
-    isNonEmptyString(value['id']) &&
-    isNonEmptyString(value['title']) &&
-    isTriageStatus(value['status'])
-  );
+  if (
+    !isNonEmptyString(value['id']) ||
+    !isNonEmptyString(value['title']) ||
+    !isTriageStatus(value['status'])
+  ) {
+    return false;
+  }
+  const optionalStringFields = [
+    'summary',
+    'category',
+    'group',
+    'issue_id',
+    'issue_url',
+    'thread_link',
+    'severity',
+    'agent_note',
+  ] as const;
+  for (const field of optionalStringFields) {
+    if (!isOptionalString(value[field])) {
+      return false;
+    }
+  }
+  if (value['evidence'] !== undefined) {
+    if (
+      !Array.isArray(value['evidence']) ||
+      !value['evidence'].every((entry) => isPlainRecord(entry))
+    ) {
+      return false;
+    }
+  }
+  if (value['external_ref'] !== undefined && !isPlainRecord(value['external_ref'])) {
+    return false;
+  }
+  return true;
 }
 
 function isStringArray(value: unknown): value is string[] {
@@ -177,10 +271,26 @@ function isValidChoiceOption(value: unknown): value is ChoiceOptionV1 {
 }
 
 function cloneChoiceOption(option: ChoiceOptionV1): ChoiceOptionV1 {
+  let agent: ChoiceOptionV1['agent'] | undefined;
+  if (option.agent !== undefined) {
+    const { avatar_url, ...restAgent } = option.agent;
+    agent =
+      avatar_url !== undefined && isSafeSurfaceUrl(avatar_url)
+        ? { ...restAgent, avatar_url }
+        : { ...restAgent };
+  }
+
+  const artifacts = option.artifacts?.map((artifact) => {
+    const { href, ...restArtifact } = artifact;
+    return href !== undefined && isSafeSurfaceUrl(href)
+      ? { ...restArtifact, href }
+      : { ...restArtifact };
+  });
+
   return {
     id: option.id,
     label: option.label,
-    ...(option.agent !== undefined ? { agent: { ...option.agent } } : {}),
+    ...(agent !== undefined ? { agent } : {}),
     ...(option.summary !== undefined ? { summary: option.summary } : {}),
     ...(option.recommended !== undefined ? { recommended: option.recommended } : {}),
     ...(option.pros !== undefined ? { pros: [...option.pros] } : {}),
@@ -188,10 +298,8 @@ function cloneChoiceOption(option: ChoiceOptionV1): ChoiceOptionV1 {
     ...(option.metrics !== undefined
       ? { metrics: option.metrics.map((metric) => ({ ...metric })) }
       : {}),
-    ...(option.artifacts !== undefined
-      ? { artifacts: option.artifacts.map((artifact) => ({ ...artifact })) }
-      : {}),
-    ...(option.meta !== undefined ? { meta: { ...option.meta } } : {}),
+    ...(artifacts !== undefined ? { artifacts } : {}),
+    ...(option.meta !== undefined ? { meta: sanitizeMetaRecord(option.meta) } : {}),
   };
 }
 
@@ -237,6 +345,17 @@ function validateTriageAction(
       return fail(
         'INVALID_OPENUI_ACTION',
         'Triage "action_now" requires a non-empty items array of valid TriageItemV1 objects.',
+      );
+    }
+    if (
+      !idsMatchSequence(
+        rawAction['item_ids'],
+        rawAction['items'].map((item) => item.id),
+      )
+    ) {
+      return fail(
+        'INVALID_OPENUI_ACTION',
+        'Triage "action_now" item_ids must match items ids in order.',
       );
     }
     if (rawAction['note'] !== undefined && typeof rawAction['note'] !== 'string') {
@@ -289,6 +408,12 @@ function validateTriageAction(
       return fail(
         'INVALID_OPENUI_ACTION',
         'Triage "discuss" requires a valid TriageItemV1 item.',
+      );
+    }
+    if (rawAction['item_id'] !== rawAction['item'].id) {
+      return fail(
+        'INVALID_OPENUI_ACTION',
+        'Triage "discuss" item_id must match item.id.',
       );
     }
     if (
@@ -356,6 +481,17 @@ function validateChoiceAction(
       return fail(
         'INVALID_OPENUI_ACTION',
         'Choice "select_option" requires a non-empty options array of valid ChoiceOptionV1 objects.',
+      );
+    }
+    if (
+      !idsMatchSequence(
+        rawAction['option_ids'],
+        rawAction['options'].map((option) => option.id),
+      )
+    ) {
+      return fail(
+        'INVALID_OPENUI_ACTION',
+        'Choice "select_option" option_ids must match options ids in order.',
       );
     }
     if (rawAction['note'] !== undefined && typeof rawAction['note'] !== 'string') {
@@ -451,14 +587,14 @@ export function createOpenUiActionBridge<
     if (message['protocol'] !== OPENUI_PROTOCOL_ID) {
       return fail(
         'INVALID_OPENUI_PROTOCOL',
-        `Expected OpenUI protocol "${OPENUI_PROTOCOL_ID}", received "${String(message['protocol'])}".`,
+        `Expected OpenUI protocol "${OPENUI_PROTOCOL_ID}", received "${safeDescribe(message['protocol'])}".`,
       );
     }
 
     if (message['surfaceId'] !== surfaceId) {
       return fail(
         'SURFACE_ID_MISMATCH',
-        `Expected surfaceId "${surfaceId}", received "${String(message['surfaceId'])}".`,
+        `Expected surfaceId "${surfaceId}", received "${safeDescribe(message['surfaceId'])}".`,
       );
     }
 

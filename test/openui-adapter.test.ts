@@ -247,6 +247,14 @@ describe('renderOpenUiSurfaceDocument', () => {
       '</style><script>alert(1)</script>',
       'url(https://evil.example/leak.png)',
       'URL("https://evil.example/leak.png")',
+      'image-set("a.png" 1x, "b.png" 2x)',
+      '-webkit-image-set(a.png 1x)',
+      'image(a.png)',
+      'src(a.png)',
+      'rgb(1, 2, 3',
+      'rgb(1, 2, 3))',
+      '"quoted"',
+      "'single-quoted'",
       '@import "https://evil.example/x.css"',
       '@charset "utf-8"',
       'expression(alert(1))',
@@ -496,6 +504,174 @@ describe('createOpenUiActionBridge', () => {
     ];
 
     for (const testCase of invalidCases) {
+      const result = await bridge.dispatch(testCase.input);
+      expect(result.ok).toBe(false);
+      expect(result.status).toBe('error');
+      expect(result.error?.code).toBe(testCase.expectedCode);
+    }
+
+    expect(dispatchSpy).not.toHaveBeenCalled();
+  });
+
+  it('sanitizes choice option URLs and recursively strips prototype-pollution keys from meta', async () => {
+    const dispatched: ChoiceActionV1[] = [];
+    const bridge = createOpenUiActionBridge({
+      adapter: {
+        dispatch: (action: ChoiceActionV1) => {
+          dispatched.push(action);
+        },
+      },
+      surfaceId: 'choice-sec-1',
+    });
+
+    const cyclic: Record<string, unknown> = { ok: true };
+    cyclic['self'] = cyclic;
+    const nested: Record<string, unknown> = { safe: 'yes' };
+    Object.defineProperty(nested, '__proto__', { value: { polluted: true }, enumerable: true });
+    nested['constructor'] = { bad: true };
+    nested['prototype'] = { bad: true };
+
+    const meta: Record<string, unknown> = { nested, cyclic };
+    Object.defineProperty(meta, '__proto__', { value: { polluted: true }, enumerable: true });
+    meta['constructor'] = { bad: true };
+    meta['prototype'] = { bad: true };
+
+    const res = await bridge.dispatch({
+      protocol: 'openui',
+      surfaceId: 'choice-sec-1',
+      schema: CHOICE_SURFACE_SCHEMA_ID,
+      action: {
+        type: 'select_option',
+        surface_id: 'choice-sec-1',
+        option_ids: ['opt-1'],
+        options: [
+          {
+            id: 'opt-1',
+            label: 'Option 1',
+            agent: { name: 'Bot', avatar_url: 'javascript:alert(1)' },
+            artifacts: [
+              { label: 'Bad', href: 'data:text/html,<script>alert(1)</script>' },
+              { label: 'Good', href: 'https://example.org/doc' },
+            ],
+            meta,
+          },
+        ],
+      },
+    });
+
+    expect(res).toEqual({ ok: true, status: 'ok' });
+    const action = dispatched[0] as Extract<ChoiceActionV1, { type: 'select_option' }>;
+    const opt = action.options[0]!;
+    expect(opt.agent?.avatar_url).toBeUndefined();
+    expect(opt.artifacts?.[0]?.href).toBeUndefined();
+    expect(opt.artifacts?.[1]?.href).toBe('https://example.org/doc');
+    expect(Object.prototype.hasOwnProperty.call(opt.meta, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(opt.meta, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(opt.meta, 'prototype')).toBe(false);
+    const sanitizedNested = opt.meta?.['nested'] as Record<string, unknown>;
+    expect(sanitizedNested['safe']).toBe('yes');
+    expect(Object.prototype.hasOwnProperty.call(sanitizedNested, '__proto__')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(sanitizedNested, 'constructor')).toBe(false);
+    expect(Object.prototype.hasOwnProperty.call(sanitizedNested, 'prototype')).toBe(false);
+    const sanitizedCyclic = opt.meta?.['cyclic'] as Record<string, unknown>;
+    expect(sanitizedCyclic['self']).toBe(sanitizedCyclic);
+  });
+
+  it('rejects mismatched ID/object payloads and handles malformed non-string inputs safely', async () => {
+    const dispatchSpy = vi.fn();
+    const bridge = createOpenUiActionBridge({
+      adapter: { dispatch: dispatchSpy },
+      surfaceId: 'surface-sec-2',
+    });
+
+    const cases: Array<{ input: unknown; expectedCode: string }> = [
+      {
+        input: {
+          protocol: 'openui',
+          surfaceId: 'surface-sec-2',
+          schema: TRIAGE_LIST_SCHEMA_ID,
+          action: {
+            type: 'action_now',
+            item_ids: ['item-2'],
+            items: [createSampleTriageItem({ id: 'item-1' })],
+          },
+        },
+        expectedCode: 'INVALID_OPENUI_ACTION',
+      },
+      {
+        input: {
+          protocol: 'openui',
+          surfaceId: 'surface-sec-2',
+          schema: TRIAGE_LIST_SCHEMA_ID,
+          action: {
+            type: 'discuss',
+            item_id: 'item-2',
+            item: createSampleTriageItem({ id: 'item-1' }),
+            mode: 'draft',
+          },
+        },
+        expectedCode: 'INVALID_OPENUI_ACTION',
+      },
+      {
+        input: {
+          protocol: 'openui',
+          surfaceId: 'surface-sec-2',
+          schema: CHOICE_SURFACE_SCHEMA_ID,
+          action: {
+            type: 'select_option',
+            surface_id: 'surface-sec-2',
+            option_ids: ['opt-2'],
+            options: [{ id: 'opt-1', label: 'Option 1' }],
+          },
+        },
+        expectedCode: 'INVALID_OPENUI_ACTION',
+      },
+      {
+        input: {
+          protocol: Object.create(null),
+          surfaceId: 'surface-sec-2',
+          schema: TRIAGE_LIST_SCHEMA_ID,
+          action: { type: 'set_status', item_id: '1', status: 'fixed' },
+        },
+        expectedCode: 'INVALID_OPENUI_PROTOCOL',
+      },
+      {
+        input: {
+          protocol: 'openui',
+          surfaceId: 'surface-sec-2',
+          schema: TRIAGE_LIST_SCHEMA_ID,
+          action: {
+            type: 'discuss',
+            item_id: 'item-1',
+            item: {
+              ...createSampleTriageItem({ id: 'item-1' }),
+              evidence: [null],
+            },
+            mode: 'draft',
+          },
+        },
+        expectedCode: 'INVALID_OPENUI_ACTION',
+      },
+      {
+        input: {
+          protocol: 'openui',
+          surfaceId: 'surface-sec-2',
+          schema: TRIAGE_LIST_SCHEMA_ID,
+          action: {
+            type: 'discuss',
+            item_id: 'item-1',
+            item: {
+              ...createSampleTriageItem({ id: 'item-1' }),
+              issue_id: 123,
+            },
+            mode: 'draft',
+          },
+        },
+        expectedCode: 'INVALID_OPENUI_ACTION',
+      },
+    ];
+
+    for (const testCase of cases) {
       const result = await bridge.dispatch(testCase.input);
       expect(result.ok).toBe(false);
       expect(result.status).toBe('error');
