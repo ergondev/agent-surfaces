@@ -11,6 +11,36 @@ import {
 export const OPENUI_PROTOCOL_ID = 'openui' as const;
 export const OPENUI_ADAPTER_VERSION = '0.1.0' as const;
 
+export const OPENUI_HEADER_FIELDS = [
+  'title',
+  'subtitle',
+  'scope',
+  'project',
+] as const;
+
+export const OPENUI_HEADER_JSON_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    title: {
+      type: 'string',
+      description: 'Optional compact header title displayed above the surface body.',
+    },
+    subtitle: {
+      type: 'string',
+      description: 'Optional compact header subtitle displayed below the title.',
+    },
+    scope: {
+      type: 'string',
+      description: 'Optional scope chip label rendered in the surface header.',
+    },
+    project: {
+      type: 'string',
+      description: 'Optional project chip label rendered in the surface header.',
+    },
+  },
+} as const;
+
 export const OPENUI_SUPPORTED_SCHEMA_IDS = [
   TRIAGE_LIST_SCHEMA_ID,
   CHOICE_SURFACE_SCHEMA_ID,

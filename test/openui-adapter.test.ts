@@ -26,9 +26,11 @@ import {
   OPENUI_SURFACE_COMPONENTS,
   createOpenUiActionBridge,
   createOpenUiCatalog,
+  getOpenUiWrapperCss,
   renderOpenUiSurfaceDocument,
   validateOpenUiCssTokenOverrides,
   type OpenUiBridgeAction,
+  type OpenUiSurfaceHeaderV1,
 } from '../src/adapters/openui/index.js';
 
 function createSampleTriageItem(overrides: Partial<TriageItemV1> = {}): TriageItemV1 {
@@ -302,6 +304,121 @@ describe('renderOpenUiSurfaceDocument', () => {
         payload: { items: [{ id: '', title: 'Bad', status: 'open' }] },
       }),
     ).toThrow(/Invalid payload/i);
+  });
+
+  it('renders optional compact header fields from envelope and options with precedence', () => {
+    const fromEnvelope = renderOpenUiSurfaceDocument({
+      protocol: 'openui',
+      schema: TRIAGE_LIST_SCHEMA_ID,
+      title: 'Flat Title',
+      subtitle: 'Flat Subtitle',
+      scope: 'flat-scope',
+      project: 'flat-project',
+      header: {
+        title: 'Header Title',
+        scope: 'header-scope',
+      },
+      payload: {
+        items: [createSampleTriageItem()],
+      },
+    });
+
+    expect(fromEnvelope).toContain('<header class="as-openui-header">');
+    expect(fromEnvelope).toContain('data-openui-header-field="title">Header Title</div>');
+    expect(fromEnvelope).toContain('data-openui-header-field="subtitle">Flat Subtitle</div>');
+    expect(fromEnvelope).toContain(
+      'class="as-chip as-openui-header-scope" data-openui-header-field="scope">header-scope</span>',
+    );
+    expect(fromEnvelope).toContain(
+      'class="as-chip as-openui-header-project" data-openui-header-field="project">flat-project</span>',
+    );
+    expect(fromEnvelope.indexOf('<header class="as-openui-header">')).toBeLessThan(
+      fromEnvelope.indexOf('class="as-triage'),
+    );
+
+    const headerOverride: OpenUiSurfaceHeaderV1 = {
+      title: 'Options Header Title',
+      project: 'options-project',
+    };
+    const fromOptions = renderOpenUiSurfaceDocument(
+      {
+        protocol: 'openui',
+        schema: CHOICE_SURFACE_SCHEMA_ID,
+        title: 'Envelope Title',
+        subtitle: 'Envelope Subtitle',
+        scope: 'env-scope',
+        payload: createSampleChoiceSpec(),
+      },
+      {
+        header: headerOverride,
+        subtitle: 'Options Flat Subtitle',
+        scope: '   ',
+      },
+    );
+
+    expect(fromOptions).toContain('data-openui-header-field="title">Options Header Title</div>');
+    expect(fromOptions).toContain(
+      'data-openui-header-field="subtitle">Options Flat Subtitle</div>',
+    );
+    expect(fromOptions).toContain('data-openui-header-field="scope">env-scope</span>');
+    expect(fromOptions).toContain('data-openui-header-field="project">options-project</span>');
+  });
+
+  it('omits header element when header fields are absent or empty', () => {
+    const html = renderOpenUiSurfaceDocument(createSampleChoiceSpec());
+    expect(html).not.toContain('<header class="as-openui-header">');
+
+    const whitespaceOnly = renderOpenUiSurfaceDocument(
+      {
+        protocol: 'openui',
+        schema: TRIAGE_LIST_SCHEMA_ID,
+        title: '   ',
+        subtitle: '',
+        scope: '  \t ',
+        header: { project: '' },
+        payload: { items: [createSampleTriageItem()] },
+      },
+      { title: '   ' },
+    );
+    expect(whitespaceOnly).not.toContain('<header class="as-openui-header">');
+  });
+
+  it('escapes HTML and XSS payloads in header fields', () => {
+    const html = renderOpenUiSurfaceDocument(
+      {
+        protocol: 'openui',
+        schema: CHOICE_SURFACE_SCHEMA_ID,
+        payload: createSampleChoiceSpec(),
+      },
+      {
+        header: {
+          title: '<script>alert("xss")</script>',
+          subtitle: `<img src=x onerror=alert('sub')>`,
+          scope: `"scope" & <tag>`,
+          project: `'project' <script>bad()</script>`,
+        },
+      },
+    );
+
+    expect(html).not.toContain('<script>');
+    expect(html).not.toContain('<img src=x');
+    expect(html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
+    expect(html).toContain('&lt;img src=x onerror=alert(&#39;sub&#39;)&gt;');
+    expect(html).toContain('&quot;scope&quot; &amp; &lt;tag&gt;');
+    expect(html).toContain('&#39;project&#39; &lt;script&gt;bad()&lt;/script&gt;');
+  });
+
+  it('emits 360px responsive wrapper CSS without max-height scroll containers', () => {
+    const css = getOpenUiWrapperCss();
+    expect(css).toContain('.as-openui-surface');
+    expect(css).toContain('min-width: 0;');
+    expect(css).toContain('overflow-x: clip;');
+    expect(css).toContain('overflow-wrap: anywhere;');
+    expect(css).not.toMatch(/max-height\s*:/i);
+    expect(css).not.toMatch(/overflow-y\s*:\s*(?:auto|scroll)/i);
+
+    const html = renderOpenUiSurfaceDocument(createSampleChoiceSpec());
+    expect(html).toContain(css);
   });
 });
 
