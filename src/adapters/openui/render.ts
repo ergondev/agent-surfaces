@@ -25,10 +25,22 @@ import {
   OPENUI_PROTOCOL_ID,
 } from './catalog.js';
 
+export interface OpenUiSurfaceHeaderV1 {
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly scope?: string;
+  readonly project?: string;
+}
+
 export interface OpenUiTriageSurfaceEnvelope {
   readonly protocol?: typeof OPENUI_PROTOCOL_ID;
   readonly schema: typeof TRIAGE_LIST_SCHEMA_ID;
   readonly surfaceId?: string;
+  readonly header?: OpenUiSurfaceHeaderV1;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly scope?: string;
+  readonly project?: string;
   readonly payload: TriageListDocumentV1;
   readonly state?: Partial<TriageListStateV1>;
 }
@@ -37,6 +49,11 @@ export interface OpenUiChoiceSurfaceEnvelope {
   readonly protocol?: typeof OPENUI_PROTOCOL_ID;
   readonly schema: typeof CHOICE_SURFACE_SCHEMA_ID;
   readonly surfaceId?: string;
+  readonly header?: OpenUiSurfaceHeaderV1;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly scope?: string;
+  readonly project?: string;
   readonly payload: ChoiceSurfaceSpecV1;
   readonly state?: Partial<ChoiceStateV1>;
 }
@@ -52,6 +69,11 @@ export interface OpenUiRenderOptions {
   readonly tokenOverrides?: Readonly<Record<string, string>>;
   readonly state?: Partial<TriageListStateV1> | Partial<ChoiceStateV1>;
   readonly surfaceId?: string;
+  readonly header?: OpenUiSurfaceHeaderV1;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly scope?: string;
+  readonly project?: string;
   readonly defaultGroup?: string;
   readonly emptyText?: string;
 }
@@ -205,6 +227,182 @@ function resolveTheme(theme: SurfaceThemeMode | undefined): SurfaceThemeMode {
   return theme;
 }
 
+function normalizeHeaderValue(value: unknown): string | undefined {
+  if (typeof value !== 'string') {
+    return undefined;
+  }
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : undefined;
+}
+
+function resolveHeaderField(
+  field: keyof OpenUiSurfaceHeaderV1,
+  envelope: Record<string, unknown>,
+  options: OpenUiRenderOptions | undefined,
+): string | undefined {
+  const optionsHeader =
+    options?.header !== undefined && isPlainRecord(options.header)
+      ? options.header
+      : undefined;
+  const envelopeHeader = isPlainRecord(envelope['header'])
+    ? envelope['header']
+    : undefined;
+
+  if (typeof optionsHeader?.[field] === 'string') {
+    return normalizeHeaderValue(optionsHeader[field]);
+  }
+  if (typeof options?.[field] === 'string') {
+    return normalizeHeaderValue(options[field]);
+  }
+
+  const hasPayload = 'payload' in envelope && envelope['payload'] !== undefined;
+
+  return (
+    normalizeHeaderValue(envelopeHeader?.[field]) ??
+    (hasPayload || field !== 'title'
+      ? normalizeHeaderValue(envelope[field])
+      : undefined)
+  );
+}
+
+function resolveOpenUiHeader(
+  envelope: Record<string, unknown>,
+  options: OpenUiRenderOptions | undefined,
+): OpenUiSurfaceHeaderV1 | undefined {
+  const title = resolveHeaderField('title', envelope, options);
+  const subtitle = resolveHeaderField('subtitle', envelope, options);
+  const scope = resolveHeaderField('scope', envelope, options);
+  const project = resolveHeaderField('project', envelope, options);
+
+  if (
+    title === undefined &&
+    subtitle === undefined &&
+    scope === undefined &&
+    project === undefined
+  ) {
+    return undefined;
+  }
+
+  return {
+    ...(title !== undefined ? { title } : {}),
+    ...(subtitle !== undefined ? { subtitle } : {}),
+    ...(scope !== undefined ? { scope } : {}),
+    ...(project !== undefined ? { project } : {}),
+  };
+}
+
+function renderOpenUiHeaderHtml(header: OpenUiSurfaceHeaderV1 | undefined): string {
+  if (!header) {
+    return '';
+  }
+
+  const parts: string[] = [];
+
+  if (header.scope !== undefined || header.project !== undefined) {
+    const chips: string[] = [];
+    if (header.scope !== undefined) {
+      chips.push(
+        `<span class="as-chip as-openui-header-scope" data-openui-header-field="scope">${escapeHtmlAttr(header.scope)}</span>`,
+      );
+    }
+    if (header.project !== undefined) {
+      chips.push(
+        `<span class="as-chip as-openui-header-project" data-openui-header-field="project">${escapeHtmlAttr(header.project)}</span>`,
+      );
+    }
+    parts.push(`<div class="as-openui-header-meta">${chips.join('')}</div>`);
+  }
+
+  if (header.title !== undefined) {
+    parts.push(
+      `<div class="as-openui-header-title" data-openui-header-field="title">${escapeHtmlAttr(header.title)}</div>`,
+    );
+  }
+
+  if (header.subtitle !== undefined) {
+    parts.push(
+      `<div class="as-openui-header-subtitle" data-openui-header-field="subtitle">${escapeHtmlAttr(header.subtitle)}</div>`,
+    );
+  }
+
+  if (parts.length === 0) {
+    return '';
+  }
+
+  return `<header class="as-openui-header">${parts.join('')}</header>`;
+}
+
+export function getOpenUiWrapperCss(): string {
+  return `.as-openui-surface {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  font-family: var(--as-font-sans);
+}
+
+.as-openui-surface *,
+.as-openui-surface *::before,
+.as-openui-surface *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.as-openui-header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.625rem 0.75rem;
+  margin-bottom: 0.5rem;
+  border: 1px solid var(--as-border-hairline);
+  border-radius: var(--as-radius-md, 0.5rem);
+  background: var(--as-bg-surface, transparent);
+  color: var(--as-text-primary, inherit);
+  font-family: var(--as-font-sans);
+  overflow-wrap: anywhere;
+}
+
+.as-openui-header-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.as-openui-header-scope,
+.as-openui-header-project {
+  max-width: 100%;
+  min-width: 0;
+  border-radius: var(--as-radius-sm, 6px);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  white-space: normal;
+}
+
+.as-openui-header-title {
+  margin: 0;
+  font-size: var(--as-font-size-md, 0.9375rem);
+  font-weight: 600;
+  line-height: 1.3;
+  color: var(--as-text-primary, inherit);
+  overflow-wrap: anywhere;
+}
+
+.as-openui-header-subtitle {
+  margin: 0;
+  font-size: var(--as-font-size-sm, 0.8125rem);
+  line-height: 1.35;
+  color: var(--as-text-secondary, inherit);
+  overflow-wrap: anywhere;
+}`;
+}
+
 export function renderOpenUiSurfaceDocument(
   envelope: OpenUiSurfaceEnvelope,
   options?: OpenUiRenderOptions,
@@ -224,6 +422,8 @@ export function renderOpenUiSurfaceDocument(
 
   const theme = resolveTheme(options?.theme);
   const overrideCss = formatTokenOverrideCss(options?.tokenOverrides);
+  const headerHtml = renderOpenUiHeaderHtml(resolveOpenUiHeader(envelope, options));
+  const wrapperCss = getOpenUiWrapperCss();
   const schema = envelope['schema'];
 
   if (schema === TRIAGE_LIST_SCHEMA_ID) {
@@ -266,12 +466,12 @@ export function renderOpenUiSurfaceDocument(
       ...(options?.emptyText !== undefined ? { emptyText: options.emptyText } : {}),
     });
 
-    const styleCss = `${getBaseTokensCss()}\n${getTriageListCss()}${overrideCss}`;
+    const styleCss = `${getBaseTokensCss()}\n${wrapperCss}\n${getTriageListCss()}${overrideCss}`;
     const surfaceAttr = surfaceId
       ? ` data-as-surface-id="${escapeHtmlAttr(surfaceId)}"`
       : '';
 
-    return `<div class="as-openui-surface" data-openui-protocol="${OPENUI_PROTOCOL_ID}" data-openui-version="${OPENUI_ADAPTER_VERSION}" data-openui-schema="${escapeHtmlAttr(TRIAGE_LIST_SCHEMA_ID)}" data-as-theme="${escapeHtmlAttr(theme)}"${surfaceAttr}><style>${styleCss}</style>${bodyHtml}</div>`;
+    return `<div class="as-openui-surface" data-openui-protocol="${OPENUI_PROTOCOL_ID}" data-openui-version="${OPENUI_ADAPTER_VERSION}" data-openui-schema="${escapeHtmlAttr(TRIAGE_LIST_SCHEMA_ID)}" data-as-theme="${escapeHtmlAttr(theme)}"${surfaceAttr}><style>${styleCss}</style>${headerHtml}${bodyHtml}</div>`;
   }
 
   if (schema === CHOICE_SURFACE_SCHEMA_ID) {
@@ -300,12 +500,12 @@ export function renderOpenUiSurfaceDocument(
       (options?.state as Partial<ChoiceStateV1> | undefined) ?? envelopeState;
 
     const bodyHtml = renderChoiceSurfaceHtml(rawPayload, mergedState);
-    const styleCss = `${getBaseTokensCss()}\n${getChoiceSurfaceCss()}${overrideCss}`;
+    const styleCss = `${getBaseTokensCss()}\n${wrapperCss}\n${getChoiceSurfaceCss()}${overrideCss}`;
     const surfaceAttr = surfaceId
       ? ` data-as-surface-id="${escapeHtmlAttr(surfaceId)}"`
       : '';
 
-    return `<div class="as-openui-surface" data-openui-protocol="${OPENUI_PROTOCOL_ID}" data-openui-version="${OPENUI_ADAPTER_VERSION}" data-openui-schema="${escapeHtmlAttr(CHOICE_SURFACE_SCHEMA_ID)}" data-as-theme="${escapeHtmlAttr(theme)}"${surfaceAttr}><style>${styleCss}</style>${bodyHtml}</div>`;
+    return `<div class="as-openui-surface" data-openui-protocol="${OPENUI_PROTOCOL_ID}" data-openui-version="${OPENUI_ADAPTER_VERSION}" data-openui-schema="${escapeHtmlAttr(CHOICE_SURFACE_SCHEMA_ID)}" data-as-theme="${escapeHtmlAttr(theme)}"${surfaceAttr}><style>${styleCss}</style>${headerHtml}${bodyHtml}</div>`;
   }
 
   throw new Error(`Unsupported OpenUI surface schema "${String(schema)}".`);
