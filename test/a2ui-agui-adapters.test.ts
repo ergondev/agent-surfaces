@@ -1,0 +1,466 @@
+import { describe, expect, it, vi } from 'vitest';
+import type {
+  SurfaceActionEnvelopeV1,
+  SurfaceHostAdapterV1,
+} from '../src/core/index.js';
+import {
+  CHOICE_SURFACE_SCHEMA_ID,
+  type ChoiceActionV1,
+  type ChoiceSurfaceSpecV1,
+} from '../src/choice/index.js';
+import {
+  TRIAGE_LIST_SCHEMA_ID,
+  type TriageActionV1,
+  type TriageItemV1,
+} from '../src/triage/index.js';
+import {
+  A2UI_CATALOG_ID,
+  A2UI_CHOICE_COMPONENT,
+  A2UI_PROTOCOL_ID,
+  A2UI_TRIAGE_COMPONENT,
+  createA2uiActionDispatcher,
+  parseA2uiUserAction,
+  toA2uiChoiceMessages,
+  toA2uiTriageMessages,
+} from '../src/adapters/a2ui/index.js';
+import {
+  AG_UI_PROTOCOL_ID,
+  AG_UI_RENDER_EVENT_NAME,
+  createAgUiActionDispatcher,
+  isSafeAgUiJsonPointer,
+  parseAgUiSurfaceEvent,
+  toAgUiChoiceEvents,
+  toAgUiTriageEvents,
+  validateAgUiStateDelta,
+} from '../src/adapters/ag-ui/index.js';
+
+const SAMPLE_TRIAGE_ITEMS: readonly TriageItemV1[] = [
+  {
+    id: 'item-1',
+    title: 'Fix OAuth callback race',
+    summary: 'Concurrent refresh tokens race on first login.',
+    status: 'needs_decision',
+    severity: 'high',
+    category: 'security',
+    issue_id: 'ISS-42',
+    issue_url: 'https://example.org/issues/42',
+    thread_link: 'https://example.org/threads/42',
+    evidence: [
+      {
+        label: 'Safe log',
+        href: 'https://example.org/logs/42',
+        image_url: 'https://example.org/screens/42.png',
+      },
+      {
+        label: 'Unsafe link',
+        href: 'javascript:alert(1)',
+        image_url: 'data:text/html,<script>alert(1)</script>',
+      },
+    ],
+  },
+  {
+    id: 'item-2',
+    title: 'Trim unused CSS rules',
+    status: 'open',
+    severity: 'low',
+    issue_url: 'javascript:void(0)',
+    thread_link: 'file:///etc/passwd',
+  },
+];
+
+const SAMPLE_CHOICE_SPEC: ChoiceSurfaceSpecV1 = {
+  schema: CHOICE_SURFACE_SCHEMA_ID,
+  surface_id: 'choice-1',
+  prompt: 'Select deployment strategy',
+  description: 'Compare rollout options before proceeding.',
+  selection_mode: 'single',
+  allow_custom_note: true,
+  options: [
+    {
+      id: 'opt-canary',
+      label: 'Canary rollout',
+      recommended: true,
+      agent: {
+        name: 'Planner',
+        model: 'test-model',
+        avatar_url: 'https://example.org/avatars/planner.png',
+      },
+      pros: ['Limits blast radius'],
+      cons: ['Longer rollout window'],
+      metrics: [{ label: 'ETA', value: '15m' }],
+      artifacts: [
+        {
+          label: 'Runbook',
+          href: 'https://example.org/runbook',
+        },
+        {
+          label: 'Blocked link',
+          href: 'javascript:alert(1)',
+        },
+      ],
+    },
+    {
+      id: 'opt-bluegreen',
+      label: 'Blue/green switch',
+      agent: {
+        name: 'Reviewer',
+        avatar_url: 'data:image/svg+xml,<svg onload=alert(1)>',
+      },
+      artifacts: [
+        {
+          label: 'Local file',
+          href: 'file:///tmp/secret',
+          preview_text: 'Switch load balancer',
+        },
+      ],
+    },
+  ],
+};
+
+describe('A2UI protocol adapter', () => {
+  it('emits surfaceUpdate, dataModelUpdate, and beginRendering for TriageList and filters unsafe URLs', () => {
+    const messages = toA2uiTriageMessages('triage-main', SAMPLE_TRIAGE_ITEMS, {
+      title: 'Release Triage',
+      summary: '2 items require review',
+      state: {
+        selectedIds: ['item-1'],
+        statusOverrides: { 'item-2': 'in_progress' },
+      },
+    });
+
+    expect(messages).toHaveLength(3);
+    const [surfaceMsg, dataMsg, beginMsg] = messages;
+
+    expect(surfaceMsg && 'surfaceUpdate' in surfaceMsg).toBe(true);
+    expect(dataMsg && 'dataModelUpdate' in dataMsg).toBe(true);
+    expect(beginMsg && 'beginRendering' in beginMsg).toBe(true);
+
+    if (!surfaceMsg || !('surfaceUpdate' in surfaceMsg)) {
+      throw new Error('Expected surfaceUpdate');
+    }
+    expect(surfaceMsg.surfaceUpdate.surfaceId).toBe('triage-main');
+    expect(surfaceMsg.surfaceUpdate.components[0]?.id).toBe('root');
+    expect(surfaceMsg.surfaceUpdate.components[0]?.component[A2UI_TRIAGE_COMPONENT]).toMatchObject({
+      schema: TRIAGE_LIST_SCHEMA_ID,
+      surfaceId: 'triage-main',
+      title: 'Release Triage',
+      children: ['triage-item-0-item-1', 'triage-item-1-item-2'],
+    });
+
+    if (!dataMsg || !('dataModelUpdate' in dataMsg)) {
+      throw new Error('Expected dataModelUpdate');
+    }
+    expect(dataMsg.dataModelUpdate.path).toBe('/triage');
+    const items = dataMsg.dataModelUpdate.contents['items'] as TriageItemV1[];
+    expect(items).toHaveLength(2);
+    expect(items[0]?.evidence?.[0]?.href).toBe('https://example.org/logs/42');
+    expect(items[0]?.evidence?.[0]?.image_url).toBe('https://example.org/screens/42.png');
+    expect(items[0]?.evidence?.[1]?.href).toBeUndefined();
+    expect(items[0]?.evidence?.[1]?.image_url).toBeUndefined();
+    expect(items[1]?.issue_url).toBeUndefined();
+    expect(items[1]?.thread_link).toBeUndefined();
+
+    if (!beginMsg || !('beginRendering' in beginMsg)) {
+      throw new Error('Expected beginRendering');
+    }
+    expect(beginMsg.beginRendering).toEqual({
+      surfaceId: 'triage-main',
+      root: 'root',
+      catalogId: A2UI_CATALOG_ID,
+    });
+  });
+
+  it('emits A2UI messages for ChoiceSurface and strips unsafe URLs', () => {
+    const messages = toA2uiChoiceMessages(SAMPLE_CHOICE_SPEC);
+    expect(messages).toHaveLength(3);
+
+    const [surfaceMsg, dataMsg, beginMsg] = messages;
+    if (!surfaceMsg || !('surfaceUpdate' in surfaceMsg)) {
+      throw new Error('Expected surfaceUpdate');
+    }
+    expect(surfaceMsg.surfaceUpdate.surfaceId).toBe('choice-1');
+    expect(surfaceMsg.surfaceUpdate.components[0]?.component[A2UI_CHOICE_COMPONENT]).toMatchObject({
+      schema: CHOICE_SURFACE_SCHEMA_ID,
+      surfaceId: 'choice-1',
+      prompt: 'Select deployment strategy',
+      selectionMode: 'single',
+      allowCustomNote: true,
+    });
+
+    if (!dataMsg || !('dataModelUpdate' in dataMsg)) {
+      throw new Error('Expected dataModelUpdate');
+    }
+    const options = dataMsg.dataModelUpdate.contents['options'] as ChoiceSurfaceSpecV1['options'];
+    expect(options[0]?.agent?.avatar_url).toBe('https://example.org/avatars/planner.png');
+    expect(options[0]?.artifacts?.[0]?.href).toBe('https://example.org/runbook');
+    expect(options[0]?.artifacts?.[1]?.href).toBeUndefined();
+    expect(options[1]?.agent?.avatar_url).toBeUndefined();
+    expect(options[1]?.artifacts?.[0]?.href).toBeUndefined();
+
+    if (!beginMsg || !('beginRendering' in beginMsg)) {
+      throw new Error('Expected beginRendering');
+    }
+    expect(beginMsg.beginRendering.surfaceId).toBe('choice-1');
+  });
+
+  it('rejects unsafe surfaceIds and invalid ChoiceSurface specs when rendering A2UI', () => {
+    expect(() => toA2uiTriageMessages('__proto__', SAMPLE_TRIAGE_ITEMS)).toThrow();
+    expect(() => toA2uiTriageMessages('   ', SAMPLE_TRIAGE_ITEMS)).toThrow();
+    expect(() =>
+      toA2uiChoiceMessages({
+        ...SAMPLE_CHOICE_SPEC,
+        surface_id: '',
+      }),
+    ).toThrow();
+  });
+
+  it('parses and dispatches valid A2UI userAction payloads for triage and choice', async () => {
+    const received: SurfaceActionEnvelopeV1<string, TriageActionV1 | ChoiceActionV1>[] = [];
+    const hostAdapter: SurfaceHostAdapterV1<
+      SurfaceActionEnvelopeV1<string, TriageActionV1 | ChoiceActionV1>
+    > = {
+      dispatch: vi.fn((action) => {
+        received.push(action);
+        return { ok: true, status: 'accepted' as const };
+      }),
+    };
+
+    const dispatcher = createA2uiActionDispatcher(hostAdapter);
+
+    const triageResult = await dispatcher.dispatch({
+      userAction: {
+        name: 'triage.set_status',
+        surfaceId: 'triage-main',
+        sourceComponentId: 'triage-item-0-item-1',
+        timestamp: '2026-12-23T00:00:00.000Z',
+        context: {
+          item_id: 'item-1',
+          status: 'fixed',
+          note: 'Verified in staging',
+        },
+      },
+    });
+
+    expect(triageResult).toEqual({ ok: true, status: 'accepted' });
+    expect(received[0]).toEqual({
+      surfaceId: 'triage-main',
+      type: 'triage.set_status',
+      source: A2UI_PROTOCOL_ID,
+      timestamp: '2026-12-23T00:00:00.000Z',
+      metadata: { sourceComponentId: 'triage-item-0-item-1' },
+      payload: {
+        type: 'set_status',
+        item_id: 'item-1',
+        status: 'fixed',
+        note: 'Verified in staging',
+      },
+    });
+
+    const choiceResult = await dispatcher.dispatch({
+      userAction: {
+        name: 'choice.select_option',
+        surfaceId: 'choice-1',
+        context: {
+          option_ids: ['opt-canary'],
+          options: [SAMPLE_CHOICE_SPEC.options[0]],
+          note: 'Proceed with canary',
+        },
+      },
+    });
+
+    expect(choiceResult.ok).toBe(true);
+    expect(received[1]?.type).toBe('choice.select_option');
+    const choicePayload = received[1]?.payload as Extract<
+      ChoiceActionV1,
+      { type: 'select_option' }
+    >;
+    expect(choicePayload.options[0]?.artifacts?.[1]?.href).toBeUndefined();
+  });
+
+  it('rejects malformed, unknown, and prototype-polluting A2UI userAction payloads', async () => {
+    const dispatchSpy = vi.fn();
+    const dispatcher = createA2uiActionDispatcher({ dispatch: dispatchSpy });
+
+    const unknown = parseA2uiUserAction({
+      userAction: { name: 'exec.shell', surfaceId: 's1', context: {} },
+    });
+    expect(unknown.ok).toBe(false);
+    if (!unknown.ok) {
+      expect(unknown.error.code).toBe('UNKNOWN_ACTION');
+    }
+
+    const polluted = JSON.parse(
+      '{"userAction":{"name":"triage.set_status","surfaceId":"s1","context":{"__proto__":{"polluted":true},"item_id":"i1","status":"fixed"}}}',
+    ) as unknown;
+    const pollutedResult = await dispatcher.dispatch(polluted);
+    expect(pollutedResult.ok).toBe(false);
+    expect(pollutedResult.error?.code).toBe('UNSAFE_PAYLOAD');
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+
+    const badChoiceSurfaceMismatch = parseA2uiUserAction({
+      userAction: {
+        name: 'choice.dismiss',
+        surfaceId: 'choice-1',
+        context: { surface_id: 'choice-other' },
+      },
+    });
+    expect(badChoiceSurfaceMismatch.ok).toBe(false);
+    expect(dispatchSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('AG-UI protocol adapter', () => {
+  it('emits STATE_SNAPSHOT, STATE_DELTA, and CUSTOM events for TriageList and ChoiceSurface', () => {
+    const triageEvents = toAgUiTriageEvents('team/triage~1', SAMPLE_TRIAGE_ITEMS, {
+      selectedIds: ['item-1'],
+      statusOverrides: { 'item-1': 'fixed' },
+    });
+
+    expect(triageEvents.map((e) => e.type)).toEqual([
+      'STATE_SNAPSHOT',
+      'STATE_DELTA',
+      'CUSTOM',
+    ]);
+
+    const deltaEvent = triageEvents[1];
+    if (!deltaEvent || deltaEvent.type !== 'STATE_DELTA') {
+      throw new Error('Expected STATE_DELTA');
+    }
+    expect(deltaEvent.delta[0]?.path).toBe('/surfaces/team~1triage~01/state');
+    expect(validateAgUiStateDelta(deltaEvent).ok).toBe(true);
+
+    const customEvent = triageEvents[2];
+    if (!customEvent || customEvent.type !== 'CUSTOM') {
+      throw new Error('Expected CUSTOM');
+    }
+    expect(customEvent.name).toBe(AG_UI_RENDER_EVENT_NAME);
+    const items = customEvent.value['items'] as TriageItemV1[];
+    expect(items[0]?.evidence?.[1]?.href).toBeUndefined();
+    expect(items[1]?.issue_url).toBeUndefined();
+
+    const choiceEvents = toAgUiChoiceEvents(SAMPLE_CHOICE_SPEC, {
+      selectedOptionIds: ['opt-canary'],
+      comparedOptionIds: ['opt-canary', 'opt-bluegreen'],
+    });
+    expect(choiceEvents.map((e) => e.type)).toEqual([
+      'STATE_SNAPSHOT',
+      'STATE_DELTA',
+      'CUSTOM',
+    ]);
+
+    const choiceCustom = choiceEvents[2];
+    if (!choiceCustom || choiceCustom.type !== 'CUSTOM') {
+      throw new Error('Expected CUSTOM');
+    }
+    const spec = choiceCustom.value['spec'] as ChoiceSurfaceSpecV1;
+    expect(spec.options[0]?.artifacts?.[1]?.href).toBeUndefined();
+    expect(spec.options[1]?.agent?.avatar_url).toBeUndefined();
+  });
+
+  it('parses and dispatches AG-UI CUSTOM and TOOL_CALL_RESULT action events', async () => {
+    const envelopes: SurfaceActionEnvelopeV1<string, TriageActionV1 | ChoiceActionV1>[] = [];
+    const dispatcher = createAgUiActionDispatcher({
+      dispatch(action) {
+        envelopes.push(action);
+      },
+    });
+
+    const customDispatch = await dispatcher.dispatch({
+      type: 'CUSTOM',
+      name: 'agent-surfaces.action',
+      timestamp: 1735000000000,
+      value: {
+        surfaceId: 'triage-1',
+        action: {
+          type: 'discuss',
+          item_id: 'item-1',
+          item: SAMPLE_TRIAGE_ITEMS[0],
+          mode: 'send',
+        },
+      },
+    });
+
+    expect(customDispatch.ok).toBe(true);
+    expect(envelopes[0]?.source).toBe(AG_UI_PROTOCOL_ID);
+    expect(envelopes[0]?.type).toBe('triage.discuss');
+    const discussPayload = envelopes[0]?.payload as Extract<TriageActionV1, { type: 'discuss' }>;
+    expect(discussPayload.item.evidence?.[1]?.href).toBeUndefined();
+
+    const toolCallDispatch = await dispatcher.dispatch({
+      type: 'TOOL_CALL_RESULT',
+      toolCallId: 'tc-99',
+      content: JSON.stringify({
+        surface_id: 'choice-1',
+        type: 'request_revision',
+        option_id: 'opt-canary',
+        note: 'Add rollback metrics',
+      }),
+    });
+
+    expect(toolCallDispatch.ok).toBe(true);
+    expect(envelopes[1]?.type).toBe('choice.request_revision');
+    expect(envelopes[1]?.metadata).toEqual({
+      eventType: 'TOOL_CALL_RESULT',
+      toolCallId: 'tc-99',
+    });
+  });
+
+  it('blocks prototype pollution in JSON Patch paths, CUSTOM payloads, and TOOL_CALL_RESULT JSON', async () => {
+    expect(isSafeAgUiJsonPointer('/surfaces/s1/state')).toBe(true);
+    expect(isSafeAgUiJsonPointer('/__proto__/polluted')).toBe(false);
+    expect(isSafeAgUiJsonPointer('/surfaces/s1/constructor/prototype')).toBe(false);
+    expect(isSafeAgUiJsonPointer('/surfaces/prototype/x')).toBe(false);
+    expect(isSafeAgUiJsonPointer('relative/path')).toBe(false);
+
+    const unsafeDelta = validateAgUiStateDelta({
+      type: 'STATE_DELTA',
+      delta: [{ op: 'add', path: '/__proto__/polluted', value: true }],
+    });
+    expect(unsafeDelta.ok).toBe(false);
+    if (!unsafeDelta.ok) {
+      expect(unsafeDelta.error.code).toBe('UNSAFE_PATCH_PATH');
+    }
+
+    const unsafeFromDelta = validateAgUiStateDelta([
+      { op: 'copy', from: '/surfaces/constructor/x', path: '/surfaces/s1/state' },
+    ]);
+    expect(unsafeFromDelta.ok).toBe(false);
+
+    const parsedUnsafeDelta = parseAgUiSurfaceEvent({
+      type: 'STATE_DELTA',
+      delta: [{ op: 'replace', path: '/surfaces/s1/prototype/admin', value: true }],
+    });
+    expect(parsedUnsafeDelta.ok).toBe(false);
+    if (!parsedUnsafeDelta.ok) {
+      expect(parsedUnsafeDelta.error.code).toBe('UNSAFE_PATCH_PATH');
+    }
+
+    const dispatchSpy = vi.fn();
+    const dispatcher = createAgUiActionDispatcher({ dispatch: dispatchSpy });
+
+    const pollutedCustom = JSON.parse(
+      '{"type":"CUSTOM","name":"agent-surfaces.action","value":{"surfaceId":"t1","__proto__":{"pwn":true},"action":{"type":"set_status","item_id":"i1","status":"fixed"}}}',
+    ) as unknown;
+    const customRes = await dispatcher.dispatch(pollutedCustom);
+    expect(customRes.ok).toBe(false);
+    expect(customRes.error?.code).toBe('UNSAFE_PAYLOAD');
+
+    const pollutedToolResult = await dispatcher.dispatch({
+      type: 'TOOL_CALL_RESULT',
+      content: '{"surface_id":"c1","type":"dismiss","constructor":{"prototype":{"pwn":true}}}',
+    });
+    expect(pollutedToolResult.ok).toBe(false);
+    expect(pollutedToolResult.error?.code).toBe('UNSAFE_PAYLOAD');
+
+    const invalidJsonToolResult = await dispatcher.dispatch({
+      type: 'TOOL_CALL_RESULT',
+      content: '{not-valid-json',
+    });
+    expect(invalidJsonToolResult.ok).toBe(false);
+    expect(invalidJsonToolResult.error?.code).toBe('MALFORMED_EVENT');
+
+    expect(dispatchSpy).not.toHaveBeenCalled();
+    expect(({} as Record<string, unknown>)['pwn']).toBeUndefined();
+    expect(({} as Record<string, unknown>)['polluted']).toBeUndefined();
+  });
+});
