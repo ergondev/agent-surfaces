@@ -208,7 +208,7 @@ export function renderChoiceSurfaceHtml(
   spec: ChoiceSurfaceSpecV1,
   state?: Partial<ChoiceStateV1>,
 ): string {
-  const mode: ChoiceSelectionMode = spec.selection_mode ?? 'single';
+  const mode: ChoiceSelectionMode = spec.selection_mode === 'multiple' ? 'multiple' : 'single';
   const selectedSet = new Set(state?.selectedOptionIds ?? []);
   const comparedSet = new Set(state?.comparedOptionIds ?? []);
   const committed = Boolean(state?.committed);
@@ -237,7 +237,7 @@ export function renderChoiceSurfaceHtml(
   const commitDisabledAttr = selectedSet.size === 0 ? ' disabled' : '';
   const commitText = committed ? 'Selection confirmed' : 'Confirm selection';
 
-  return `<section class="as-surface as-choice-surface" data-as-surface="choice" data-surface-id="${escapeChoiceHtml(spec.surface_id)}" data-selection-mode="${mode}" data-committed="${String(committed)}">
+  return `<section class="as-surface as-choice-surface" data-as-surface="choice" data-surface-id="${escapeChoiceHtml(spec.surface_id)}" data-selection-mode="${escapeChoiceHtml(mode)}" data-committed="${String(committed)}">
   <header class="as-choice-header">
     <div class="as-row as-choice-header-row">
       <h2 class="as-choice-prompt">${escapeChoiceHtml(spec.prompt)}</h2>

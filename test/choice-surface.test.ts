@@ -149,6 +149,15 @@ describe('agent-surfaces.choice.v1 contract and JSON Schema', () => {
         options: [{ id: '', label: 'Missing id' }],
       }),
     ).toBe(false);
+    expect(
+      isChoiceSurfaceSpecV1({
+        ...createSampleSpec(),
+        options: [
+          { id: 'dup', label: 'First' },
+          { id: 'dup', label: 'Second' },
+        ],
+      }),
+    ).toBe(false);
   });
 });
 
@@ -369,6 +378,43 @@ describe('createChoiceController selection, persistence, and actions', () => {
     );
     expect(opened).toEqual(['https://example.org/docs/pg-plan']);
   });
+
+  it('rejects duplicate option IDs in createChoiceController', () => {
+    const spec = createSampleSpec({
+      options: [
+        { id: 'dup-id', label: 'Option A' },
+        { id: 'dup-id', label: 'Option B' },
+      ],
+    });
+    expect(() => createChoiceController({ spec })).toThrow(/duplicate/i);
+  });
+
+  it('does not mark committed when select_option dispatch fails', async () => {
+    const stateStore = createMemoryStateStore<ChoiceStateV1>();
+    const host: SurfaceHostAdapterV1<ChoiceActionV1, ChoiceStateV1> = {
+      stateStore,
+      dispatch() {
+        return {
+          ok: false,
+          status: 'error',
+          error: {
+            code: 'DISPATCH_FAILED',
+            message: 'Host rejected action',
+            retryable: true,
+          },
+        };
+      },
+    };
+
+    const spec = createSampleSpec();
+    const controller = createChoiceController({ spec, host });
+    await controller.selectOption('opt-alpha');
+
+    const result = await controller.commitSelection('Draft note');
+    expect(result?.ok).toBe(false);
+    expect(controller.getState().committed).not.toBe(true);
+    expect(stateStore.loadState(spec.surface_id)?.committed).not.toBe(true);
+  });
 });
 
 describe('renderChoiceSurfaceHtml and getChoiceSurfaceCss', () => {
@@ -415,6 +461,23 @@ describe('renderChoiceSurfaceHtml and getChoiceSurfaceCss', () => {
     expect(html).not.toContain('onmouseover="alert(1)"');
     expect(html).toContain('&lt;script&gt;evil()&lt;/script&gt;');
     expect(html).toContain('&lt;/textarea&gt;&lt;script&gt;alert(&#39;note&#39;)&lt;/script&gt;');
+  });
+
+  it('normalizes malicious selection_mode to single and prevents attribute injection', () => {
+    const maliciousMode = '"><img src=x onerror=alert(1)>' as unknown as 'single';
+    const spec = createSampleSpec({ selection_mode: maliciousMode });
+
+    const rendered = renderChoiceSurfaceHtml(spec);
+    expect(rendered).toContain('data-selection-mode="single"');
+    expect(rendered).not.toContain('<img src=x');
+    expect(rendered).not.toContain('onerror=alert(1)');
+
+    const controller = createChoiceController({ spec });
+    expect(controller.selectionMode).toBe('single');
+    const controllerHtml = controller.renderHtml();
+    expect(controllerHtml).toContain('data-selection-mode="single"');
+    expect(controllerHtml).not.toContain('<img src=x');
+    expect(controllerHtml).not.toContain('onerror=alert(1)');
   });
 
   it('filters unsafe javascript:, data:, and file: URLs from avatar_url and artifact hrefs', () => {

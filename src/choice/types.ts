@@ -192,5 +192,12 @@ export function isChoiceSurfaceSpecV1(value: unknown): value is ChoiceSurfaceSpe
   if (!Array.isArray(value['options']) || !value['options'].every(isChoiceOptionV1)) {
     return false;
   }
+  const seenOptionIds = new Set<string>();
+  for (const option of value['options']) {
+    if (seenOptionIds.has(option.id)) {
+      return false;
+    }
+    seenOptionIds.add(option.id);
+  }
   return true;
 }

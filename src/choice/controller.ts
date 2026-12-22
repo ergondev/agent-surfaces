@@ -97,10 +97,14 @@ function normalizeState(
 export function createChoiceController(options: ChoiceControllerOptions): ChoiceController {
   const { spec, host } = options;
   const store = options.stateStore ?? host?.stateStore;
-  const selectionMode: ChoiceSelectionMode = spec.selection_mode ?? 'single';
+  const selectionMode: ChoiceSelectionMode =
+    spec.selection_mode === 'multiple' ? 'multiple' : 'single';
 
   const optionById = new Map<string, ChoiceOptionV1>();
   for (const option of spec.options) {
+    if (optionById.has(option.id)) {
+      throw new Error(`Duplicate choice option id: ${option.id}`);
+    }
     optionById.set(option.id, option);
   }
   const validOptionIds = new Set(optionById.keys());
@@ -242,13 +246,6 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
     }
 
     const resolvedNote = note !== undefined ? note : state.note;
-    const nextState: ChoiceStateV1 = {
-      ...state,
-      committed: true,
-      ...(resolvedNote !== undefined ? { note: resolvedNote } : {}),
-    };
-    await persistAndNotify(nextState);
-
     const action: ChoiceActionV1 = {
       type: 'select_option',
       surface_id: spec.surface_id,
@@ -257,7 +254,19 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
       ...(resolvedNote !== undefined ? { note: resolvedNote } : {}),
     };
 
-    return host?.dispatch(action);
+    const result = host ? await host.dispatch(action) : undefined;
+    if (result && !result.ok) {
+      return result;
+    }
+
+    const nextState: ChoiceStateV1 = {
+      ...state,
+      committed: true,
+      ...(resolvedNote !== undefined ? { note: resolvedNote } : {}),
+    };
+    await persistAndNotify(nextState);
+
+    return result;
   }
 
   async function requestRevision(
