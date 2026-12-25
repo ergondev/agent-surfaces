@@ -115,7 +115,7 @@ function choicePage(): Page {
     rules: [
       'Each fact stands in the same row for each version, so a person compares and does not search.',
       'A recommendation is a small mark. It never makes the choice for the person.',
-      'A person can ask one agent for a change and leave the other versions as they are. The request takes the place of the note, so nothing moves.',
+      'A person can ask one agent for a change and leave the other versions as they are. The request opens where its button was, so nothing moves.',
       'A narrow thread puts the versions below each other, with the same facts in one row.',
     ],
     tools: () => [demo.clock(), demo.again()],

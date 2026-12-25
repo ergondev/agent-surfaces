@@ -6,8 +6,7 @@ import { mark, p } from './preview/draw.js';
 import { documentOf, t } from './preview/live.js';
 import type { Wire } from './wire.js';
 
-const button = (label: string, press: () => void, more: Partial<Parameters<typeof p<'button'>>[1]> = {}): HTMLElement =>
-  p('button', { label, ...more }, { on: { press }, key: label });
+const button = (key: string, label: string, press: () => void, more: Partial<Parameters<typeof p<'button'>>[1]> = {}): HTMLElement => p('button', { label, ...more }, { on: { press }, key });
 
 // ---------------------------------------------------------------- choice
 
@@ -25,9 +24,13 @@ export const PLANS: ChoiceSurfaceSpecV1 = {
   ],
 };
 
+type Plan = (typeof PLANS)['options'][number];
+
 export class Choice {
+  /** The version that a person asks to change. */
   private revise: string | null = null;
-  private request = '';
+  /** What the person wrote for each version. It stays when the person looks at another one first. */
+  private readonly requests = new Map<string, string>();
   private ended = false;
   private readonly controller: ChoiceController;
 
@@ -63,12 +66,43 @@ export class Choice {
     if (!this.ended) this.wire.say(from, text);
   }
 
-  /** Opens the line for a change of one version, with the cursor in it. Null: back to the note and the answer. */
+  /** Opens the request for a change of one version, with the cursor in it. Null: back to the buttons. Each of them stands where the other one was, so the view never moves. */
   private ask(id: string | null): void {
-    const root = document.activeElement?.closest('.choice');
+    const root = document.activeElement?.closest('.choice'),
+      to = id === null ? `[data-k="${this.revise}"] [data-k="ask"]` : `[data-k="${id}"] .plan-request .as-input`;
     this.revise = id;
     this.changed();
-    if (id !== null) root?.querySelector<HTMLElement>('[data-k="revise"] .as-input')?.focus();
+    root?.querySelector<HTMLElement>(to)?.focus({ preventScroll: true });
+  }
+
+  private send({ id }: Plan): void {
+    const text = this.requests.get(id)?.trim();
+    if (!text) return;
+    void this.controller.requestRevision(id, text);
+    this.requests.delete(id);
+    this.ask(null);
+  }
+
+  /** The two buttons of a version, and the request for a change in the same place. */
+  private answer(option: Plan, picked: boolean): HTMLElement {
+    const { id, label } = option,
+      asks = this.revise === id;
+    return h(
+      'div',
+      { class: 'plan-answer same-place', 'data-k': 'answer' },
+      h(
+        'div',
+        { class: 'plan-actions', 'data-k': 'actions', 'data-shown': !asks },
+        h('button', { type: 'button', role: 'radio', 'aria-checked': picked, class: 'as-button', 'data-kind': 'normal', 'data-k': 'choose', onclick: () => void this.controller.selectOption(id) }, picked ? mark('check', 'info') : mark('hollow', 'neutral'), h('span', { class: 'plan-pick', 'data-longest': 'Your choice' }, picked ? 'Your choice' : 'Choose')),
+        button('ask', 'Ask for a change', () => this.ask(id), { kind: 'quiet' }),
+      ),
+      h(
+        'div',
+        { class: 'plan-request', 'data-k': 'request', 'data-shown': asks },
+        p('field', { value: this.requests.get(id) ?? '', placeholder: 'What must change?' }, { name: `Change for "${label}"`, on: { change: (value) => void this.requests.set(id, String(value)), submit: () => this.send(option), cancel: () => this.ask(null) } }),
+        h('div', { class: 'plan-send' }, button('send', 'Send the change', () => this.send(option), { icon: 'arrow-up', iconOnly: true }), button('cancel', 'Cancel', () => this.ask(null), { icon: 'close', iconOnly: true, kind: 'quiet' })),
+      ),
+    );
   }
 
   draw(): HTMLElement {
@@ -94,35 +128,16 @@ export class Choice {
             h('div', { class: 'plan-name' }, h('strong', null, option.label), option.recommended ? h('span', { class: 'as-status' }, mark('dot', 'info'), 'Recommended') : null, h('span', null, option.summary)),
             metrics.map((label) => h('div', { class: 'plan-metric', 'data-k': label }, h('span', { class: 'as-caption' }, label), h('span', { class: 'as-strong' }, option.metrics?.find((metric) => metric.label === label)?.value ?? 'Not measured'))),
             h('ul', { class: 'plan-points' }, option.pros?.map((text) => h('li', null, mark('check', 'success'), text)), option.cons?.map((text) => h('li', null, mark('minus', 'neutral'), text))),
-            h(
-              'div',
-              { class: 'plan-actions' },
-              h('button', { type: 'button', role: 'radio', 'aria-checked': picked, class: 'as-button', 'data-kind': 'normal', onclick: () => void c.selectOption(option.id) }, picked ? mark('check', 'info') : mark('hollow', 'neutral'), h('span', { class: 'plan-pick', 'data-longest': 'Your choice' }, picked ? 'Your choice' : 'Choose')),
-              button('Ask for a change', () => this.ask(this.revise === option.id ? null : option.id), { kind: 'quiet' }),
-            ),
+            this.answer(option, picked),
           );
         }),
       ),
-      // One line for both, so the surface keeps its height and no row of the feed moves.
-      this.revise
-        ? h(
-            'div',
-            { class: 'choice-foot', 'data-k': 'revise' },
-            p('field', { value: this.request, placeholder: 'What must change?' }, { name: `Change for "${this.label(this.revise)}"`, grow: true, on: { change: (value) => void (this.request = String(value)) } }),
-            button('Send the change', () => {
-              if (!this.request.trim() || !this.revise) return;
-              void c.requestRevision(this.revise, this.request.trim());
-              this.request = '';
-              this.ask(null);
-            }),
-            button('Cancel', () => this.ask(null), { kind: 'quiet' }),
-          )
-        : h(
-            'div',
-            { class: 'choice-foot', 'data-k': 'confirm' },
-            p('field', { value: state.note ?? '', placeholder: 'Optional' }, { name: 'A note for the agents', grow: true, on: { change: (value) => void c.setNote(String(value)) } }),
-            done ? p('status', { value: 'saved', kind: 'write', text: `Confirmed: ${this.label(chosen ?? '')}` }) : button('Confirm the choice', () => void c.commitSelection(), { kind: 'primary', locked: !chosen }),
-          ),
+      h(
+        'div',
+        { class: 'choice-foot', 'data-k': 'confirm' },
+        p('field', { value: state.note ?? '', placeholder: 'Optional' }, { name: 'A note for the agents', grow: true, on: { change: (value) => void c.setNote(String(value)) } }),
+        done ? p('status', { value: 'saved', kind: 'write', text: `Confirmed: ${this.label(chosen ?? '')}` }) : button('confirm', 'Confirm the choice', () => void c.commitSelection(), { kind: 'primary', locked: !chosen }),
+      ),
     );
   }
 }
@@ -189,7 +204,7 @@ export class Results {
         ),
       ),
       // Both stand in the same place, so the higher one gives the height, and a press on the switch moves nothing.
-      h('div', { class: 'results-body' }, h('div', { 'data-k': 'chart', 'data-shown': view !== 'table' }, this.chart(view === 'table' ? 'arrived' : view)), h('div', { 'data-k': 'table', 'data-shown': view === 'table' }, this.table())),
+      h('div', { class: 'same-place' }, h('div', { 'data-k': 'chart', 'data-shown': view !== 'table' }, this.chart(view === 'table' ? 'arrived' : view)), h('div', { 'data-k': 'table', 'data-shown': view === 'table' }, this.table())),
     );
   }
 

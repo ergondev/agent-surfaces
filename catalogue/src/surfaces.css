@@ -1,5 +1,10 @@
 /* The composite surfaces, made from the primitives. Every ground, edge and line reads a `--look-*` value, see looks.ts. */
 
+/* Two views of one thing in one place. The higher one gives the height, so a press that turns from one to the other moves nothing. */
+.same-place { display: grid; }
+.same-place > * { grid-area: 1 / 1; min-width: 0; }
+.same-place > :not([data-shown]) { visibility: hidden; }
+
 /* ---------------------------------------------------------------- the triage list */
 
 /* The ground of a row goes nearly to the edge of the object, and the box of its checkbox stands below the title. */
@@ -110,6 +115,11 @@
 .plan-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--as-space-1); }
 /* The button has the width of its longest word in each state, so a choice never breaks the line in another place. */
 .plan-pick::after { content: attr(data-longest); display: block; overflow: hidden; height: 0; visibility: hidden; }
+.plan-answer { align-items: end; }
+.plan-request { display: flex; flex-wrap: wrap; align-items: end; gap: var(--as-space-1); }
+.plan-request > .as-field { flex: 1 1 12em; }
+.plan-send { display: flex; gap: var(--as-space-1); }
+.plan-request .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
 .plan[data-picked] .as-caption { color: var(--as-text-secondary); }
 .choice-foot { display: flex; flex-wrap: wrap; align-items: end; gap: var(--as-space-3); }
 .choice-foot > .as-field { flex-basis: 18em; }
@@ -136,9 +146,6 @@
 /* ---------------------------------------------------------------- artefacts in the feed: numbers and a picture */
 
 .results { display: grid; gap: var(--as-space-4); }
-.results-body { display: grid; }
-.results-body > * { grid-area: 1 / 1; }
-.results-body > :not([data-shown]) { visibility: hidden; }
 .results-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--as-space-1) var(--as-space-4); }
 .bars { display: grid; gap: var(--as-space-3); }
 .bars-key { display: flex; flex-wrap: wrap; gap: var(--as-space-1) var(--as-space-4); color: var(--as-text-muted); font-size: var(--as-font-size-xs); }
