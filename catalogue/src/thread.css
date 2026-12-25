@@ -10,7 +10,8 @@
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  height: var(--window, clamp(35rem, 100dvh - var(--above, 19.5rem), 62rem));
+  /* The page measures `--around`: what stands above and below the window. Where it does not, for example in the guide, a normal page head counts. */
+  height: var(--window, clamp(var(--least, 35rem), 100dvh - var(--around, var(--above, 19.5rem)), 62rem));
   overflow: hidden;
   /* The composer grows up with an approval. The page around the window must not take it as its fixed point, and scroll with it. */
   overflow-anchor: none;

@@ -14,7 +14,7 @@ import type { ToneV1 } from '../../src/contracts/index.js';
 import { askKey } from './approval.js';
 import { activeReply, pendingOf, placeInLine, zoneOf, type DeliveryEvent, type DeliveryState, type Thread, type UserMessage, type Way } from './delivery.js';
 import { h, render, type Child } from './dom.js';
-import { MEASURE, followsAfter, measureTokens, tail, type MeasureName } from './measure.js';
+import { MEASURE, followsAfter, measureTokens, showsLead, tail, type MeasureName } from './measure.js';
 import { icon, mark, p } from './preview/draw.js';
 import type { StatusShape } from './preview/statuses.js';
 
@@ -121,8 +121,6 @@ export interface WindowOptions {
 
 /** The part of the window below the end of the live reply. */
 const ZONE = 0.44;
-/** The sentence above a part stands in view with it, when it takes no more than this part of the window. */
-const LEAD = 0.24;
 /** From this distance in pixels, a button goes to the live reply. */
 const AWAY = 48;
 /** What can take the focus when the control that had it goes away. */
@@ -496,14 +494,14 @@ export class ThreadWindow {
     this.top = scroller.scrollTop;
   }
 
-  /** The place where a part stands at the upper edge, with the sentence that explains it. Null: the thread has no such part. */
+  /** The place where a part stands at the upper edge, with the sentence that explains it when there is room. Null: the thread has no such part. */
   private startOf(name: string): number | null {
     const rows = this.rows(),
       at = rows.map((row) => row.dataset['part']).lastIndexOf(name),
       part = rows[at],
       lead = rows[at - 1];
     if (!part) return null;
-    const first = lead?.classList.contains('reply') && lead.offsetHeight <= this.scroller.clientHeight * LEAD ? lead : part;
+    const first = lead?.classList.contains('reply') && showsLead(lead.offsetHeight, this.scroller.clientHeight, this.dock.offsetHeight) ? lead : part;
     return first.offsetTop - MEASURE.edge;
   }
 

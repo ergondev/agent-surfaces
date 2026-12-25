@@ -8,7 +8,7 @@ import { TOOLS_DOC } from '../catalogue/src/composites.js';
 import { DELIVERY_STATES, activeReply, deliver, emptyThread, pendingOf, placeInLine, zoneOf, type DeliveryEvent, type DeliveryState, type Row, type Thread } from '../catalogue/src/delivery.js';
 import { EDITABLE_STATES, Editable, diffLines, editableDocument, type EditableState } from '../catalogue/src/editable.js';
 import { DEFAULT_LOOK, LOOKS, LOOK_NAMES, lookAsCss, lookTokens, type LookName } from '../catalogue/src/looks.js';
-import { MEASURE, followsAfter, tail, widthsAt } from '../catalogue/src/measure.js';
+import { MEASURE, followsAfter, heightAround, showsLead, tail, widthsAt } from '../catalogue/src/measure.js';
 import { bestMatch, findPages, navOf, type NavArea } from '../catalogue/src/nav.js';
 import { AGNOSTIC, BUILT_IN, parseOverlay, type TokenMap } from '../catalogue/src/overlay.js';
 import { CHAPTERS, VERSIONS, history } from '../catalogue/src/page.js';
@@ -588,6 +588,27 @@ describe('the end of the feed', () => {
     const { target } = tail(low);
     expect(low.lastEnd - target).toBeLessThanOrEqual(low.view - low.cover);
     expect(low.replyEnd - target).toBeGreaterThanOrEqual(low.line * 2);
+  });
+});
+
+describe('the window of a thread in its page', () => {
+  it('gives the window of a thread the height that the page leaves, at each place of the scroll', () => {
+    // The window starts at 168 and the canvas ends 12 px below it, so 780 px leave 600 px for the window.
+    expect(780 - heightAround({ top: 168, bottom: 776 }, 788, 0)).toBe(600);
+    // A new height of the window changes nothing, so it finds its place in one step.
+    for (const height of [400, 600, 900]) expect(heightAround({ top: 168, bottom: 168 + height }, 180 + height, 0)).toBe(180);
+    // And a scroll of the page changes nothing too.
+    for (const scrolled of [0, 40, 300]) expect(heightAround({ top: 168 - scrolled, bottom: 768 - scrolled }, 780 - scrolled, scrolled)).toBe(180);
+  });
+
+  it('opens a small thread at the surface itself, and a high one with the sentence above it', () => {
+    const lead = 48;
+    // The landing page at 1600 by 1000, and on a laptop with 780 px and on a phone, each with an approval in the composer.
+    expect(showsLead(lead, 692, 319)).toBe(true);
+    expect(showsLead(lead, 548, 319)).toBe(false);
+    expect(showsLead(72, 608, 337)).toBe(false);
+    // Without an approval, the same laptop has room for it.
+    expect(showsLead(lead, 507, 92)).toBe(true);
   });
 });
 

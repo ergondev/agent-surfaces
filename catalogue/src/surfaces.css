@@ -166,7 +166,7 @@
 /* Only a small frame needs it. */
 .workspace-parts { display: none; }
 .workspace {
-  --window: clamp(38rem, 100dvh - 16rem, 64rem);
+  --window: clamp(calc(var(--least, 35rem) + 3rem), 100dvh - var(--around, 16rem), 64rem);
   display: grid;
   grid-template-columns: 14.5em minmax(0, 1fr) minmax(18em, 25%);
   height: var(--window);

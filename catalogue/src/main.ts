@@ -3,6 +3,7 @@
 // the same picture to everybody.
 import { h, render, type Child } from './dom.js';
 import { LOOKS, LOOK_NAMES, lookTokens, type LookName } from './looks.js';
+import { heightAround } from './measure.js';
 import { bestMatch, navOf, type NavArea } from './nav.js';
 import { AGNOSTIC, BUILT_IN, COBALT, parseOverlay, type Skin, type TokenMap } from './overlay.js';
 import { CHAPTERS, LABELS, type Ctx, type Page } from './page.js';
@@ -432,10 +433,15 @@ interface Fit {
   readonly width: number;
   /** The height of the picture on the screen. The real size needs none. */
   readonly tall: number | null;
+  /** The height that the page needs around the window of a thread. Null: no window fills this page. */
+  readonly around: number | null;
 }
 /** What the browser measured for each canvas. */
 const fits = new Map<string, Fit>();
-const fitStyle = ({ scale, tall }: Fit): Record<string, string> => (tall === null ? {} : { '--scale': scale.toFixed(4), '--tall': `${tall}px` });
+const fitStyle = ({ scale, tall, around }: Fit): Record<string, string> => ({
+  ...(tall === null ? {} : { '--scale': scale.toFixed(4), '--tall': `${tall}px` }),
+  ...(around === null ? {} : { '--around': `${around}px` }),
+});
 
 function canvas(page: Page, ctx: Ctx, look: TokenMap): HTMLElement {
   const frame = FRAMES[view.frame],
@@ -598,6 +604,7 @@ function draw(): void {
     const stage = app.querySelector<HTMLElement>(`[data-room="${one.path}"] > .stage`);
     if (stage) one.after?.(stage, ctxOf(one));
   }
+  app.toggleAttribute('data-fills', windowIn(app) !== null);
   watch();
   reveal();
   if (listed !== view.path) {
@@ -633,6 +640,9 @@ function watch(): void {
   fit();
 }
 
+/** The window of a thread, when it has its real size and stands alone on a page of the studio. It then fills the page. */
+const windowIn = (within: Element): Element | null => (wide.matches && view.layout === 'studio' && FRAMES[view.frame].width === null ? within.querySelector('.workspace, [data-window]') : null);
+
 function fit(): void {
   let news = false;
   for (const room of app.querySelectorAll<HTMLElement>('.room')) {
@@ -643,10 +653,12 @@ function fit(): void {
     const width = stage.offsetWidth,
       scale = Math.min(1, room.clientWidth / (width || 1)),
       real = FRAMES[view.frame].width === null;
-    const next: Fit = { width, scale, tall: real ? null : Math.ceil(stage.offsetHeight * scale) };
+    const thread = windowIn(stage),
+      around = thread && heightAround(thread.getBoundingClientRect(), room.parentElement?.getBoundingClientRect().bottom ?? 0, app.querySelector('.main')?.scrollTop ?? 0);
+    const next: Fit = { width, scale, tall: real ? null : Math.ceil(stage.offsetHeight * scale), around };
     fits.set(path, next);
-    if (real) room.removeAttribute('style');
-    else for (const [name, value] of Object.entries(fitStyle(next))) room.style.setProperty(name, value);
+    const style = fitStyle(next);
+    for (const name of ['--scale', '--tall', '--around']) room.style.setProperty(name, style[name] ?? null);
     if (!old || Math.abs(old.scale - scale) > 0.004 || old.width !== width) news = true;
   }
   if (news) redraw();

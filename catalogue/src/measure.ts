@@ -45,6 +45,14 @@ export interface Tail {
 export const followsAfter = (follows: boolean, { was, now, target }: { readonly was: number; readonly now: number; readonly target: number }): boolean =>
   now < was - 1 ? false : now > was && now >= target - 4 ? true : follows;
 
+/** The height that the page needs above and below the window of a thread. The window takes the rest, so its composer is on the screen. Neither the height of the window nor a scroll of the page changes the result. */
+export const heightAround = (window: { readonly top: number; readonly bottom: number }, canvasEnd: number, scrolled: number): number => Math.ceil(window.top + scrolled + canvasEnd - window.bottom);
+
+/** The part of the free feed that the sentence above a surface can take, when a thread opens at that surface. */
+const LEAD = 0.2;
+/** Does the sentence above a surface stand in view with it? In a low window, the surface itself needs the room. `cover` is the composer with all that stands in it. */
+export const showsLead = (lead: number, view: number, cover: number): boolean => lead <= (view - cover) * LEAD;
+
 /** The end of the live reply stays in view, also with many messages below it. It keeps a fifth of the part that nothing covers, and at least two lines. */
 const KEEP = { part: 0.2, lines: 2 } as const;
 
