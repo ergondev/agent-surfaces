@@ -1,13 +1,13 @@
 // Colour, type, space and the look rules. Every value comes from the tokens of the stage, so a tweak shows here at once.
 import { AGNOSTIC_TOKENS, computeInnerRadius, contrastRatio } from '../../../src/tokens/index.js';
 import { h, type Child } from '../dom.js';
-import { VERSION, item, since, type Ctx, type Page } from '../page.js';
+import { FIRST, history, item, type Ctx, type Page } from '../page.js';
 import { icon, mark, p } from '../preview/draw.js';
 import { contrastPairs, isHex, tokensAsCss, type Pair } from '../theme.js';
 import { directions } from './directions.js';
 
 const GROUP = 'Foundations';
-const base = { group: GROUP, version: VERSION, label: 'review', changes: since('A stronger canvas around each example, and a skin in dark slate with cobalt.') } as const;
+const base = { area: 'foundations', group: GROUP, label: 'review', ...history({ '0.2.0': 'A stronger canvas around each example, and a skin in dark slate with cobalt.', '0.1.0': FIRST }) } as const;
 const css: Page['snippets'] = ({ skin, view }) => [{ title: 'The tokens that differ from the neutral skin', language: 'css', text: tokensAsCss(skin, view.mode, view.tweaks) }];
 
 const section = (title: string, note: string | null, ...children: Child[]): HTMLElement =>

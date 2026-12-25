@@ -1,9 +1,10 @@
 // A draft of an agent that a person changes in place and sends back. It is a surface document on the core, made from the
 // primitives of today. The contract type `editable_text` can take its place later, and the person sees no difference.
+// It has one height in each view and in each state, so nothing in the feed moves while a person writes, looks or sends.
 import type { ToneV1 } from '../../src/contracts/index.js';
-import type { Line } from './approval.js';
 import { h } from './dom.js';
 import { documentOf, t, type Host, type Surfaces } from './preview/live.js';
+import type { Wire } from './wire.js';
 
 /** `normal` is a Markdown draft with its source and its preview side by side. */
 export const EDITABLE_STATES = {
@@ -76,10 +77,16 @@ export function diffLines(before: string, after: string): LineDiff {
 const ID = 'demo-editable';
 /** A select gives a list, so the state is a list too. */
 const VIEW = { $bind: '/local/view', else: ['both'] };
+/** The same for the text that went back. */
+const AFTER = { $bind: '/local/after', else: ['version'] };
 const TEXT = { $bind: '/local/text', else: { $bind: '/edit/draft' } };
 const open = { value: { $bind: '/edit/open' } };
+const sent = { ...open, not: true };
 const markdown = { value: { $bind: '/edit/markdown' } };
-const viewIs = (view: string, not = false): { value: unknown; not: boolean } => ({ value: { $is: [VIEW, [view]] }, not });
+type Test = { readonly value: unknown; readonly not: boolean };
+const viewIs = (view: string, not = false): Test => ({ value: { $is: [VIEW, [view]] }, not });
+const afterIs = (view: string, not = false): Test => ({ value: { $is: [AFTER, [view]] }, not });
+const CHANGES = [t('code', { text: { $bind: '/edit/diff' }, language: 'diff', wrap: true })];
 
 /** The words above the draft come from the host. The text of the draft is data, and the preview never runs any HTML in it. */
 export const editableDocument = documentOf(
@@ -87,13 +94,22 @@ export const editableDocument = documentOf(
   t('stack', { gap: 'medium' }, {
     children: [
       t('stack', { direction: 'row', gap: 'small', wrap: true }, {
-        children: [t('avatar', { actor: { $bind: '/edit/by' } }), t('text', { text: { $bind: '/edit/title' }, role: 'heading' }), t('text', { text: { $bind: '/edit/ask' }, tone: 'muted' })],
+        children: [
+          t('avatar', { actor: { $bind: '/edit/by' } }),
+          t('text', { text: { $bind: '/edit/title' }, role: 'heading' }),
+          t('text', { text: { $bind: '/edit/ask' }, tone: 'muted', grow: true }),
+          t('select', {
+            view: 'segments',
+            options: [{ id: 'write', label: 'Write' }, { id: 'both', label: 'Side by side' }, { id: 'preview', label: 'Preview' }, { id: 'changes', label: 'Changes' }],
+            value: VIEW,
+          }, { name: 'How to show the draft', when: [open, markdown], on: { change: { set: { '/local/view': { $event: '/value' } } } } }),
+          t('select', {
+            view: 'segments',
+            options: [{ id: 'version', label: 'Your version' }, { id: 'changes', label: 'Changes' }],
+            value: AFTER,
+          }, { name: 'How to show your version', when: [sent, markdown], on: { change: { set: { '/local/after': { $event: '/value' } } } } }),
+        ],
       }),
-      t('select', {
-        view: 'segments',
-        options: [{ id: 'write', label: 'Write' }, { id: 'both', label: 'Side by side' }, { id: 'preview', label: 'Preview' }, { id: 'changes', label: 'Changes' }],
-        value: VIEW,
-      }, { name: 'How to show the draft', when: [open, markdown], on: { change: { set: { '/local/view': { $event: '/value' } } } } }),
       t('stack', { direction: 'auto', gap: 'large', align: 'stretch' }, {
         children: [
           t('field', { value: TEXT, multiline: true, grow: true }, {
@@ -102,8 +118,9 @@ export const editableDocument = documentOf(
             on: { change: { set: { '/local/text': { $event: '/value' } } } },
           }),
           t('group', { label: 'Preview', level: 4, grow: true }, { when: [open, markdown, viewIs('write', true), viewIs('changes', true)], children: [t('markdown', { text: TEXT })] }),
-          t('group', { label: 'Your changes', level: 4, grow: true }, { when: [open, viewIs('changes')], children: [t('code', { text: { $bind: '/edit/diff' }, language: 'diff', wrap: true })] }),
-          t('group', { label: 'Your version', level: 4, grow: true }, { when: { ...open, not: true }, children: [t('markdown', { text: { $bind: '/edit/sent', else: '' } })] }),
+          t('group', { label: 'Your changes', level: 4, grow: true }, { when: [open, viewIs('changes')], children: CHANGES }),
+          t('group', { label: 'Your version', level: 4, grow: true }, { when: [sent, afterIs('changes', true)], children: [t('markdown', { text: { $bind: '/edit/sent', else: '' } })] }),
+          t('group', { label: 'Your changes', level: 4, grow: true }, { when: [sent, afterIs('changes')], children: CHANGES }),
         ],
       }),
       t('stack', { direction: 'row', gap: 'small', wrap: true }, {
@@ -113,7 +130,7 @@ export const editableDocument = documentOf(
             on: { press: { type: 'text.submit', payload: { id: { $bind: '/edit/id' }, base: { $bind: '/edit/base' }, text: TEXT }, target: 'edit' } },
           }),
           t('button', { label: 'Reset to the draft', kind: 'quiet', icon: 'undo' }, { when: [open, { value: { $bind: '/edit/dirty' } }], on: { press: { set: { '/local/text': { $bind: '/edit/draft' } } } } }),
-          t('button', { label: 'Edit again', icon: 'edit' }, { when: { ...open, not: true }, on: { press: { type: 'text.reopen', target: 'edit' } } }),
+          t('button', { label: 'Edit again', icon: 'edit' }, { when: sent, on: { press: { type: 'text.reopen', target: 'edit' } } }),
           t('status', { kind: 'write', value: { $bind: '/edit/mark' }, text: { $bind: '/edit/state' }, tone: { $bind: '/edit/tone' } }),
         ],
       }),
@@ -123,13 +140,13 @@ export const editableDocument = documentOf(
 );
 
 export class Editable {
-  readonly lines: Line[] = [];
   private format: 'markdown' | 'plain' = 'markdown';
   private sent: string | null = null;
   private timer = 0;
 
   constructor(
     private readonly surfaces: Surfaces,
+    private readonly wire: Wire,
     private readonly changed: () => void,
   ) {}
 
@@ -143,7 +160,6 @@ export class Editable {
 
   load(state: EditableState): void {
     this.stop();
-    this.lines.length = 0;
     this.format = state === 'plain' ? 'plain' : 'markdown';
     this.sent = state === 'submitted' ? CHANGED : null;
     this.surfaces.start(ID, state === 'dirty' || state === 'submitted' ? { text: CHANGED } : state === 'markdown_preview' ? { view: ['preview'] } : {});
@@ -153,8 +169,8 @@ export class Editable {
     clearTimeout(this.timer);
   }
 
-  private say(from: Line['from'], text: string): void {
-    this.lines.unshift({ from, text });
+  private say(from: 'you' | 'agent', text: string): void {
+    this.wire.say(from, text);
     this.changed();
   }
 

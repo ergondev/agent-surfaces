@@ -2,12 +2,7 @@
 import type { ToneV1 } from '../../src/contracts/index.js';
 import { h } from './dom.js';
 import { documentOf, t, type Host, type Surfaces } from './preview/live.js';
-
-/** One line of the traffic between the surface and the host. */
-export interface Line {
-  readonly from: 'you' | 'agent' | 'host';
-  readonly text: string;
-}
+import type { Wire } from './wire.js';
 
 export const APPROVAL_STATES = ['pending', 'approved', 'rejected', 'expired', 'no-permission'] as const;
 export type ApprovalState = (typeof APPROVAL_STATES)[number];
@@ -50,9 +45,8 @@ export const approvalDocument = documentOf(
     children: [
       t('stack', { direction: 'row', gap: 'small', wrap: true }, {
         when: { value: { $bind: '/ask/open' } },
-        children: [t('avatar', { actor: { $bind: '/ask/by' } }), t('text', { text: { $bind: '/ask/who' }, tone: 'muted' }), t('time', { at: { $bind: '/ask/at' }, style: 'relative' })],
+        children: [t('avatar', { actor: { $bind: '/ask/by' } }), t('text', { text: { $bind: '/ask/title' }, role: 'heading' }), t('text', { text: { $bind: '/ask/who' }, tone: 'muted' }), t('time', { at: { $bind: '/ask/at' }, style: 'relative' })],
       }),
-      t('text', { text: { $bind: '/ask/title' }, role: 'heading' }, { when: { value: { $bind: '/ask/open' } } }),
       t('text', { text: { $bind: '/ask/effect' } }, { when: { value: { $bind: '/ask/open' } } }),
       t('code', { text: { $bind: '/ask/command' }, language: 'shell', copyable: true, wrap: true }, { when: [{ value: { $bind: '/ask/open' } }, { value: { $bind: '/local/details', else: false } }] }),
       t('text', { text: { $bind: '/ask/reason', else: '' }, tone: 'muted' }, { when: { value: { $bind: '/ask/reason' } } }),
@@ -72,9 +66,11 @@ export const approvalDocument = documentOf(
 
 export class Approval {
   state: ApprovalState = 'pending';
-  readonly lines: Line[] = [];
 
-  constructor(private readonly changed: () => void) {}
+  constructor(
+    private readonly wire: Wire,
+    private readonly changed: () => void,
+  ) {}
 
   set(state: ApprovalState): void {
     this.state = state;
@@ -87,7 +83,7 @@ export class Approval {
 
   decide(decision: Decision, digest: string): void {
     if (this.state !== 'pending') return;
-    this.lines.unshift({ from: 'you', text: `approval.decide: ${decision}, for the request ${digest}.` });
+    this.wire.say('you', `approval.decide: ${decision}, for the request ${digest}.`);
     this.set(decision === 'approve' ? 'approved' : 'rejected');
   }
 
@@ -100,7 +96,7 @@ export class Approval {
           id: 'a-17',
           digest: 'sha256:9f2c',
           by: { id: 'builder', kind: 'agent', name: 'Builder' },
-          who: 'Builder asks for permission',
+          who: 'Builder asks',
           at: ASKED,
           title: 'Remove 14 old upload parts?',
           effect: '2.1 GB in the test storage. No finished upload uses them, and a removed part cannot come back.',

@@ -28,9 +28,9 @@ const NOTES = [
 ];
 
 export const FIRST_ASK = 'Large files stop on a slow network. Find out why, and repair it.';
-const FOUND = 'I found the reason. After a lost connection, the client sent each file **from the beginning**, so a large file never arrived.\n\nIt now asks the server for the last part that it has, and continues from there.';
+export const FOUND = 'I found the reason. After a lost connection, the client sent each file **from the beginning**, so a large file never arrived.\n\nIt now asks the server for the last part that it has, and continues from there.';
 const LIVE = 'I run the slow network test now, with ten files of different sizes. The first four arrived, and none of them started again.';
-const REST = ' The fifth one lost its connection twice, and it continued both times.\n\nNext I look at the text that a person sees while a file waits. Today it only says "Error", and that is wrong. The file is still in the line, and it continues without help.\n\nAfter that I check the same case on a phone, where the connection changes more often.';
+const REST = ' The fifth one lost its connection twice, and it continued both times.\n\nNext I look at the text that a person sees while a file waits. Today it only says "Error", and that is wrong. The file is still in the line, and it continues without help.\n\nAfter that I try it with two files at the same time, because many people do that.';
 
 const LOST = 'The connection was lost.';
 

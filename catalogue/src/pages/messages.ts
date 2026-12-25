@@ -1,25 +1,25 @@
-// The thread on three pages: how a message is delivered, how wide the feed is, and an approval inside the composer.
-import { APPROVAL_LABELS, APPROVAL_STATES, Approval, approvalDocument, isApprovalState, type ApprovalState } from '../approval.js';
-import { Choice, Results, TOOLS_DOC, picture, traffic } from '../composites.js';
+// The thread on three pages: a complete conversation, how a message is delivered, and an approval inside the composer.
+import { APPROVAL_LABELS, APPROVAL_STATES, approvalDocument, isApprovalState, type ApprovalState } from '../approval.js';
 import { DELIVERY_STATES, pendingOf, type DeliveryEvent, type DeliveryState, type Way } from '../delivery.js';
 import { h, type Child } from '../dom.js';
 import { MEASURE, MEASURES, measureTokens, type MeasureName } from '../measure.js';
-import { VERSION, since, type Ctx, type Page } from '../page.js';
+import { FIRST, history, type Ctx, type Page } from '../page.js';
+import { ThreadSurfaces } from '../parts.js';
 import { mark, p } from '../preview/draw.js';
-import { Surfaces } from '../preview/live.js';
 import { Simulation, WORKING, preset, type Added } from '../simulation.js';
 import type { Control } from '../specs.js';
+import { mainStory } from '../story.js';
 import { MESSAGE_STATES, ThreadWindow, type WindowOptions } from '../thread.js';
 import type { View } from '../view.js';
 
-const base = { group: 'Messages', version: VERSION, label: 'review' } as const;
+const base = { area: 'live', group: 'Conversation', label: 'review' } as const;
 
 export const MEASURE_CONTROL: Control = { kind: 'choice', options: Object.keys(MEASURES) };
 export const measureOf = (view: View): MeasureName => (view.props['measure'] === 'standard' ? 'standard' : 'breakout');
 
 const TITLE = 'Large files stop on a slow network';
 
-export const press = (key: string, label: string, act: () => void, more: { readonly icon?: 'undo' | 'play' | 'pause' | 'repeat' | 'check' | 'close' | 'arrow-up'; readonly kind?: 'primary' | 'quiet'; readonly locked?: boolean } = {}): HTMLElement =>
+export const press = (key: string, label: string, act: () => void, more: { readonly icon?: 'undo' | 'play' | 'pause' | 'repeat' | 'check' | 'close' | 'arrow-up' | 'agent'; readonly kind?: 'primary' | 'quiet'; readonly locked?: boolean } = {}): HTMLElement =>
   p('button', { label, ...more }, { key, on: { press: act } });
 const group = (title: string, ...children: Child[]): HTMLElement => h('div', { class: 'bench-group', role: 'group', 'aria-label': title, 'data-k': title }, h('h3', null, title), h('div', { class: 'bench-row' }, children));
 
@@ -33,8 +33,20 @@ const ADD: readonly (readonly [Added, string])[] = [
   ['failed', 'Not sent'],
 ];
 
-/** A live thread on a page: the simulated agent, its window, its buttons and what it measured. */
+export interface DemoOptions extends Omit<WindowOptions, 'part'> {
+  /** A new value starts the thread again. Without it, the state of the page does that. */
+  readonly key?: (view: View) => string;
+  /** The time stands still until a person lets it run, also after a new message. */
+  readonly still?: boolean;
+  /** Brings the surfaces into the state of the page, each time that the thread starts. */
+  readonly prepare?: (parts: ThreadSurfaces, view: View) => void;
+  /** The approval in the composer has another state. */
+  readonly answered?: () => void;
+}
+
+/** A live thread on a page: the simulated agent, its window, the surfaces in its feed, its buttons and what it measured. */
 export class ThreadDemo {
+  readonly parts: ThreadSurfaces;
   private ctx: Ctx | null = null;
   private sim: Simulation | null = null;
   private window: ThreadWindow | null = null;
@@ -44,13 +56,10 @@ export class ThreadDemo {
     readonly id: string,
     /** The start of the thread for one view of the page. */
     private readonly opening: (view: View) => readonly DeliveryEvent[],
-    private readonly options: WindowOptions & {
-      /** A new value starts the thread again. Without it, the state of the page does that. */
-      readonly key?: (view: View) => string;
-      /** The time stands still until a person lets it run, also after a new message. */
-      readonly still?: boolean;
-    },
-  ) {}
+    private readonly options: DemoOptions,
+  ) {
+    this.parts = new ThreadSurfaces(id, { changed: (part) => this.refresh(part), compose: (text) => this.window?.compose(text), answered: options.answered });
+  }
 
   /** The place of the window in a drawing. The window itself stays when the page draws again. */
   place(): HTMLElement {
@@ -58,8 +67,8 @@ export class ThreadDemo {
   }
 
   /** Draws the window again, for example when a surface in the feed changed. */
-  refresh = (): void => {
-    this.window?.refresh();
+  refresh = (part?: string): void => {
+    this.window?.refresh(part);
     this.ctx?.redraw();
   };
 
@@ -79,6 +88,8 @@ export class ThreadDemo {
     this.sim?.stop();
     this.sim = null;
     this.window?.restart();
+    this.parts.reset();
+    this.options.prepare?.(this.parts, view);
     this.sim = new Simulation(this.update, this.opening(view));
     this.sim.way = way;
     this.update(null);
@@ -114,7 +125,7 @@ export class ThreadDemo {
         way: () => this.sim?.way ?? 'queue',
         setWay: (way: Way) => this.set((sim) => (sim.way = way)),
       };
-      this.window = root ? new ThreadWindow(root, actions, this.options) : null;
+      this.window = root ? new ThreadWindow(root, actions, { ...this.options, part: (name) => this.parts.part(name) }) : null;
       if (this.sim) this.window?.update(this.sim.thread, null);
     }
     this.window?.setMeasure(measureOf(ctx.view));
@@ -123,6 +134,7 @@ export class ThreadDemo {
 
   close(): void {
     this.sim?.stop();
+    this.parts.stop();
     this.window?.stop();
     this.window = this.sim = this.held = this.ctx = null;
   }
@@ -156,10 +168,15 @@ export class ThreadDemo {
     );
   }
 
-  /** Time stands still at the start, so a person can look at each state. */
+  /** Time stands still at the start, so a person can look at each state. A person who starts it wants to see what the agent writes. */
   clock(): HTMLElement {
     const playing = this.sim?.playing === true;
-    return press('play', playing ? 'Hold' : 'Let it run', () => this.set((sim) => (sim.playing ? sim.hold() : sim.play())), { icon: playing ? 'pause' : 'play', ...(playing ? {} : { kind: 'primary' }) });
+    return press('play', playing ? 'Hold' : 'Let it run', () => this.set((sim) => (sim.playing ? sim.hold() : this.run(sim))), { icon: playing ? 'pause' : 'play', ...(playing ? {} : { kind: 'primary' }) });
+  }
+
+  private run(sim: Simulation): void {
+    sim.play();
+    this.window?.goLive();
   }
 
   again(): HTMLElement {
@@ -170,7 +187,7 @@ export class ThreadDemo {
     return group(
       'Time',
       this.clock(),
-      press('five', 'Send 5 rapid follow-ups', () => this.set((sim) => (sim.play(), sim.burst(5))), { icon: 'repeat' }),
+      press('five', 'Send 5 rapid follow-ups', () => this.set((sim) => (this.run(sim), sim.burst(5))), { icon: 'repeat' }),
       p('toggle', { on: this.sim?.failNext === true, label: 'Lose the next one' }, { key: 'lose', on: { change: (value) => this.set((sim) => (sim.failNext = value === true)) } }),
     );
   }
@@ -217,16 +234,14 @@ const placeOf = ({ state, way }: { state: DeliveryState; way: Way }) =>
   : 'tray above the composer';`;
 
 export function deliveryPage(): Page {
-  const surfaces = new Surfaces(() => demo.refresh()),
-    approval = new Approval(() => demo.refresh());
   let asks = false;
-  const demo: ThreadDemo = new ThreadDemo('delivery', (view) => preset(view.state), { title: () => TITLE, still: true, ask: () => (asks ? approval.draw(surfaces) : null) });
+  const demo: ThreadDemo = new ThreadDemo('delivery', (view) => preset(view.state), { title: () => TITLE, still: true, ask: () => (asks ? demo.parts.ask() : null) });
   return {
     ...base,
     path: 'messages/delivery',
     title: 'Message delivery',
     summary: 'Put a message into any state, and look where it stands. No row of the transcript moves.',
-    changes: since('One large window, six states with their own place, and buttons to build any combination.'),
+    ...history({ '0.2.0': 'One large window, six states with their own place, and buttons to build any combination.', '0.1.0': FIRST }),
     rules: [
       'A queued message waits for its own turn. It stands in the quiet tray above the composer.',
       'A message that steers the run stands in the feed, directly below the live reply. It waits there until that reply ends.',
@@ -276,21 +291,6 @@ export function deliveryPage(): Page {
 
 // ---------------------------------------------------------------- the feed and its measure
 
-/** A thread with every kind of row: text, tools, a picture, a choice and a result. */
-const FEED: readonly DeliveryEvent[] = [
-  ...WORKING.slice(0, 2),
-  { type: 'part', part: 'tools' },
-  { type: 'say', text: 'I found the reason. After a lost connection, the client sent each file **from the beginning**, so a large file never arrived.\n\nThree agents made a working version. You can choose one here, or ask for a change.' },
-  { type: 'part', part: 'choice' },
-  { type: 'say', text: 'This is the picture for the top of the help page.' },
-  { type: 'part', part: 'picture' },
-  { type: 'say', text: 'The first version is ready, and I tested it on a slow network. Every file arrived, also the largest one, and each large file needed less than half of the time.' },
-  { type: 'part', part: 'results' },
-  { type: 'stream', text: 'I now test the same case on a phone, where the connection changes more often.' },
-  { type: 'place', id: 'w1', text: 'Test it with a file above 2 GB too.', state: 'steering_waiting' },
-  { type: 'place', id: 'w2', text: 'Then update the help page.', state: 'queued' },
-];
-
 const measureCss = (): string => {
   const { '--prose': prose, '--breakout': breakout } = measureTokens('breakout');
   return `.feed { container-type: inline-size; }
@@ -307,31 +307,24 @@ const measureCss = (): string => {
 };
 
 export function transcriptPage(): Page {
-  const surfaces = new Surfaces(() => demo.refresh()),
-    results = new Results('feed-results', () => demo.refresh());
-  let choice = new Choice(() => demo.refresh());
-  const demo: ThreadDemo = new ThreadDemo(
-    'transcript',
-    () => {
-      surfaces.reset('demo-tools');
-      choice = new Choice(() => demo.refresh());
-      return FEED;
-    },
-    {
-      title: () => TITLE,
-      part: (id) => (id === 'tools' ? { el: surfaces.draw(TOOLS_DOC) } : { wide: true, el: id === 'choice' ? h('div', { class: 'object' }, choice.draw()) : id === 'picture' ? picture() : results.draw() }),
-    },
-  );
+  const demo: ThreadDemo = new ThreadDemo('transcript', () => mainStory({ picture: true }), { title: () => TITLE });
   return {
     ...base,
     path: 'surfaces/thread',
-    title: 'Transcript feed',
-    summary: 'The text keeps a comfortable line. An artefact, a picture, a table or a chart is clearly wider, and it never touches the edge.',
-    changes: since('Artefacts break out of the text column. A switch compares both measures.'),
+    title: 'Thread transcript',
+    summary: 'One complete conversation, with every surface where the agent needs it.',
+    ...history({
+      '0.3.0': 'The findings and the draft stand in the conversation too. The view holds still while a person uses a surface.',
+      '0.2.0': 'Artefacts break out of the text column. A switch compares both measures.',
+      '0.1.0': FIRST,
+    }),
     rules: [
       `The text has ${MEASURE.prose} px, or ${MEASURE.part * 100}% of a smaller panel. That is about 75 letters in a line.`,
       `An artefact, a picture, a table and a chart take ${MEASURE.breakout * 100}% of the panel. The rest stays free on both sides.`,
       'Both columns have one centre line, so the eye does not search for the next row.',
+      'While a person uses a surface in the feed, the view holds still. The live reply goes on below it, and one press goes there.',
+      'A surface is drawn again only when it changed. So a word of the live reply never touches a field or a menu that is in use.',
+      'A surface keeps its height while a person writes, turns to another view or sends. Only a filter or an opened list changes it.',
       'The width follows the panel, never the browser. A narrow panel gives nearly all of its width to both.',
     ],
     controls: { measure: MEASURE_CONTROL },
@@ -356,6 +349,7 @@ export function transcriptPage(): Page {
       );
     },
     after: (stage, ctx) => demo.after(stage, ctx),
+    below: () => demo.parts.wire.draw(),
     snippets: () => [{ title: 'The two columns of the feed', language: 'css', text: measureCss() }],
     close: () => demo.close(),
   };
@@ -370,49 +364,47 @@ const ASKING: readonly DeliveryEvent[] = [
 ];
 
 const stateOf = (state: ApprovalState): string => (state === 'pending' ? 'normal' : state);
+const askedIn = ({ state }: View): ApprovalState => (isApprovalState(state) ? state : 'pending');
 
 export function approvalPage(): Page {
   let ctx: Ctx | null = null;
-  const surfaces = new Surfaces(() => demo.refresh()),
-    approval: Approval = new Approval(() => {
-      // The state row and the approval are one thing, so an answer in the pill also moves the row.
-      ctx?.go({ state: stateOf(approval.state) });
-      demo.refresh();
-    });
-  const demo: ThreadDemo = new ThreadDemo(
-    'approval',
-    () => {
-      approval.lines.length = 0;
-      surfaces.reset('demo-approval');
-      return ASKING;
-    },
+  const demo: ThreadDemo = new ThreadDemo('approval', () => ASKING, {
+    title: () => TITLE,
     // Another state changes only the pill. The thread stays as it is.
-    { title: () => TITLE, key: () => 'one', ask: () => approval.draw(surfaces) },
-  );
+    key: () => 'one',
+    prepare: ({ approval }, view) => void (approval.state = askedIn(view)),
+    ask: () => demo.parts.ask(),
+    // The state row and the approval are one thing, so an answer in the pill also moves the row.
+    answered: () => ctx?.go({ state: stateOf(demo.parts.approval.state) }),
+  });
   return {
     ...base,
     path: 'surfaces/approval',
-    title: 'Approval in the composer',
+    title: 'Composer approval',
     summary: 'A question that needs an answer stands inside the composer pill, where the person writes. It is not a card in the feed.',
-    changes: since('The approval moved from a separate card into the composer, with keys and an inspect button.'),
+    ...history({
+      '0.3.0': 'The question and the agent that asks share one line, so more of the conversation stays visible. A key that a person presses in a surface of the feed never answers.',
+      '0.2.0': 'The approval moved from a separate card into the composer, with keys and an inspect button.',
+      '0.1.0': FIRST,
+    }),
     rules: [
       'One action, its exact effect and two answers. The words come from the host, never from the agent that asks.',
       'Inspect shows the exact command before a person decides.',
-      'The keys answer only while the field is empty. A person who writes never approves by accident.',
+      'The keys answer only while the field is empty, and never from a surface in the feed. Nobody approves by accident.',
       'The answer stays as one quiet line. The field below it is always free for a message.',
     ],
     states: APPROVAL_STATES.map((id) => ({ id: stateOf(id), label: APPROVAL_LABELS[id] })),
-    tools: () => [demo.clock(), press('again', 'Ask again', () => (demo.restart(), approval.set('pending')), { icon: 'undo', kind: 'quiet' })],
+    tools: () => [demo.clock(), press('again', 'Ask again', () => (demo.restart(), demo.parts.approval.set('pending')), { icon: 'undo', kind: 'quiet' })],
     stage: () => demo.place(),
     after(stage, next) {
       ctx = next;
-      const state = isApprovalState(next.view.state) ? next.view.state : 'pending',
-        news = state !== approval.state;
-      approval.state = state;
       demo.after(stage, next);
-      if (news) demo.refresh();
+      const state = askedIn(next.view);
+      if (state === demo.parts.approval.state) return;
+      demo.parts.approval.state = state;
+      demo.refresh();
     },
-    below: () => traffic(approval.lines),
+    below: () => demo.parts.wire.draw(),
     snippets: () => [{ title: 'The surface document of the approval', language: 'json', text: JSON.stringify(approvalDocument, null, 2) }],
     close: () => {
       demo.close();

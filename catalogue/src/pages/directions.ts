@@ -1,7 +1,7 @@
 // The five visual directions side by side, each with the same small surface. One press uses a direction everywhere.
 import { h } from '../dom.js';
 import { LOOKS, LOOK_NAMES, lookAsCss, lookTokens, type LookName } from '../looks.js';
-import { FIRST, VERSION, item, type Page } from '../page.js';
+import { FIRST, history, item, type Page } from '../page.js';
 import { mark, p } from '../preview/draw.js';
 
 /** Everything that a direction changes: a chosen row, a pending row, an object, data, a field, buttons and the composer. */
@@ -30,11 +30,12 @@ const sample = (look: LookName): HTMLElement =>
 export const directions: Page = {
   path: 'foundations/directions',
   title: 'Visual directions',
+  // A person looks for it beside the live surfaces, because it changes all of them. In the guide it opens the foundations.
+  area: 'live',
   group: 'Foundations',
   summary: 'Five ways to show structure with few or no borders. The switch in the top bar changes every preview of this catalogue.',
-  version: VERSION,
   label: 'review',
-  changes: FIRST,
+  ...history({ '0.2.0': FIRST }),
   // All five stand beside each other.
   wants: 1320,
   rules: [

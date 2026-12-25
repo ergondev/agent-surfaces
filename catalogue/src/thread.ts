@@ -4,8 +4,12 @@
 // reply. When the agent reads it, the same element becomes the final message, so it does not move. Only a message that waits
 // for its own turn stands outside the feed, in the tray above the composer.
 //
+// Another surface, for example a list of findings or a draft, is a row of the same list. It is drawn only when it changed, so a
+// word of the live reply never touches a field or a menu that a person uses.
+//
 // Why nothing jumps: the window keeps a free zone below the live reply. New messages, the tray and an approval use that zone
-// first. When they need more, the view glides in small steps. No row ever changes its place in the feed.
+// first. When they need more, the view glides in small steps. No row ever changes its place in the feed. While a person uses a
+// surface in the feed, the view holds still, and what the person uses stays at its place when the surface changes its height.
 import type { ToneV1 } from '../../src/contracts/index.js';
 import { askKey } from './approval.js';
 import { activeReply, pendingOf, placeInLine, zoneOf, type DeliveryEvent, type DeliveryState, type Thread, type UserMessage, type Way } from './delivery.js';
@@ -96,25 +100,33 @@ export interface Jump {
   events: number;
 }
 
-/** Another surface in the feed. `wide`: it can be wider than the text. */
+/** Another surface in the feed. */
 export interface Part {
-  readonly el: HTMLElement;
+  /** It runs when the surface comes, and then only when the surface changed. */
+  readonly draw: () => HTMLElement;
+  /** It can be wider than the text. */
   readonly wide?: boolean;
 }
 
 export interface WindowOptions {
   readonly title: () => string;
-  readonly part?: (id: string) => Part;
+  readonly part?: (name: string) => Part;
+  /** The part that waits for the person. The thread opens there, and one press goes to the live reply. */
+  readonly start?: () => string | null;
   /** The approval that stands in the composer. */
   readonly ask?: () => HTMLElement | null;
   /** The right end of the header, for example the people who are here. */
   readonly side?: () => Child;
-  /** A line above the composer, for example who types. */
-  readonly foot?: () => Child;
 }
 
 /** The part of the window below the end of the live reply. */
 const ZONE = 0.44;
+/** The sentence above a part stands in view with it, when it takes no more than this part of the window. */
+const LEAD = 0.24;
+/** From this distance in pixels, a button goes to the live reply. */
+const AWAY = 48;
+/** What can take the focus when the control that had it goes away. */
+const STOPS = 'button, input, select, textarea, a[href], [tabindex]';
 
 export class ThreadWindow {
   readonly jump: Jump = { transcript: 0, waiting: 0, events: 0 };
@@ -127,6 +139,19 @@ export class ThreadWindow {
   private top = 0;
   private frame = 0;
   private last: Thread | null = null;
+  /** The surfaces in the feed that changed since the last drawing. */
+  private readonly stale = new Set<string>();
+  /** Nothing is drawn yet, so the thread can open at the part that waits. */
+  private fresh = true;
+  /** The view stands at this part until the person moves it, also when the window gets another size. */
+  private opened: string | null = null;
+  /** What the person used last in a surface of the feed. */
+  private used: Element | null = null;
+  /** Until this time, a scroll comes from the focus and not from the person. */
+  private focusing = 0;
+  /** The person uses the keyboard now, and not a pointer. */
+  private keys = false;
+  private readonly ended = new AbortController();
 
   constructor(
     readonly root: HTMLElement,
@@ -136,16 +161,24 @@ export class ThreadWindow {
     this.scroller.append(this.list);
     root.append(this.head, this.scroller, this.dock);
     this.scroller.addEventListener('scroll', () => {
-      const now = this.scroller.scrollTop;
-      this.setFollow(followsAfter(this.follow, { was: this.top, now, target: this.tail().target }));
-      this.top = now;
+      const was = this.top,
+        now = (this.top = this.scroller.scrollTop),
+        { target } = this.extend();
+      // The page moves the feed too, and then both numbers are equal.
+      if (now === was) return;
+      this.opened = null;
+      if (performance.now() < this.focusing) return;
+      this.used = null;
+      this.setFollow(followsAfter(this.follow, { was, now, target }));
     });
     this.letGo();
+    this.holdStill();
     // A row that made room softly has its last place now.
     this.list.addEventListener('transitionend', () => this.glide());
     root.addEventListener('keydown', (event) => {
-      // The field took this key already, for example to send a text.
-      if (event.defaultPrevented) return;
+      // The field took this key already, for example to send a text. And a surface in the feed has its own keys, so a key that a
+      // person presses there never answers the approval in the composer.
+      if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('.part'))) return;
       const box = this.box(),
         name = askKey(event, box !== null && box.value !== '');
       const button = name && this.dock.querySelector<HTMLElement>(`[data-ask="${name}"]`);
@@ -185,6 +218,13 @@ export class ThreadWindow {
       waited = tray?.childElementCount ?? 0;
     this.last = thread;
     this.draw(thread);
+    if (this.fresh) {
+      this.fresh = false;
+      const start = this.options.start?.() ?? null;
+      this.opened = start !== null && this.startOf(start) !== null ? start : null;
+      this.follow = this.opened === null;
+      this.arrive();
+    }
     const list = this.dock.querySelector('.tray-list');
     if (list && list.childElementCount > waited) list.scrollTop = list.scrollHeight;
     if (before && event) {
@@ -202,16 +242,36 @@ export class ThreadWindow {
     this.glide();
   }
 
-  /** Draws again after a change that is not an event of a message. */
-  refresh(): void {
+  /** Draws again after a change that is not an event of a message. `part`: the surface in the feed that changed. */
+  refresh(part?: string): void {
+    const hold = part === undefined ? null : this.keep();
+    if (part !== undefined) this.stale.add(part);
     if (this.last) this.draw(this.last);
+    hold?.();
     this.extend();
     this.glide();
   }
 
+  /** Goes to the live reply and follows it. */
+  goLive(): void {
+    this.opened = this.used = null;
+    this.setFollow(true);
+  }
+
+  /** Puts a text into the field, where the person can change it before it goes. */
+  compose(text: string): void {
+    const box = this.box();
+    if (!box) return;
+    box.value = box.value.trim() ? `${box.value.trimEnd()}\n${text}` : text;
+    if (this.last) this.draw(this.last);
+    box.focus({ preventScroll: true });
+    box.setSelectionRange(box.value.length, box.value.length);
+  }
+
   restart(): void {
     Object.assign(this.jump, { transcript: 0, waiting: 0, events: 0 });
-    this.follow = true;
+    this.fresh = this.follow = true;
+    this.opened = this.used = this.last = null;
     this.list.replaceChildren();
     this.list.style.minHeight = '';
     this.arrive();
@@ -220,12 +280,14 @@ export class ThreadWindow {
   stop(): void {
     cancelAnimationFrame(this.frame);
     this.sizes.disconnect();
+    this.ended.abort();
   }
 
   /** A person who wants to go up wins at once. Without this, the view glides on and takes the first turns of the wheel back. */
   private letGo(): void {
     const { scroller } = this,
       stop = (): void => {
+        this.focusing = 0;
         if (scroller.scrollTop > 0) this.setFollow(false);
       };
     let finger = 0;
@@ -238,13 +300,35 @@ export class ThreadWindow {
     scroller.addEventListener('pointerdown', (event) => event.target === scroller && event.offsetX >= scroller.clientWidth && stop());
   }
 
+  /** A person who uses a surface in the feed holds the view. The reply goes on below it, and nothing moves away under the pointer. */
+  private holdStill(): void {
+    const use = ({ target }: Event): void => {
+      if (!(target instanceof Element) || !target.closest('.part')) return;
+      this.used = target;
+      this.opened = null;
+      this.setFollow(false);
+    };
+    this.list.addEventListener('pointerdown', use, { passive: true });
+    this.list.addEventListener('keydown', use);
+    // On the document, because the first Tab into the feed starts outside of it.
+    const how = { capture: true, passive: true, signal: this.ended.signal };
+    document.addEventListener('keydown', () => (this.keys = true), how);
+    document.addEventListener('pointerdown', () => (this.keys = false), how);
+    this.list.addEventListener('focusin', (event) => {
+      this.focusing = performance.now() + 150;
+      use(event);
+      // A browser can leave it half below the composer. A pointer is already there, so then nothing moves.
+      if (this.keys && event.target instanceof Element) event.target.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    });
+  }
+
   private box = (): HTMLTextAreaElement | null => this.dock.querySelector('textarea');
 
   private setFollow(on: boolean): void {
     if (on === this.follow) return;
     this.follow = on;
-    if (this.last) this.draw(this.last);
     if (on) this.glide();
+    else this.extend();
   }
 
   private send = (): void => {
@@ -253,14 +337,32 @@ export class ThreadWindow {
     if (!box || !text) return;
     box.value = '';
     this.actions.send(text);
-    this.setFollow(true);
+    this.goLive();
     box.focus({ preventScroll: true });
   };
+
+  /** Draws the surfaces in the feed that are new or that changed. */
+  private fill(): void {
+    for (const row of this.list.querySelectorAll<HTMLElement>(':scope > .part')) {
+      const name = row.dataset['part'] ?? '';
+      if (row.childElementCount > 0 && !this.stale.has(name)) continue;
+      const at = document.activeElement,
+        chain: Element[] = [];
+      for (let el = at; el !== null && el !== row && row.contains(el); el = el.parentElement) chain.push(el);
+      const part = this.options.part?.(name);
+      if (part) render(row, part.draw());
+      if (chain.length === 0 || chain[0]?.isConnected) continue;
+      // The control that the person pressed is gone. The focus stays as near as possible, so the next key works there.
+      const home = chain.filter((el) => el.isConnected),
+        next = home.find((el) => el.matches(STOPS)) ?? (home[0] ?? row).querySelector(STOPS);
+      if (next instanceof HTMLElement) next.focus({ preventScroll: true });
+    }
+    this.stale.clear();
+  }
 
   private draw(thread: Thread): void {
     const busy = activeReply(thread) !== null,
       line = pendingOf(thread, 'tray'),
-      foot = this.options.foot?.(),
       asked = this.dock.querySelector('.ask')?.contains(document.activeElement) === true;
     render(
       this.head,
@@ -275,10 +377,8 @@ export class ThreadWindow {
           const message = thread.messages[row.message];
           return message ? bubble(message, this.actions) : null;
         }
-        if (row.kind === 'part') {
-          const part = this.options.part?.(row.part);
-          return h('li', { class: 'part', 'data-k': row.id, 'data-zone': 'transcript', 'data-wide': part?.wide }, part?.el);
-        }
+        // The row is empty here, and `fill` draws what is inside.
+        if (row.kind === 'part') return h('li', { class: 'part', 'data-k': row.id, 'data-own': true, 'data-part': row.part, 'data-zone': 'transcript', 'data-wide': this.options.part?.(row.part).wide });
         return h(
           'li',
           { class: 'reply', 'data-k': row.id, 'data-zone': 'transcript', 'data-live': row.live },
@@ -288,11 +388,25 @@ export class ThreadWindow {
       // The same list, directly below the live reply. These rows stay when they are read.
       pendingOf(thread, 'anchor').map((message) => bubble(message, this.actions)),
     );
+    this.fill();
     const steers = this.actions.way() === 'steer';
     render(
       this.dock,
-      this.follow ? null : h('button', { type: 'button', class: 'latest', 'data-k': 'latest', title: 'Go to the live reply', 'aria-label': 'Go to the live reply', onclick: () => this.setFollow(true) }, icon('arrow-down')),
-      foot ? h('div', { class: 'dock-foot', 'data-k': 'foot' }, foot) : null,
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'latest',
+          'data-k': 'latest',
+          title: 'Go to the live reply',
+          'aria-label': 'Go to the live reply',
+          onclick: () => {
+            this.goLive();
+            this.scroller.focus({ preventScroll: true });
+          },
+        },
+        icon('arrow-down'),
+      ),
       line.length > 0
         ? h(
             'section',
@@ -339,15 +453,62 @@ export class ThreadWindow {
     if (asked && !this.dock.contains(document.activeElement)) this.box()?.focus({ preventScroll: true });
   }
 
-  /** The place of each row of the feed on the screen, in the pixels of the frame. */
-  private places(): Map<string, { readonly top: number; readonly zone: string }> {
+  /** Where an element of the window stands on the screen, in the pixels of the frame. */
+  private ruler(): (el: Element) => number {
     const base = this.root.getBoundingClientRect(),
       zoom = base.height / this.root.offsetHeight || 1;
-    return new Map([...this.list.children].map((el) => [el.getAttribute('data-k') ?? '', { top: (el.getBoundingClientRect().top - base.top) / zoom, zone: el.getAttribute('data-zone') ?? '' }]));
+    return (el) => (el.getBoundingClientRect().top - base.top) / zoom;
+  }
+
+  /** The place of each row of the feed on the screen. */
+  private places(): Map<string, { readonly top: number; readonly zone: string }> {
+    const topOf = this.ruler();
+    return new Map([...this.list.children].map((el) => [el.getAttribute('data-k') ?? '', { top: topOf(el), zone: el.getAttribute('data-zone') ?? '' }]));
+  }
+
+  private rows = (): HTMLElement[] => [...this.list.children] as HTMLElement[];
+
+  /** Remembers what the person uses, or else reads, and puts it back to its place on the screen after a surface changed its height. */
+  private keep(): () => void {
+    const topOf = this.ruler(),
+      edge = this.scroller.scrollTop,
+      rows = this.rows();
+    const reads = this.follow ? rows.filter((row) => row.dataset['zone'] === 'transcript').at(-1) : rows.find((row) => row.offsetTop + row.offsetHeight > edge),
+      from = !this.follow && this.used && this.list.contains(this.used) ? this.used : reads;
+    // The control itself can go away with its press, and then the next thing around it stays.
+    const chain: (readonly [Element, number])[] = [];
+    for (let el: Element | null = from ?? null; el !== null && el !== this.list; el = el.parentElement) chain.push([el, topOf(el)]);
+    return () => {
+      const still = chain.find(([el]) => el.isConnected);
+      if (still) this.jumpTo(this.scroller.scrollTop + this.ruler()(still[0]) - still[1]);
+    };
+  }
+
+  /** A new place with no way in between. The feed is always long enough for it. */
+  private jumpTo(place: number): void {
+    const { scroller, list } = this,
+      to = Math.max(0, place);
+    if (Math.abs(to - scroller.scrollTop) >= 1) {
+      const need = Math.ceil(to + scroller.clientHeight);
+      if (need > list.offsetHeight) list.style.minHeight = `${need}px`;
+      scroller.scrollTop = to;
+    }
+    this.top = scroller.scrollTop;
+  }
+
+  /** The place where a part stands at the upper edge, with the sentence that explains it. Null: the thread has no such part. */
+  private startOf(name: string): number | null {
+    const rows = this.rows(),
+      at = rows.map((row) => row.dataset['part']).lastIndexOf(name),
+      part = rows[at],
+      lead = rows[at - 1];
+    if (!part) return null;
+    const first = lead?.classList.contains('reply') && lead.offsetHeight <= this.scroller.clientHeight * LEAD ? lead : part;
+    return first.offsetTop - MEASURE.edge;
   }
 
   private tail(): ReturnType<typeof tail> {
-    const rows = [...this.list.children] as HTMLElement[],
+    const rows = this.rows(),
       end = (row: HTMLElement | undefined): number => (row ? row.offsetTop + row.offsetHeight : 0),
       reply = rows.filter((row) => row.dataset['zone'] === 'transcript').at(-1),
       view = this.scroller.clientHeight;
@@ -363,19 +524,23 @@ export class ThreadWindow {
   }
 
   private extend(): ReturnType<typeof tail> {
-    const now = this.tail();
-    const height = `${Math.ceil(now.length)}px`;
+    const now = this.tail(),
+      height = `${Math.ceil(now.length)}px`,
+      covered = `${this.dock.offsetHeight}px`;
     if (this.list.style.minHeight !== height) this.list.style.minHeight = height;
+    // A control that gets the focus with a key never stands below the composer.
+    if (this.scroller.style.scrollPaddingBlockEnd !== covered) this.scroller.style.scrollPaddingBlockEnd = covered;
+    this.root.toggleAttribute('data-away', !this.follow && now.target - this.scroller.scrollTop > AWAY);
     return now;
   }
 
   /** Goes to its place with no way in between, for the first picture and for a new size. */
   private arrive(): void {
-    const { target } = this.extend();
-    if (!this.follow) return;
-    this.top = target;
-    this.scroller.scrollTop = target;
-    this.top = this.scroller.scrollTop;
+    const { target } = this.extend(),
+      place = this.follow ? target : this.opened === null ? null : this.startOf(this.opened);
+    if (place === null) return;
+    this.jumpTo(place);
+    this.extend();
   }
 
   /** Follows the reply in small steps, so new lines never arrive as a jump. */

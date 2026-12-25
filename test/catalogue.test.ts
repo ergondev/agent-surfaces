@@ -10,15 +10,21 @@ import { EDITABLE_STATES, Editable, diffLines, editableDocument, type EditableSt
 import { DEFAULT_LOOK, LOOKS, LOOK_NAMES, lookAsCss, lookTokens, type LookName } from '../catalogue/src/looks.js';
 import { MEASURE, followsAfter, tail, widthsAt } from '../catalogue/src/measure.js';
 import { AGNOSTIC, BUILT_IN, parseOverlay, type TokenMap } from '../catalogue/src/overlay.js';
+import { ThreadSurfaces } from '../catalogue/src/parts.js';
 import { PRIMITIVES, Surfaces, resolveDocument } from '../catalogue/src/preview/live.js';
 import { INLINE, mayOpen } from '../catalogue/src/preview/markdown.js';
 import { Simulation, WORKING, preset } from '../catalogue/src/simulation.js';
 import { ALL_SPECS, STATE_LABELS, exampleOf, hostOf, readControl, type Control, type StateName } from '../catalogue/src/specs.js';
+import { choiceStory, draftStory, mainStory, triageStory } from '../catalogue/src/story.js';
 import { CANVAS, DENSITIES, NO_TWEAKS, changedTokens, chromeTokens, contrastPairs, isHex, stageTokens, tokensAsCss, type Mode } from '../catalogue/src/theme.js';
 import { trayTitle } from '../catalogue/src/thread.js';
+import { FINDINGS, TRIAGE_FILTERS, Triage, bucketOf, rowKey, type TriageFilter } from '../catalogue/src/triage.js';
 import { LIMITS, formatView, panesOpen, parseView, type Known, type View } from '../catalogue/src/view.js';
-import type { Resolved } from '../src/runtime/index.js';
+import { Wire } from '../catalogue/src/wire.js';
+import { THREADS, noteOf } from '../catalogue/src/workspace.js';
+import type { Json, Resolved } from '../src/runtime/index.js';
 import { contrastRatio, parseHexToRgb } from '../src/tokens/index.js';
+import { TRIAGE_STATUSES } from '../src/triage/index.js';
 
 const MODES: readonly Mode[] = ['dark', 'light'];
 
@@ -293,6 +299,183 @@ describe('the buttons of the delivery page', () => {
   });
 });
 
+// ---------------------------------------------------------------- the pages
+
+// ---------------------------------------------------------------- the surfaces in the transcript
+
+describe('the surfaces inside the transcript', () => {
+  const partsOf = (thread: Thread): string[] => thread.rows.flatMap((row) => (row.kind === 'part' ? [row.part] : []));
+
+  it('shows every flagship surface in the conversation of the workspace, with the findings directly above the live reply', () => {
+    const workspace = run(THREADS[0]?.opening ?? [], emptyThread(3)),
+      transcript = run(mainStory({ picture: true }), emptyThread(3));
+    expect(partsOf(workspace)).toEqual(['tools', 'choice', 'results', 'draft', 'triage']);
+    expect(partsOf(transcript)).toEqual(['tools', 'choice', 'results', 'draft', 'picture', 'triage']);
+    for (const thread of [workspace, transcript]) {
+      const [found, triage, live] = thread.rows.slice(-3);
+      expect(found).toMatchObject({ kind: 'reply', live: false });
+      expect(triage).toMatchObject({ kind: 'part', part: 'triage' });
+      expect(live).toBe(activeReply(thread));
+      // One message steers the run and stands in the feed. The other one waits for its own turn, above the composer.
+      expect(pendingOf(thread).map((message) => [message.state, zoneOf(message)])).toEqual([['steering_waiting', 'anchor'], ['queued', 'tray']]);
+    }
+  });
+
+  it('puts the surface of each page into a live thread, between the agent that explains it and the reply that goes on', () => {
+    for (const [story, part] of [[triageStory, 'triage'], [choiceStory, 'choice'], [draftStory(false), 'draft'], [draftStory(true), 'draft']] as const) {
+      const thread = run(story, emptyThread(3)),
+        at = thread.rows.findIndex((row) => row.kind === 'part');
+      expect(partsOf(thread)).toEqual([part]);
+      expect(thread.rows[at - 1]).toMatchObject({ kind: 'reply', live: false });
+      expect(thread.rows.slice(at + 1)).toEqual([activeReply(thread)]);
+    }
+  });
+
+  it('lets a surface be wider than the text, and keeps the row of tools at the width of the text', () => {
+    const surfaces = new ThreadSurfaces('test', { changed: () => undefined, compose: () => undefined });
+    for (const name of ['triage', 'choice', 'draft', 'results', 'picture']) expect(surfaces.part(name).wide, name).toBe(true);
+    expect(surfaces.part('tools').wide).toBeUndefined();
+  });
+
+  it('shares one list of traffic between all surfaces of a thread, and starts again with new ones', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', globalThis);
+    const changed: (string | undefined)[] = [],
+      surfaces = new ThreadSurfaces('test', { changed: (part) => changed.push(part), compose: () => undefined });
+    void surfaces.triage.defer(['words']);
+    // Only the row that holds the list draws again.
+    expect(new Set(changed)).toEqual(new Set(['triage']));
+    await vi.advanceTimersByTimeAsync(600);
+    surfaces.approval.decide('approve', 'sha256:1');
+    surfaces.draft.host().act?.({ type: 'text.submit', payload: { id: 't-9', base: 'sha256:41d0', text: 'New text' } } as never);
+    expect(surfaces.wire.lines.map((line) => line.text.split(':')[0])).toEqual(['text.submit', 'approval.decide', 'set_status']);
+    const before = surfaces.triage;
+    void before.approve(['address']);
+    surfaces.reset();
+    await vi.advanceTimersByTimeAsync(20_000);
+    // An answer to the old surfaces changes nothing in the new ones.
+    expect([surfaces.wire.lines, surfaces.approval.state, surfaces.triage === before]).toEqual([[], 'pending', false]);
+    expect(surfaces.triage.findings).toEqual(FINDINGS);
+    surfaces.stop();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('says in the list of threads how many findings wait, and what the agent does when none waits', () => {
+    const [first, second] = THREADS;
+    if (!first || !second) throw new Error('two threads');
+    expect([3, 1, 0].map((waits) => noteOf(first, waits))).toEqual(['3 findings wait', '1 finding waits', first.note]);
+    expect(noteOf(second, 3)).toBe(second.note);
+  });
+});
+
+describe('the findings in the transcript', () => {
+  let wire: Wire, list: Triage, composed: string[];
+  const statusOf = (id: string): string | undefined => list.findings.find((item) => item.id === id)?.status,
+    rows = (): string[] => list.rows.map((item) => item.id),
+    counts = (): number[] => (Object.keys(TRIAGE_FILTERS) as TriageFilter[]).map((filter) => list.count(filter));
+  beforeEach(() => {
+    vi.useFakeTimers();
+    wire = new Wire();
+    composed = [];
+    list = new Triage('test', wire, { changed: () => undefined, compose: (text) => composed.push(text) });
+  });
+  afterEach(() => {
+    list.stop();
+    vi.useRealTimers();
+  });
+
+  it('puts each state into exactly one filter', () => {
+    expect(new Set(TRIAGE_STATUSES.map((status) => bucketOf({ status })))).toEqual(new Set(['decide', 'work', 'later', 'done']));
+    const [all = 0, ...rest] = counts();
+    expect([all, rest]).toEqual([6, [3, 1, 1, 1]]);
+    expect(rest.reduce((sum, count) => sum + count, 0)).toBe(all);
+  });
+
+  it('keeps the rows of a filter until the next choice, so nothing goes away under the pointer', () => {
+    list.show('decide');
+    expect(rows()).toEqual(['address', 'words', 'empty']);
+    void list.defer(['words']);
+    // The new state and the new number show at once, and the row stays.
+    expect([statusOf('words'), list.count('decide'), rows()]).toEqual(['deferred', 2, ['address', 'words', 'empty']]);
+    list.show('decide');
+    expect(rows()).toEqual(['address', 'empty']);
+    list.show('all');
+    expect(rows()).toHaveLength(6);
+  });
+
+  it('starts the approved findings, and the agent repairs one after the other', async () => {
+    list.select(['address', 'empty']);
+    void list.approve(list.selected);
+    // They leave the selection, and the next press can begin another one.
+    expect(list.selected).toEqual([]);
+    await vi.advanceTimersByTimeAsync(600);
+    expect([statusOf('address'), statusOf('empty')]).toEqual(['in_progress', 'in_progress']);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect([statusOf('address'), statusOf('empty')]).toEqual(['auto_fixed', 'in_progress']);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(statusOf('empty')).toBe('auto_fixed');
+    expect(wire.lines.map((line) => line.from)).toEqual(['agent', 'agent', 'you']);
+  });
+
+  it('leaves a finding alone that is ready, and one that a person takes back while the agent works', async () => {
+    void list.approve(['library', 'progress']);
+    void list.defer(['library', 'names']);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(wire.lines).toEqual([]);
+    void list.approve(['words']);
+    await vi.advanceTimersByTimeAsync(2000);
+    void list.defer(['words']);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(statusOf('words')).toBe('deferred');
+  });
+
+  it.each([
+    ['Approve', 'needs_decision', () => list.approve(['words'])],
+    ['Defer', 'deferred', () => list.defer(['words'])],
+  ])('takes %s back when the host refuses it, and says why', async (_name, meanwhile, act) => {
+    list.refuseNext = true;
+    void act();
+    expect(statusOf('words')).toBe(meanwhile);
+    await vi.advanceTimersByTimeAsync(600);
+    expect(statusOf('words')).toBe('needs_decision');
+    expect(wire.lines).toMatchObject([{ from: 'host', text: expect.stringContaining('Another person changed it first.') }]);
+    // Only one change was refused.
+    void act();
+    await vi.advanceTimersByTimeAsync(600);
+    expect(statusOf('words')).not.toBe('needs_decision');
+  });
+
+  it('puts a question about a finding into the composer, where the person can change it', async () => {
+    void list.talk('address');
+    await vi.advanceTimersByTimeAsync(600);
+    expect(composed).toEqual(['About "A signed address is valid for seven days": ']);
+  });
+
+  it('opens in each of its states', () => {
+    list.load('selected');
+    expect(list.selected).toEqual(['words', 'empty']);
+    list.load('answered');
+    expect(list.count('decide')).toBe(0);
+  });
+
+  it('follows the agent when it changes a finding by itself', () => {
+    for (let i = 0; i < 12; i++) list.agentStep();
+    // Everything that was open is ready, and the findings that need a person still wait.
+    expect(counts()).toEqual([6, 2, 0, 1, 3]);
+  });
+
+  it('has a key for each thing that a person does, and leaves a menu and the browser their own keys', () => {
+    const key = (name: string, more: object = {}): Parameters<typeof rowKey>[0] => ({ key: name, ctrlKey: false, metaKey: false, altKey: false, shiftKey: false, isComposing: false, ...more });
+    const on = (within: 'row' | 'control' | 'menu'): (string | null)[] => ['ArrowDown', 'k', 'Home', 'End', ' ', 'X', 'a', 'd', 'Escape', 'q'].map((name) => rowKey(key(name), within));
+    expect(on('row')).toEqual(['next', 'previous', 'first', 'last', 'select', 'select', 'approve', 'defer', 'clear', null]);
+    // Space presses the button that has the focus.
+    expect(on('control')).toEqual(['next', 'previous', 'first', 'last', null, 'select', 'approve', 'defer', 'clear', null]);
+    expect(new Set(on('menu'))).toEqual(new Set([null]));
+    for (const more of [{ ctrlKey: true }, { metaKey: true }, { altKey: true }, { shiftKey: true }, { isComposing: true }]) expect(rowKey(key('a', more), 'row')).toBeNull();
+  });
+});
+
 describe('the measure of the feed', () => {
   it('keeps the text at a comfortable width, and gives an artefact 85 to 90% of the panel', () => {
     for (let panel = MEASURE.narrow; panel <= 2000; panel += 20) {
@@ -437,7 +620,7 @@ describe('the approval in the composer', () => {
   });
 
   it('runs each state on the core with nothing refused, and has buttons only while it is open', () => {
-    const approval = new Approval(() => undefined);
+    const approval = new Approval(new Wire(), () => undefined);
     for (const state of APPROVAL_STATES) {
       approval.state = state;
       const { tree, diagnostics } = resolveDocument(approvalDocument, approval.host());
@@ -447,10 +630,11 @@ describe('the approval in the composer', () => {
   });
 
   it('takes one answer, and none from a person with no permission', () => {
-    const approval = new Approval(() => undefined);
+    const wire = new Wire(),
+      approval = new Approval(wire, () => undefined);
     approval.decide('reject', 'sha256:1');
     approval.decide('approve', 'sha256:1');
-    expect([approval.state, approval.lines.length]).toEqual(['rejected', 1]);
+    expect([approval.state, wire.lines.length]).toEqual(['rejected', 1]);
     approval.state = 'no-permission';
     approval.decide('approve', 'sha256:1');
     expect(approval.state).toBe('no-permission');
@@ -459,7 +643,7 @@ describe('the approval in the composer', () => {
 
 describe('the draft that a person changes', () => {
   afterEach(() => void vi.unstubAllGlobals());
-  const make = (): Editable => new Editable(new Surfaces(() => undefined), () => undefined);
+  const make = (wire = new Wire()): Editable => new Editable(new Surfaces(() => undefined), wire, () => undefined);
 
   it('shows the difference line by line, and both texts come back from it', () => {
     const before = 'one\ntwo\nthree\nfour',
@@ -484,15 +668,40 @@ describe('the draft that a person changes', () => {
     }
   });
 
+  it('has something to read in each view, and keeps its switch when the text goes back, so its head never loses a line', () => {
+    const demo = make();
+    /** The switch in the head, and the panes below it. */
+    const seen = (state: EditableState, local: Json): readonly [string[], string[]] => {
+      demo.load(state);
+      const { tree } = resolveDocument(editableDocument, demo.host(), local);
+      const [head, body] = tree?.children ?? [],
+        nameOf = (node: Resolved): string => String(node.name ?? node.props['label']);
+      return [(head?.children ?? []).filter((node) => node.type === 'select').map(nameOf), (body?.children ?? []).map(nameOf)];
+    };
+    const open = ['How to show the draft'],
+      sent = ['How to show your version'];
+    expect(seen('normal', {})).toEqual([open, ['Text of the draft', 'Preview']]);
+    expect(seen('normal', { view: ['write'] })).toEqual([open, ['Text of the draft']]);
+    expect(seen('normal', { view: ['preview'] })).toEqual([open, ['Preview']]);
+    expect(seen('dirty', { view: ['changes'] })).toEqual([open, ['Your changes']]);
+    expect(seen('submitted', {})).toEqual([sent, ['Your version']]);
+    expect(seen('submitted', { after: ['changes'] })).toEqual([sent, ['Your changes']]);
+    // The view of the open draft stays for later, and it never hides the text that went back.
+    for (const view of ['write', 'both', 'preview', 'changes']) expect(seen('submitted', { view: [view] })[1]).toEqual(['Your version']);
+    // A plain text has one way to show it.
+    expect(seen('plain', {})).toEqual([[], ['Text of the draft']]);
+  });
+
   it('sends the text back with the draft that it was made from, and can open again', () => {
     vi.stubGlobal('window', globalThis);
-    const demo = make(),
+    const wire = new Wire(),
+      demo = make(wire),
       edit = (): unknown => demo.host().data?.['edit'];
     demo.load('dirty');
     expect(edit()).toMatchObject({ open: true, dirty: true, state: 'You changed 2 lines' });
     demo.host().act?.({ type: 'text.submit', payload: { id: 't-9', base: 'sha256:41d0', text: 'New text' } } as never);
     expect(edit()).toMatchObject({ open: false, sent: 'New text' });
-    expect(demo.lines[0]?.text).toContain('made from sha256:41d0');
+    expect(wire.lines[0]?.text).toContain('made from sha256:41d0');
     demo.host().act?.({ type: 'text.reopen' } as never);
     expect(edit()).toMatchObject({ open: true });
     demo.stop();

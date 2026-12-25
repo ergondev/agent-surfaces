@@ -2,7 +2,7 @@
 import type { PrimitiveNameV1 } from '../../../src/contracts/index.js';
 import type { SurfaceDoc } from '../../../src/runtime/index.js';
 import { h } from '../dom.js';
-import { LABELS, VERSION, item, since, type Ctx, type Page } from '../page.js';
+import { FIRST, LABELS, history, item, type Ctx, type Page } from '../page.js';
 import { mark } from '../preview/draw.js';
 import { Surfaces, type EventLine } from '../preview/live.js';
 import { ALL_SPECS, GROUPS, STATE_LABELS, exampleOf, hostOf, propsOf, type Spec, type StateName } from '../specs.js';
@@ -81,7 +81,7 @@ const RULES: Readonly<Record<PrimitiveNameV1, readonly string[]>> = {
   media: ['A recording never starts by itself.', 'Give captions for each video.'],
 };
 
-const CHANGED = since('Works in all five visual directions, with short rules and code to copy.');
+const base = { area: 'reference', label: 'review', ...history({ '0.2.0': 'Works in all five visual directions, with short rules and code to copy.', '0.1.0': FIRST }) } as const;
 
 /** The same example in a host that uses the package. */
 const asCode = (doc: SurfaceDoc): string => `import { resolve } from '@ergondev/agent-surfaces';
@@ -140,13 +140,11 @@ class Examples {
 function allPage(): Page {
   const examples = new Examples();
   return {
+    ...base,
     path: 'primitives',
     title: 'All 28 primitives',
     group: 'Primitives',
     summary: 'The closed list. Every surface is made from these, and each renderer draws all of them.',
-    version: VERSION,
-    label: 'review',
-    changes: CHANGED,
     rules: ['A surface uses these names and nothing else. An unknown name never breaks the surface: it shows its content as a group.', 'No primitive knows a colour, a size or a product. The skin and the visual direction decide that.', 'Each one works with a pointer, a finger, the keyboard and a screen reader.'],
     states: Object.entries(STATE_LABELS).map(([id, label]) => ({ id, label })),
     stage(next) {
@@ -171,7 +169,7 @@ function allPage(): Page {
                     'header',
                     { class: 'entry-head on-canvas' },
                     h('h3', { class: 'as-heading' }, h('a', { class: 'entry-link', href: next.href(`primitives/${spec.type}`), 'data-nav': `primitives/${spec.type}` }, titleOf(spec.type))),
-                    h('span', { class: 'as-badge' }, `v${VERSION.replace(/\.0$/, '')}`),
+                    h('span', { class: 'as-badge' }, `v${base.version.replace(/\.0$/, '')}`),
                     h('span', { class: 'as-status' }, mark('half', 'info'), LABELS['review']),
                     state === next.view.state ? null : h('span', { class: 'as-caption' }, `No ${STATE_LABELS[next.view.state as StateName].toLowerCase()} state`),
                   ),
@@ -191,13 +189,11 @@ function pageOf(spec: Spec): Page {
   const gaps = GAPS[spec.type],
     examples = new Examples();
   return {
+    ...base,
     path: `primitives/${spec.type}`,
     title: titleOf(spec.type),
     group: spec.group,
     summary: spec.summary,
-    version: VERSION,
-    label: 'review',
-    changes: CHANGED,
     rules: RULES[spec.type],
     ...(gaps ? { gaps } : {}),
     states: (Object.entries(STATE_LABELS) as [StateName, string][]).filter(([id]) => Object.hasOwn(spec.states, id)).map(([id, label]) => ({ id, label })),

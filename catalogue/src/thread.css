@@ -10,8 +10,10 @@
   position: relative;
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
-  height: var(--window, clamp(35rem, 100dvh - 22.5rem, 62rem));
+  height: var(--window, clamp(35rem, 100dvh - var(--above, 19.5rem), 62rem));
   overflow: hidden;
+  /* The composer grows up with an approval. The page around the window must not take it as its fixed point, and scroll with it. */
+  overflow-anchor: none;
   border-radius: var(--as-radius-lg);
 }
 
@@ -43,6 +45,16 @@
   align-items: center;
   gap: var(--as-space-2);
   margin-inline-start: auto;
+}
+/* What the other people do, beside their faces. A small panel keeps only the faces. */
+.here-now {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  margin-inline-end: var(--as-space-2);
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  white-space: nowrap;
 }
 
 .thread-scroll {
@@ -180,15 +192,6 @@
   font-size: var(--as-font-size-sm);
   pointer-events: auto;
 }
-.dock-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--as-space-2);
-  min-height: 1.75rem;
-  padding-inline: var(--as-space-4);
-  color: var(--as-text-muted);
-  font-size: var(--as-font-size-xs);
-}
 
 /* What waits for its own turn. It is quieter than the composer. Its start is the start of the text in the composer, so both rails are one line. */
 .tray {
@@ -323,6 +326,9 @@
   box-shadow: var(--look-pending-edge);
 }
 .ask .as-text[data-role='heading'] { font-size: var(--as-font-size-md); }
+/* Who asks, and since when. It shares the line of the question. */
+.ask .as-text[data-tone='muted'],
+.ask .as-time { font-size: var(--as-font-size-xs); }
 .ask .as-code pre { max-height: 8rem; overflow: auto; }
 .ask .as-time { color: var(--as-text-muted); }
 .ask kbd {
@@ -335,11 +341,14 @@
 /* The answer is one quiet line. */
 .ask:not([data-state='pending'], [data-state='no-permission']) { padding-block: var(--as-space-3); }
 
+/* It is there only while the end of the live reply is out of view. It stands beside the composer, so it never covers a word. */
+.thread:not([data-away]) .latest { display: none; }
 .latest {
   position: absolute;
-  inset-block-end: calc(100% - var(--as-space-2));
-  inset-inline-start: 50%;
-  translate: -50%;
+  /* `--prose` counts in the text size of the feed. */
+  font-size: var(--as-font-size-md);
+  inset-block-end: calc(var(--as-space-4) + var(--as-space-1));
+  inset-inline-end: calc((100% - var(--prose) - var(--as-space-8)) / 2 - var(--as-space-3) - var(--as-size-target));
   display: grid;
   place-items: center;
   width: var(--as-size-target);
@@ -354,10 +363,15 @@
 
 /* ---------------------------------------------------------------- a narrow panel, a finger and a TV */
 
+@container as-surface (max-width: 639.98px) {
+  .here-now { display: none; }
+}
 @container as-surface (max-width: 559.98px) {
   .thread-rows > li { width: var(--prose-narrow); }
   .thread-rows > .part[data-wide] { width: var(--breakout-narrow); }
   .thread-dock { grid-template-columns: calc(100cqi - var(--as-space-4)); padding-block-end: var(--as-space-2); }
+  /* The composer has the full width here, so the button stands above its end, where a line of text rarely reaches. */
+  .latest { inset-block-end: calc(100% - var(--as-space-3)); inset-inline-end: var(--as-space-2); }
   .thread-head { padding-inline: var(--as-space-3); }
   .ask { padding-inline: var(--as-space-3); }
   .ask .as-button { padding-inline: var(--as-space-3); }

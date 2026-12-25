@@ -1,12 +1,11 @@
-// The complete workspace: every new part of the system together, at its real size.
-import { Approval, approvalDocument } from '../approval.js';
-import { Results, traffic } from '../composites.js';
+// The agent UI, and the first page of the catalogue: the threads, one live conversation with every surface in it, the composer
+// with the approval and the tray, and a page that several people see and change. Everything stands at its real size.
+import { approvalDocument } from '../approval.js';
 import { h } from '../dom.js';
-import { FIRST, VERSION, type Ctx, type Page } from '../page.js';
+import { FIRST, history, type Ctx, type Page } from '../page.js';
 import { p } from '../preview/draw.js';
-import { Surfaces } from '../preview/live.js';
 import type { View } from '../view.js';
-import { Board, PRESENCES, THREADS, faces, footOf, peopleIn, sidePanel, type PresenceName } from '../workspace.js';
+import { Board, PRESENCES, THREADS, faces, hereNow, peopleIn, sidePanel, type PresenceName } from '../workspace.js';
 import { MEASURE_CONTROL, ThreadDemo, measureOf, press } from './messages.js';
 
 const PARTS = { threads: 'Threads', feed: 'Thread', page: 'Help page' } as const;
@@ -34,40 +33,31 @@ export function workspacePage(): Page {
     presence: PresenceName = 'co-viewing',
     thread = THREADS[0] as (typeof THREADS)[number],
     asks = true;
-  const refresh = (): void => demo.refresh(),
-    surfaces = new Surfaces(refresh),
-    approval = new Approval(refresh),
-    results = new Results('workspace-results', refresh);
-  const demo: ThreadDemo = new ThreadDemo(
-    'workspace',
-    (view) => {
-      approval.state = 'pending';
-      approval.lines.length = 0;
-      surfaces.reset('demo-approval');
-      return threadOf(view).opening;
-    },
-    {
-      title: () => thread.title,
-      key: (view) => threadOf(view).id,
-      part: () => ({ wide: true, el: results.draw() }),
-      ask: () => (asks && thread.id === 'uploads' ? approval.draw(surfaces) : null),
-      side: () => (thread.id === 'uploads' ? faces(presence) : null),
-      foot: () => (thread.id === 'uploads' ? footOf(presence) : null),
-    },
-  );
+  /** The other people, the approval and the surfaces are in the first thread. */
+  const main = (): boolean => thread.id === 'uploads';
+  const demo: ThreadDemo = new ThreadDemo('workspace', (view) => threadOf(view).opening, {
+    title: () => thread.title,
+    key: (view) => threadOf(view).id,
+    // The findings need an answer, so the thread opens there.
+    start: () => (main() ? 'triage' : null),
+    ask: () => (asks && main() ? demo.parts.ask() : null),
+    side: () => (main() ? [hereNow(presence), faces(presence)] : null),
+  });
   const set = (name: string, value: string): void => ctx?.go({ props: { ...ctx.view.props, [name]: value } });
 
   return {
     path: 'workspace',
     title: 'Workspace',
-    group: 'Workspace',
-    summary: 'The threads, the feed and a shared page at their real size, with an agent, a question and other people.',
-    version: VERSION,
+    area: 'live',
+    group: 'Agent UI',
+    summary: 'The complete agent UI at its real size. Every surface in the conversation works, so use it like the real one.',
     label: 'review',
-    changes: FIRST,
+    ...history({ '0.3.0': 'The first page of the catalogue. The findings, the choice, the draft and the numbers stand inside one live conversation.', '0.2.0': FIRST }),
     wants: 1180,
     rules: [
       'The thread is the main surface. The panels beside it are one quiet step away, with no line between them.',
+      'Work happens in the conversation. Findings, a choice, a draft and an artefact stand in the feed, where the agent needs them.',
+      'An approval stands in the composer pill, and a message for a later turn stands in the tray above it. Nothing covers the feed.',
       'Presence is a face, a soft ground and a name at the cursor. It never moves a row, and it never needs a box.',
       'A person who edits holds one block. Everybody else can change all the other ones at the same time.',
       'A small screen shows one part at a time, and each part keeps its state.',
@@ -89,6 +79,7 @@ export function workspacePage(): Page {
           chosen: threadOf(next.view).id,
           query,
           presence: presenceOf(next.view),
+          waits: demo.parts.triage.count('decide'),
           pick: (id) => {
             shown = 'feed';
             set('thread', id);
@@ -106,8 +97,8 @@ export function workspacePage(): Page {
       const { view } = next,
         now = presenceOf(view),
         chosen = threadOf(view),
-        asking = view.props['approval'] !== 'false';
-      const news = now !== presence || chosen !== thread || asking !== asks;
+        asking = view.props['approval'] !== 'false',
+        news = now !== presence || chosen !== thread || asking !== asks;
       presence = now;
       thread = chosen;
       asks = asking;
@@ -124,7 +115,7 @@ export function workspacePage(): Page {
       const here = peopleIn(presenceOf(view));
       return [
         h('section', { class: 'doc' }, h('h2', null, 'Who is here'), h('p', null, here.length === 0 ? 'Only you. No face, no cursor and no empty place for them.' : `${here.map(({ actor, does, at }) => `${actor.name} ${does === 'edits' ? 'writes on the help page' : does === 'writes' ? 'writes a message in the thread' : at ? 'looks at the help page' : 'looks at the thread'}`).join('. ')}.`)),
-        traffic(approval.lines),
+        demo.parts.wire.draw(),
       ];
     },
     snippets: () => [

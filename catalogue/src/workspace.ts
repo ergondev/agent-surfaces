@@ -3,7 +3,7 @@ import type { ActorV1 } from '../../src/contracts/index.js';
 import type { DeliveryEvent } from './delivery.js';
 import { h, render, type Child } from './dom.js';
 import { avatar, icon, mark, p, participant } from './preview/draw.js';
-import { WORKING } from './simulation.js';
+import { mainStory } from './story.js';
 
 // ---------------------------------------------------------------- the people
 
@@ -36,11 +36,16 @@ const first = ({ name }: ActorV1): string => name.split(' ')[0] ?? name;
 
 export const faces = (presence: PresenceName): Child => peopleIn(presence).map(({ actor }) => avatar(actor));
 
-/** One line above the composer. */
-export function footOf(presence: PresenceName): Child {
-  if (presence === 'co-viewing') return [mark('dot', 'success'), h('span', null, 'Mira and Jonas look at this thread')];
-  if (presence === 'editing') return [h('span', { class: 'typing', 'data-part': participant(JONAS.id), 'aria-hidden': 'true' }, h('i'), h('i'), h('i')), h('span', null, 'Jonas writes a message')];
-  return null;
+/** What the other people do now, in a few words beside their faces. */
+export function hereNow(presence: PresenceName): Child {
+  if (presence === 'solo') return null;
+  const writes = presence === 'editing';
+  return h(
+    'span',
+    { class: 'here-now' },
+    writes ? h('span', { class: 'typing', 'data-part': participant(JONAS.id), 'aria-hidden': 'true' }, h('i'), h('i'), h('i')) : mark('dot', 'success'),
+    h('span', null, writes ? 'Jonas writes a message' : 'Mira and Jonas are here'),
+  );
 }
 
 // ---------------------------------------------------------------- the left panel
@@ -50,6 +55,7 @@ export interface ThreadInfo {
   readonly title: string;
   readonly group: 'Now' | 'Earlier';
   readonly state: 'working' | 'waiting' | 'unseen' | 'quiet';
+  /** What stands below the title. The first thread says how many findings wait, as long as there are any. */
   readonly note: string;
   readonly opening: readonly DeliveryEvent[];
 }
@@ -65,16 +71,9 @@ export const THREADS: readonly ThreadInfo[] = [
     group: 'Now',
     state: 'working',
     note: 'Builder tests the repair',
-    opening: [
-      ...WORKING.slice(0, 3),
-      { type: 'say', text: 'The repair is ready, and I tested it. Every file arrived, also the largest one.' },
-      { type: 'part', part: 'results' },
-      { type: 'stream', text: 'I now test the same case on a phone, where the connection changes more often. The help page on the right already tells people what changed.' },
-      { type: 'place', id: 'w1', text: 'Test it with a file above 2 GB too.', state: 'steering_waiting' },
-      { type: 'place', id: 'w2', text: 'Then tell Jonas that it is ready.', state: 'queued' },
-    ],
+    opening: mainStory(),
   },
-  { id: 'rule', title: 'Rule for large uploads', group: 'Now', state: 'waiting', note: 'Waits for your answer', opening: talk(['Write down the new rule for large uploads.', 'I wrote a draft. Files above 100 MB go up in parts of 8 MB, and each part gets twelve tries.\n\nIs it correct that we keep an open upload for seven days?']) },
+  { id: 'days', title: 'How long we keep an open upload', group: 'Now', state: 'waiting', note: 'Waits for your answer', opening: talk(['How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?']) },
   { id: 'words', title: 'Clear words for each error', group: 'Now', state: 'unseen', note: 'New answer', opening: talk(['Find every error text that blames the person.', 'I found three of them. "Invalid file" is the worst one, because the server was only too slow.\n\n- "Invalid file" is now "The file did not arrive. Try again."\n- "Bad request" is now "We could not read this file."\n- "Denied" is now "Only an owner can do this."']) },
   { id: 'numbers', title: 'Upload numbers for December', group: 'Earlier', state: 'quiet', note: 'Monday', opening: talk(['How many uploads failed this month?', '412 of 18,300 uploads failed. 371 of them had a file above 100 MB, and the repair is for exactly this case.']) },
   { id: 'empty', title: 'An upload with an empty file', group: 'Earlier', state: 'quiet', note: '18 December', opening: talk(['What happens with an empty file?', 'It now gives a clear reason and no retry. A test makes sure that it stays like this.']) },
@@ -91,11 +90,16 @@ export interface Panel {
   readonly chosen: string;
   readonly query: string;
   readonly presence: PresenceName;
+  /** The findings of the first thread that need the person now. */
+  readonly waits: number;
   readonly pick: (id: string) => void;
   readonly search: (text: string) => void;
 }
 
-export function sidePanel({ chosen, query, presence, pick, search }: Panel): HTMLElement {
+/** The line below the title of a thread. */
+export const noteOf = ({ id, note }: Pick<ThreadInfo, 'id' | 'note'>, waits: number): string => (id !== 'uploads' || waits === 0 ? note : waits === 1 ? '1 finding waits' : `${waits} findings wait`);
+
+export function sidePanel({ chosen, query, presence, waits, pick, search }: Panel): HTMLElement {
   const found = THREADS.filter((thread) => thread.title.toLowerCase().includes(query.trim().toLowerCase()));
   return h(
     'nav',
@@ -126,7 +130,7 @@ export function sidePanel({ chosen, query, presence, pick, search }: Panel): HTM
                       'span',
                       { class: 'side-text' },
                       h('span', { class: 'side-title' }, title),
-                      h('span', { class: 'side-note' }, h('span', { class: 'as-caption' }, note), id === 'uploads' ? h('span', { class: 'side-faces' }, peopleIn(presence).map(({ actor }) => avatar(actor, undefined, true))) : null),
+                      h('span', { class: 'side-note' }, h('span', { class: 'as-caption' }, noteOf({ id, note }, waits)), id === 'uploads' ? h('span', { class: 'side-faces' }, peopleIn(presence).map(({ actor }) => avatar(actor, undefined, true))) : null),
                     ),
                   ),
                 ),

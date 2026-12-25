@@ -25,9 +25,15 @@ export interface Snippet {
   readonly text: string;
 }
 
+/** `live`: the agent UI and its surfaces. `reference`: the parts that they are made from. */
+export type Area = 'live' | 'foundations' | 'reference';
+
 export interface Page {
   readonly path: string;
   readonly title: string;
+  /** The part of the list of pages where it stands. */
+  readonly area: Area;
+  /** The chapter of the guide. */
   readonly group: string;
   readonly summary: string;
   readonly version: string;
@@ -60,20 +66,21 @@ export interface Page {
 /** One preview. What is inside belongs to the component, and what is around it on the canvas belongs to the catalogue. */
 export const item = (...children: Child[]): HTMLElement => h('div', { class: 'item as-root' }, children);
 
-export const VERSION = '0.2.0';
-const DATE = '2026-12-25';
-/** The history of a page that was in the first version. */
-export const since = (text: string): ComponentManifestV1['changes'] => [
-  { version: VERSION, date: DATE, text },
-  { version: '0.1.0', date: DATE, text: 'First preview for review.' },
-];
-export const FIRST: ComponentManifestV1['changes'] = [{ version: VERSION, date: DATE, text: 'First preview for review.' }];
+export const VERSIONS = { '0.3.0': '2026-12-25', '0.2.0': '2026-12-25', '0.1.0': '2026-12-25' } as const;
+export type Version = keyof typeof VERSIONS;
+
+/** What changed in each version of a page, the last one first. The version of a page is the one of its last change, so a page that did not change never claims a new one. */
+export function history(changes: Partial<Readonly<Record<Version, string>>>): Pick<Page, 'version' | 'changes'> {
+  const known = (Object.keys(VERSIONS) as Version[]).flatMap((version) => (changes[version] === undefined ? [] : [{ version, date: VERSIONS[version], text: changes[version] }]));
+  return { version: known[0]?.version ?? '0.1.0', changes: known };
+}
+export const FIRST = 'First preview for review.';
 
 /** One line under the title of each chapter of the guide. */
 export const CHAPTERS: Readonly<Record<string, string>> = {
-  Workspace: 'All parts together, as people see them during a working day.',
-  Messages: 'A person writes while the agent works. These rules say where each message stands, and why nothing jumps.',
-  Surfaces: 'Surfaces that a person and an agent use together. Each one talks to a small demo host in this page.',
+  'Agent UI': 'The complete workspace, as people use it during a working day. The conversation carries the work, and every surface stands in it.',
+  Conversation: 'A person writes while the agent works. These rules say where each message and each surface stands, and why nothing jumps.',
+  'Surfaces in the thread': 'Surfaces that a person and an agent use together, inside the conversation. Each one talks to a small demo host in this page.',
   Foundations: 'Directions, colour, type and space. Every other page uses these values.',
   Primitives: 'The closed list. Every surface is made from these 28 parts.',
   Layout: 'Parts that put other parts in order.',
