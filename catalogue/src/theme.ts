@@ -29,9 +29,55 @@ export const isHex = (value: unknown): value is string => typeof value === 'stri
 
 /** The ground around every preview, its dots and its words. It belongs to the catalogue, so no skin and no tweak changes it. */
 export const CANVAS: Readonly<Record<Mode, TokenMap>> = {
-  dark: { '--canvas': '#36363a', '--canvas-dot': '#4c4c51', '--canvas-ink': '#ffffff', '--canvas-soft': '#dadade' },
-  light: { '--canvas': '#cfcfd3', '--canvas-dot': '#b4b4b9', '--canvas-ink': '#17171a', '--canvas-soft': '#36363b' },
+  dark: { '--canvas': '#3d3d41', '--canvas-dot': '#58585d', '--canvas-ink': '#ffffff', '--canvas-soft': '#e2e2e5' },
+  light: { '--canvas': '#c9c9cd', '--canvas-dot': '#a9a9ae', '--canvas-ink': '#141416', '--canvas-soft': '#303034' },
 };
+
+/** The catalogue itself has no hue and never follows a skin. So everything with a colour, and everything that changes, is the component. */
+export const CHROME: Readonly<Record<Mode, TokenMap>> = {
+  dark: {
+    '--as-bg-surface': '#1b1b1d',
+    '--as-bg-elevated': '#28282b',
+    '--as-bg-subtle': '#222225',
+    '--as-border-hairline': '#313135',
+    '--as-border-strong': '#4a4a50',
+    '--as-border-control': '#85858d',
+    '--as-border-focus': '#ffffff',
+    '--as-text-primary': '#f4f4f5',
+    '--as-text-secondary': '#d6d6da',
+    '--as-text-muted': '#b8b8be',
+    '--as-text-inverse': '#1b1b1d',
+    '--as-accent': '#f4f4f5',
+    '--as-accent-hover': '#ffffff',
+    '--as-accent-subtle': '#38383d',
+    '--as-accent-contrast': '#1b1b1d',
+    '--as-action': '#f4f4f5',
+    '--as-action-hover': '#ffffff',
+    '--as-action-contrast': '#1b1b1d',
+  },
+  light: {
+    '--as-bg-surface': '#f2f2f3',
+    '--as-bg-elevated': '#ffffff',
+    '--as-bg-subtle': '#e9e9eb',
+    '--as-border-hairline': '#dcdcdf',
+    '--as-border-strong': '#bdbdc2',
+    '--as-border-control': '#76767d',
+    '--as-border-focus': '#17171a',
+    '--as-text-primary': '#17171a',
+    '--as-text-secondary': '#36363b',
+    '--as-text-muted': '#47474d',
+    '--as-text-inverse': '#f2f2f3',
+    '--as-accent': '#17171a',
+    '--as-accent-hover': '#000000',
+    '--as-accent-subtle': '#dadade',
+    '--as-accent-contrast': '#f2f2f3',
+    '--as-action': '#17171a',
+    '--as-action-hover': '#000000',
+    '--as-action-contrast': '#f2f2f3',
+  },
+};
+
+export const chromeTokens = (mode: Mode): TokenMap => ({ ...AGNOSTIC.base, ...AGNOSTIC[mode], ...CHROME[mode] });
 
 const GROUNDS = ['--as-bg-surface', '--as-bg-elevated', '--as-bg-subtle'] as const;
 const RADII = ['xs', 'sm', 'md', 'lg'].map((step) => `--as-radius-${step}`);

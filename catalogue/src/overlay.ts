@@ -60,6 +60,68 @@ export const AGNOSTIC: Skin = {
   dark: mapOf(GROUPS.dark),
 };
 
+/** Dark slate with a cobalt accent. The catalogue opens with it, and it uses the same token names as every other skin. */
+export const COBALT: Skin = {
+  id: 'cobalt',
+  label: 'Slate + cobalt',
+  note: 'A palette of this catalogue, not of the package. It changes colour values only.',
+  dark: {
+    '--as-bg-surface': '#0d1526',
+    '--as-bg-elevated': '#1a2540',
+    '--as-bg-subtle': '#131d31',
+    '--as-border-hairline': '#26324a',
+    '--as-border-strong': '#3a4865',
+    '--as-border-control': '#7584a1',
+    '--as-border-focus': '#7ea2ff',
+    '--as-text-primary': '#f1f4fa',
+    '--as-text-secondary': '#cdd5e3',
+    '--as-text-muted': '#adb8cb',
+    '--as-text-inverse': '#0d1526',
+    '--as-accent': '#4f83ff',
+    '--as-accent-hover': '#7ea2ff',
+    '--as-accent-subtle': '#1b2f5e',
+    '--as-accent-contrast': '#050b1a',
+    '--as-action': '#9ab4ff',
+    '--as-action-hover': '#b4c7ff',
+    '--as-action-contrast': '#0b1226',
+    '--as-skeleton-fill': '#1d2944',
+    '--as-tone-neutral': '#94a1b8',
+    '--as-tone-info': '#7fa6ff',
+    '--as-tone-progress': '#a99bf5',
+    '--as-tone-success': '#5bc88f',
+    '--as-tone-warning': '#e3b04b',
+    '--as-tone-danger': '#f0868a',
+  },
+  light: {
+    '--as-bg-surface': '#ffffff',
+    '--as-bg-elevated': '#f7f9fd',
+    '--as-bg-subtle': '#f1f4fa',
+    '--as-border-hairline': '#dfe5f0',
+    '--as-border-strong': '#c5cfe0',
+    '--as-border-control': '#76849c',
+    '--as-border-focus': '#1f4fd8',
+    '--as-text-primary': '#0d1526',
+    '--as-text-secondary': '#33405a',
+    '--as-text-muted': '#434f69',
+    '--as-text-inverse': '#ffffff',
+    '--as-accent': '#2456e6',
+    '--as-accent-hover': '#1d47c4',
+    '--as-accent-subtle': '#dde7ff',
+    '--as-accent-contrast': '#ffffff',
+    '--as-action': '#1a3fb0',
+    '--as-action-hover': '#163591',
+    '--as-action-contrast': '#ffffff',
+    '--as-skeleton-fill': '#e8ecf4',
+    '--as-tone-neutral': '#56637c',
+    '--as-tone-info': '#1f4fd8',
+    '--as-tone-progress': '#6243c7',
+    '--as-tone-success': '#17794a',
+    '--as-tone-warning': '#97600a',
+    '--as-tone-danger': '#b3262e',
+  },
+};
+export const BUILT_IN: readonly Skin[] = [AGNOSTIC, COBALT];
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
@@ -86,7 +148,7 @@ export function parseOverlay(value: unknown): Overlay {
   if (!isRecord(value)) throw new Error('Overlay: the file must hold one object');
   const skins = value['skins'] ?? [];
   if (!Array.isArray(skins)) throw new Error('Overlay: skins must be a list');
-  const seen = new Set([AGNOSTIC.id]);
+  const seen = new Set(BUILT_IN.map((skin) => skin.id));
   const parsed = skins.map((raw: unknown, i): Skin => {
     if (!isRecord(raw)) throw new Error(`Overlay: skins[${i}] must be an object`);
     const id = text(raw['id'], `skins[${i}].id`);
