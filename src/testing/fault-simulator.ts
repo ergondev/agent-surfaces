@@ -324,8 +324,32 @@ export function runFaultSimulation(options: FaultSimulationOptions = {}): FaultS
                 sentFirst: false,
               };
               subs.set(eff.sub, entry);
-              // Deliver first snapshot (or merged delta if resuming cursor in same epoch)
-              const firstFrame = makeSnapshot(entry.awaiting);
+              // Honour resume cursor when it belongs to the current epoch.
+              let firstFrame: Frame | null = null;
+              if (entry.cursor && entry.cursor.startsWith(`${epoch()}:`)) {
+                const cursorSeq = Number(entry.cursor.slice(epoch().length + 1));
+                const idx = history.findIndex((h) => h.seq === cursorSeq);
+                if (idx >= 0 && idx < history.length - 1) {
+                  const ops: Op[] = [];
+                  const settles: Settlement[] = [];
+                  for (let i = idx + 1; i < history.length; i++) {
+                    ops.push(...history[i]!.ops);
+                    settles.push(...history[i]!.settles);
+                  }
+                  firstFrame = {
+                    type: 'delta',
+                    epoch: epoch(),
+                    base: cursorSeq,
+                    seq,
+                    ops,
+                    cursor: `${epoch()}:${seq}`,
+                    ...(level === 'listing' ? { settles } : {}),
+                  };
+                }
+              }
+              if (!firstFrame) {
+                firstFrame = makeSnapshot(entry.awaiting);
+              }
               entry.sentFirst = true;
               inFlightFrames.push({
                 sub: eff.sub,
@@ -444,6 +468,17 @@ export function runFaultSimulation(options: FaultSimulationOptions = {}): FaultS
         if (clicked < totalClicks && rng.chance(0.05) && activeSub !== null) {
           epochNum++;
           seq = 0;
+          // Roll back history to the new epoch baseline so stale cursors cannot match.
+          history.length = 0;
+          history.push({ seq: 0, value: structuredClone(serverVal), ops: [], settles: [] });
+          // Drop dead-epoch `at` positions from cached idempotency replies so a
+          // position-level host never asks the client to wait on a vanished epoch.
+          for (const [cid, cached] of idempotency.entries()) {
+            if (cached.at && cached.at.epoch !== epoch()) {
+              const { at: _oldAt, ...rest } = cached;
+              idempotency.set(cid, rest);
+            }
+          }
           const oldSub = activeSub;
           const s = subs.get(oldSub);
           if (s && s.open) {
@@ -579,6 +614,10 @@ export function runFaultSimulation(options: FaultSimulationOptions = {}): FaultS
         if (outcome === 'confirmed' && !appliedSet.has(id)) {
           falseSaved++;
           failures.push(`${runId}: unapplied write ${id} reported confirmed`);
+        }
+        if (outcome === 'unconfirmed') {
+          lostWrites++;
+          failures.push(`${runId}: write ${id} ended unexpectedly as unconfirmed`);
         }
       }
 

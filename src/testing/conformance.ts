@@ -22,6 +22,8 @@ export interface ConformanceOptions {
   readonly ref: SurfaceSourceRefV1;
   readonly makeMutation: (actionId: string) => SurfaceMutationV1;
   readonly timeoutMs?: number;
+  /** Optional observer returning how many times `actionId` actually took effect on the host. */
+  readonly getEffectCount?: (actionId: string) => number | Promise<number>;
 }
 
 function waitForFrame(
@@ -32,22 +34,28 @@ function waitForFrame(
 ): Promise<SurfaceFrameV1> {
   return new Promise((resolve, reject) => {
     let done = false;
+    let sub: { close(): void } | undefined;
+    let syncedClose = false;
     const timer = setTimeout(() => {
       if (done) return;
       done = true;
-      sub.close();
+      sub?.close();
       reject(new Error(`Timed out waiting for frame after ${timeoutMs}ms`));
     }, timeoutMs);
 
-    const sub = binding.subscribe(ref, (frame) => {
+    sub = binding.subscribe(ref, (frame) => {
       if (done) return;
       if (predicate(frame)) {
         done = true;
         clearTimeout(timer);
-        sub.close();
+        if (sub) sub.close();
+        else syncedClose = true;
         resolve(frame);
       }
     });
+    if (syncedClose) {
+      sub.close();
+    }
   });
 }
 
@@ -60,8 +68,9 @@ function waitForFrame(
 export async function runBindingConformance(
   options: ConformanceOptions,
 ): Promise<ConformanceReport> {
-  const { binding, ref, makeMutation, timeoutMs = 5000 } = options;
+  const { binding, ref, makeMutation, timeoutMs = 5000, getEffectCount } = options;
   const checks: ConformanceCheckResult[] = [];
+  let initialSnapshot: (SurfaceFrameV1 & { type: 'snapshot' }) | null = null;
 
   // 1. Initial snapshot check
   try {
@@ -78,6 +87,7 @@ export async function runBindingConformance(
         error: `Expected snapshot, received ${frame.type}`,
       });
     } else {
+      initialSnapshot = frame;
       checks.push({ name: 'initial-snapshot', passed: true });
     }
   } catch (err) {
@@ -100,12 +110,58 @@ export async function runBindingConformance(
         passed: false,
         error: `Invalid outcome: ${String(first.outcome)}`,
       });
+    } else if (first.outcome === 'unknown') {
+      checks.push({
+        name: 'mutation-outcome',
+        passed: false,
+        error: 'Mutation returned outcome "unknown"; conformance requires a determinate outcome',
+      });
     } else {
       checks.push({ name: 'mutation-outcome', passed: true });
     }
 
     const second = await binding.mutate(mutation, ref);
-    if (second.outcome !== first.outcome) {
+    let effectCountError: string | undefined;
+    if (getEffectCount) {
+      const effects = await getEffectCount(actionId);
+      if (effects > 1) {
+        effectCountError = `Duplicate actionId applied ${effects} times (expected <= 1)`;
+      }
+    } else if (first.outcome === 'applied' && initialSnapshot) {
+      // Best-effort check: if snapshot seq advances between duplicate calls with identical epoch
+      // and the host doesn't supply `getEffectCount`, verify the second call returned the same result.
+      try {
+        const afterDup = await waitForFrame(
+          binding,
+          ref,
+          (f) => f.type === 'snapshot' || (f.type === 'error' && f.fatal),
+          timeoutMs,
+        );
+        if (
+          afterDup.type === 'snapshot' &&
+          afterDup.epoch === initialSnapshot.epoch &&
+          afterDup.seq > initialSnapshot.seq + 1
+        ) {
+          effectCountError = `Duplicate actionId advanced seq from ${initialSnapshot.seq} to ${afterDup.seq} (expected <= ${initialSnapshot.seq + 1})`;
+        }
+      } catch {
+        // Ignore timeout on post-duplicate snapshot probe.
+      }
+    }
+
+    if (effectCountError) {
+      checks.push({
+        name: 'mutation-idempotency',
+        passed: false,
+        error: effectCountError,
+      });
+    } else if (second.outcome === 'unknown') {
+      checks.push({
+        name: 'mutation-idempotency',
+        passed: false,
+        error: 'Duplicate actionId returned outcome "unknown"',
+      });
+    } else if (second.outcome !== first.outcome) {
       checks.push({
         name: 'mutation-idempotency',
         passed: false,
