@@ -25,6 +25,8 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
     surfaceId,
     page,
     imagePolicy,
+    messages,
+    resolveMessage,
     onEvent,
     onAction,
     onOpenLink,
@@ -71,6 +73,8 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
       surfaceId,
       ...(page ? { page } : {}),
       ...(imagePolicy ? { imagePolicy } : {}),
+      ...(messages ? { messages } : {}),
+      ...(resolveMessage ? { resolveMessage } : {}),
       ...(device ? { device } : {}),
       ...(theme ? { theme } : {}),
       ...(motion ? { motion } : {}),
@@ -78,7 +82,9 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
       ...(actionSwapCooldownMs !== undefined ? { actionSwapCooldownMs } : {}),
       onEvent: (dispatch) => callbacksRef.current.onEvent?.(dispatch),
       onAction: (mutation) => callbacksRef.current.onAction?.(mutation),
-      onOpenLink: (href, key) => callbacksRef.current.onOpenLink?.(href, key),
+      ...(onOpenLink
+        ? { onOpenLink: (href: string, key: string) => callbacksRef.current.onOpenLink?.(href, key) }
+        : {}),
       onCopy: (text, key) => callbacksRef.current.onCopy?.(text, key),
       onDiagnostic: (diag) => callbacksRef.current.onDiagnostic?.(diag),
       ...(callbacksRef.current.actionIdFactory
@@ -109,12 +115,21 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
     }
     renderer.setOptions({
       surfaceId,
-      ...(imagePolicy ? { imagePolicy } : {}),
-      ...(device ? { device } : {}),
-      ...(theme ? { theme } : {}),
-      ...(motion ? { motion } : {}),
-      ...(transparency ? { transparency } : {}),
-      ...(actionSwapCooldownMs !== undefined ? { actionSwapCooldownMs } : {}),
+      imagePolicy,
+      messages,
+      resolveMessage,
+      device,
+      theme,
+      motion,
+      transparency,
+      actionSwapCooldownMs,
+      onOpenLink: onOpenLink
+        ? (href: string, key: string) => callbacksRef.current.onOpenLink?.(href, key)
+        : undefined,
+      onEvent: onEvent ? (dispatch) => callbacksRef.current.onEvent?.(dispatch) : undefined,
+      onAction: onAction ? (mutation) => callbacksRef.current.onAction?.(mutation) : undefined,
+      onCopy: onCopy ? (text, key) => callbacksRef.current.onCopy?.(text, key) : undefined,
+      onDiagnostic: onDiagnostic ? (diag) => callbacksRef.current.onDiagnostic?.(diag) : undefined,
     });
     renderer.update(tree, {
       ...(page ? { page } : {}),
@@ -126,6 +141,13 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
     complete,
     surfaceId,
     imagePolicy,
+    messages,
+    resolveMessage,
+    onOpenLink,
+    onEvent,
+    onAction,
+    onCopy,
+    onDiagnostic,
     device,
     theme,
     motion,
