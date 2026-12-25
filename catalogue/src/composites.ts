@@ -1,18 +1,13 @@
-// The composite surfaces. The triage list and the choice run on the controllers of the package. The approval is a surface
-// document on the core. Each one talks to a small demo host in this page, so the traffic goes in both directions.
+// The composite surfaces. The triage list and the choice run on the controllers of the package. Each one talks to a small
+// demo host in this page, so the traffic goes in both directions. The approval is in approval.ts, and the draft in editable.ts.
 import { createChoiceController, type ChoiceController, type ChoiceSurfaceSpecV1 } from '../../src/choice/index.js';
 import type { SurfaceDispatchResultV1 } from '../../src/core/index.js';
 import { TRIAGE_STATUSES, createTriageListController, type TriageItemV1, type TriageListController, type TriageSeverityV1, type TriageStatusV1 } from '../../src/triage/index.js';
 import type { ToneV1 } from '../../src/contracts/index.js';
-import { h, type Child } from './dom.js';
+import type { Line } from './approval.js';
+import { h } from './dom.js';
 import { mark, p } from './preview/draw.js';
-import { documentOf, t, type Host, type Surfaces } from './preview/live.js';
-
-/** One line of the traffic between the surface and the host. */
-export interface Line {
-  readonly from: 'you' | 'agent' | 'host';
-  readonly text: string;
-}
+import { documentOf, t } from './preview/live.js';
 
 const button = (label: string, press: () => void, more: Partial<Parameters<typeof p<'button'>>[1]> = {}): HTMLElement =>
   p('button', { label, ...more }, { on: { press }, key: label });
@@ -155,7 +150,7 @@ export class Triage {
     const place = item.evidence?.[0]?.path;
     return h(
       'li',
-      { class: 'finding', 'data-k': item.id },
+      { class: 'finding', 'data-k': item.id, 'data-pending': item.status === 'needs_decision' },
       p('toggle', { on: picked, style: 'check' }, { name: `Select ${item.title}`, on: { change: () => this.controller.toggleSelect(item.id) } }),
       h(
         'div',
@@ -181,7 +176,7 @@ export class Triage {
 
 // ---------------------------------------------------------------- choice
 
-const PLANS: ChoiceSurfaceSpecV1 = {
+export const PLANS: ChoiceSurfaceSpecV1 = {
   schema: 'agent-surfaces.choice.v1',
   surface_id: 'demo-choice',
   prompt: 'Which way do we continue a lost upload?',
@@ -283,96 +278,6 @@ export class Choice {
   }
 }
 
-// ---------------------------------------------------------------- approval
-
-export const APPROVAL_STATES = ['waiting', 'approved', 'denied', 'expired', 'no-permission'] as const;
-export type ApprovalState = (typeof APPROVAL_STATES)[number];
-export const APPROVAL_LABELS: Readonly<Record<ApprovalState, string>> = { waiting: 'Waiting', approved: 'Approved', denied: 'Denied', expired: 'Expired', 'no-permission': 'No permission' };
-
-const OUTCOME: Readonly<Record<Exclude<ApprovalState, 'waiting' | 'no-permission'>, readonly [string, ToneV1, string]>> = {
-  approved: ['succeeded', 'success', 'Approved once, by you. The agent continues.'],
-  denied: ['denied', 'danger', 'Denied by you. The agent looks for another way.'],
-  expired: ['cancelled', 'neutral', 'Nobody answered in time. Nothing was removed.'],
-};
-
-/** The question is always four minutes old, on every day that somebody opens the page. */
-const ASKED = new Date(Date.now() - 4 * 60_000).toISOString();
-
-/** The words of the approval come from the host, because the text of an agent can hide what an action does. */
-export const approvalDocument = documentOf(
-  'demo-approval',
-  t('stack', { gap: 'medium' }, {
-    children: [
-      t('stack', { direction: 'row', gap: 'small', wrap: true }, {
-        children: [t('avatar', { actor: { $bind: '/ask/by' } }), t('text', { text: { $bind: '/ask/who' } }), t('time', { at: { $bind: '/ask/at' }, style: 'relative' })],
-      }),
-      t('text', { text: { $bind: '/ask/title' }, role: 'heading' }),
-      t('text', { text: { $bind: '/ask/effect' } }),
-      t('disclosure', { open: { $bind: '/local/details', else: false } }, {
-        on: { change: { set: { '/local/details': { $event: '/value' } } } },
-        children: [t('text', { text: 'Show the exact command' }), t('code', { text: { $bind: '/ask/command' }, language: 'shell', copyable: true, wrap: true })],
-      }),
-      t('stack', { direction: 'row', gap: 'small', wrap: true }, {
-        when: { value: { $bind: '/ask/open' } },
-        children: (['approve', 'deny'] as const).map((decision) =>
-          t('button', { label: decision === 'approve' ? 'Approve once' : 'Deny', kind: decision === 'approve' ? 'primary' : 'quiet', locked: { $bind: '/ask/locked' }, ...(decision === 'approve' ? { reason: { $bind: '/ask/reason', else: '' } } : {}) }, {
-            on: { press: { type: 'approval.decide', payload: { id: { $bind: '/ask/id' }, digest: { $bind: '/ask/digest' }, decision }, target: 'ask' } },
-          }),
-        ),
-      }),
-      t('status', { kind: 'tool', value: { $bind: '/ask/result', else: '' }, text: { $bind: '/ask/outcome', else: '' }, tone: { $bind: '/ask/tone', else: 'neutral' } }, { when: { value: { $bind: '/ask/outcome' } } }),
-    ],
-  }),
-  { ask: { source: 'approval', params: { id: 'a-17' } } },
-);
-
-export class Approval {
-  state: ApprovalState = 'waiting';
-  readonly lines: Line[] = [];
-
-  constructor(private readonly changed: () => void) {}
-
-  set(state: ApprovalState): void {
-    this.state = state;
-    this.changed();
-  }
-
-  host(): Host {
-    const open = this.state === 'waiting' || this.state === 'no-permission';
-    const [result, tone, outcome] = this.state === 'waiting' || this.state === 'no-permission' ? ['', 'neutral', ''] : OUTCOME[this.state];
-    return {
-      data: {
-        ask: {
-          id: 'a-17',
-          digest: 'sha256:9f2c',
-          by: { id: 'builder', kind: 'agent', name: 'Builder' },
-          who: 'Builder asks for permission',
-          at: ASKED,
-          title: 'Remove 14 old upload parts?',
-          effect: 'The parts are in the test storage, 2.1 GB together. No finished upload uses them. A removed part cannot come back.',
-          command: 'storage remove uploads-test/parts --older-than 30d --count 14',
-          open,
-          locked: this.state === 'no-permission',
-          reason: this.state === 'no-permission' ? 'Only an owner of this storage can approve.' : '',
-          result,
-          tone,
-          outcome,
-        },
-      },
-      actions: ['approval.decide'],
-      act: ({ type, payload }) => {
-        const { decision, digest } = payload as { decision: 'approve' | 'deny'; digest: string };
-        this.lines.unshift({ from: 'you', text: `${type}: ${decision}, for the request ${digest}.` });
-        this.set(decision === 'approve' ? 'approved' : 'denied');
-      },
-    };
-  }
-
-  draw(surfaces: Surfaces): HTMLElement {
-    return h('section', { class: 'approval', 'aria-label': 'Approval' }, surfaces.draw(approvalDocument, this.host()));
-  }
-}
-
 // ---------------------------------------------------------------- the parts of the transcript
 
 export const TOOLS_DOC = documentOf(
@@ -392,3 +297,84 @@ export const TOOLS_DOC = documentOf(
     ],
   }),
 );
+
+interface Size {
+  readonly size: string;
+  /** Of 50 files. */
+  readonly arrived: readonly [number, number];
+  /** Minutes for one file. Null: no file of this size arrived. */
+  readonly minutes: readonly [number | null, number];
+}
+const SIZES: readonly Size[] = [
+  { size: '10 MB', arrived: [50, 50], minutes: [0.4, 0.4] },
+  { size: '100 MB', arrived: [44, 50], minutes: [6, 3.5] },
+  { size: '500 MB', arrived: [31, 50], minutes: [41, 14] },
+  { size: '1 GB', arrived: [12, 50], minutes: [118, 29] },
+  { size: '2.4 GB', arrived: [0, 50], minutes: [null, 71] },
+];
+const RESULT_VIEWS = { arrived: 'Files that arrived', minutes: 'Time for one file', table: 'Table' } as const;
+type ResultView = keyof typeof RESULT_VIEWS;
+
+/** An interactive artefact in the feed: the same numbers as two charts and as a table. */
+export class Results {
+  private view: ResultView = 'arrived';
+
+  constructor(
+    private readonly scope: string,
+    private readonly changed: () => void,
+  ) {}
+
+  draw(): HTMLElement {
+    const { view } = this;
+    return h(
+      'section',
+      { class: 'object results', 'aria-label': 'Result of the slow network test' },
+      h(
+        'div',
+        { class: 'results-head' },
+        h('h3', { class: 'as-heading' }, 'Slow network test, 50 files of each size'),
+        p(
+          'select',
+          { view: 'segments', options: Object.entries(RESULT_VIEWS).map(([id, label]) => ({ id, label })), value: [view] },
+          { key: 'view', scope: this.scope, on: { change: (ids) => ((this.view = (ids as ResultView[])[0] ?? 'arrived'), this.changed()) } },
+        ),
+      ),
+      view === 'table' ? this.table() : this.chart(view),
+    );
+  }
+
+  private chart(view: 'arrived' | 'minutes'): HTMLElement {
+    const most = Math.max(...SIZES.flatMap((row) => row[view].map((value) => value ?? 0)));
+    const words = (value: number | null): string => (value === null ? 'None arrived' : view === 'arrived' ? `${value}` : `${value} min`);
+    const bar = (value: number | null, when: 'before' | 'after'): HTMLElement =>
+      h('span', { class: 'bar-row', 'data-when': when }, h('span', { class: 'bar-fill', style: { '--share': ((value ?? 0) / most).toFixed(4) } }), h('span', { class: 'bar-value' }, words(value)));
+    return h(
+      'div',
+      { class: 'bars', role: 'img', 'aria-label': `${RESULT_VIEWS[view]}. ${SIZES.map((row) => `${row.size}: before ${words(row[view][0])}, now ${words(row[view][1])}`).join('. ')}` },
+      h('p', { class: 'bars-key', 'aria-hidden': 'true' }, h('span', { 'data-when': 'before' }, 'Before the repair'), h('span', { 'data-when': 'after' }, 'Now')),
+      SIZES.map((row) => h('div', { class: 'bars-group', 'data-k': row.size, 'aria-hidden': 'true' }, h('span', { class: 'bars-name' }, row.size), h('span', { class: 'bars-pair' }, bar(row[view][0], 'before'), bar(row[view][1], 'after')))),
+    );
+  }
+
+  private table(): HTMLElement {
+    const time = (value: number | null): string => (value === null ? 'None arrived' : `${value} min`);
+    return p(
+      'table',
+      {
+        columns: [
+          { id: 'size', label: 'Size of the file' },
+          { id: 'before', label: 'Arrived before', align: 'end' },
+          { id: 'after', label: 'Arrived now', align: 'end' },
+          { id: 'slow', label: 'Time before', align: 'end' },
+          { id: 'fast', label: 'Time now', align: 'end' },
+        ],
+        rows: SIZES.map(({ size, arrived, minutes }) => ({ id: size, cells: { size, before: `${arrived[0]} of 50`, after: `${arrived[1]} of 50`, slow: time(minutes[0]), fast: time(minutes[1]) } })),
+      },
+      { name: 'Slow network test' },
+    );
+  }
+}
+
+/** A picture in the feed, with the line that explains it. */
+export const picture = (): HTMLElement =>
+  h('figure', { class: 'picture' }, p('image', { asset: 'asset:harbour', alt: 'A harbour in the evening, with two sailing boats', ratio: 2.4 }), h('figcaption', { class: 'as-caption' }, 'The picture for the top of the help page, 1280 by 720.'));

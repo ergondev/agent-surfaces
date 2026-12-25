@@ -1,7 +1,14 @@
 // The address holds the whole picture. The path names the thing, and the query holds how to look at it.
+import { DEFAULT_LOOK, LOOKS, type LookName } from './looks.js';
 import { DENSITIES, FONTS, NO_TWEAKS, isHex, type DensityName, type FontName, type Mode, type Tweaks } from './theme.js';
 
+/** `studio`: the pages, one live canvas and the inspector side by side. `docs`: a guide that a person reads from top to bottom. */
+export const LAYOUTS = { studio: 'Studio', docs: 'Docs' } as const;
+export type LayoutName = keyof typeof LAYOUTS;
+
+/** `fit` has no width of its own: it takes the width that is there, at its real size. */
 export const FRAMES = {
+  fit: { label: 'Real size', width: null },
   mobile: { label: 'Mobile', width: 390 },
   desktop: { label: 'Desktop', width: 1024 },
   wide: { label: 'Wide', width: 1440 },
@@ -9,9 +16,16 @@ export const FRAMES = {
 } as const;
 export type FrameName = keyof typeof FRAMES;
 
+/** `auto`: the side panes are open when the surface keeps its real size beside them. */
+export const PANES = ['auto', 'open', 'closed'] as const;
+export type PanesName = (typeof PANES)[number];
+
 export interface View {
   /** For example `primitives/button`. */
   readonly path: string;
+  readonly layout: LayoutName;
+  readonly look: LookName;
+  readonly panes: PanesName;
   readonly skin: string;
   readonly mode: Mode;
   readonly frame: FrameName;
@@ -27,8 +41,8 @@ export interface Known {
   readonly paths: ReadonlyMap<string, ReadonlySet<string>>;
   readonly skins: ReadonlySet<string>;
   readonly home: string;
+  readonly skin: string;
   readonly mode: Mode;
-  readonly frame: FrameName;
 }
 
 export const LIMITS = { radius: [0, 2], border: [0, 1], space: [0.6, 1.5] } as const;
@@ -38,6 +52,17 @@ const has = (table: object, key: string | null): boolean => key !== null && Obje
 function number(raw: string | null, [min, max]: readonly [number, number], fallback: number): number {
   const value = raw === null || raw.trim() === '' ? Number.NaN : Number(raw);
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
+}
+
+/** The width in pixels that the bar, both side panes and the edges of the canvas take. */
+const SIDES = 640;
+
+/** Which side panes are open. The guide needs only the list of pages. A page that needs more width gets it from the panes. */
+export function panesOpen(view: Pick<View, 'layout' | 'panes' | 'frame'>, wants: number | undefined, screen: number): { readonly pages: boolean; readonly inspector: boolean } {
+  if (view.panes !== 'auto') return { pages: view.panes === 'open', inspector: view.panes === 'open' };
+  if (view.layout === 'docs') return { pages: true, inspector: false };
+  const enough = view.frame !== 'fit' || wants === undefined || screen - SIDES >= wants;
+  return { pages: enough, inspector: enough };
 }
 
 export const densityName = (space: number): DensityName | null =>
@@ -54,15 +79,21 @@ export function parseView(pathname: string, search: string, base: string, known:
     frame = query.get('frame'),
     density = query.get('density'),
     font = query.get('font'),
+    layout = query.get('layout'),
+    look = query.get('direction'),
+    panes = query.get('panes'),
     state = query.get('state') ?? 'normal',
     accent = `#${query.get('accent') ?? ''}`;
   const props: Record<string, string> = {};
   for (const [name, value] of query) if (/^p\.[a-zA-Z]+$/.test(name)) props[name.slice(2)] = value;
   return {
     path,
-    skin: skin !== null && known.skins.has(skin) ? skin : 'agnostic',
+    layout: has(LAYOUTS, layout) ? (layout as LayoutName) : 'studio',
+    look: has(LOOKS, look) ? (look as LookName) : DEFAULT_LOOK,
+    panes: PANES.includes(panes as PanesName) ? (panes as PanesName) : 'auto',
+    skin: skin !== null && known.skins.has(skin) ? skin : known.skin,
     mode: mode === 'dark' || mode === 'light' ? mode : known.mode,
-    frame: has(FRAMES, frame) ? (frame as FrameName) : known.frame,
+    frame: has(FRAMES, frame) ? (frame as FrameName) : 'fit',
     tweaks: {
       accent: isHex(accent) ? accent.toLowerCase() : NO_TWEAKS.accent,
       radius: number(query.get('radius'), LIMITS.radius, NO_TWEAKS.radius),
@@ -75,15 +106,18 @@ export function parseView(pathname: string, search: string, base: string, known:
   };
 }
 
-/** Skin, mode, frame and density are always in the address, so one link gives the same picture on each screen. */
+/** Layout, direction, skin, mode, frame and density are always in the address, so one link gives the same picture on each screen. */
 export function formatView(view: View, base: string): string {
   const { tweaks } = view;
   const query = new URLSearchParams({
+    layout: view.layout,
+    direction: view.look,
     skin: view.skin,
     mode: view.mode,
     frame: view.frame,
     density: densityName(tweaks.space) ?? String(tweaks.space),
   });
+  if (view.panes !== 'auto') query.set('panes', view.panes);
   if (tweaks.accent) query.set('accent', tweaks.accent.slice(1));
   if (tweaks.radius !== NO_TWEAKS.radius) query.set('radius', String(tweaks.radius));
   if (tweaks.border !== NO_TWEAKS.border) query.set('border', String(tweaks.border));

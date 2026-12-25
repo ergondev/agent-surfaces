@@ -1,15 +1,18 @@
-// The studio: the top bar, the list of pages, the canvas and the inspector. The address holds the complete view.
+// The catalogue around the previews. The studio shows one page between the list of pages and the inspector. The guide shows a
+// complete chapter from top to bottom. The address holds the whole view, so one link gives the same picture to everybody.
 import { h, render, type Child } from './dom.js';
-import { AGNOSTIC, parseOverlay, type Skin, type TokenMap } from './overlay.js';
-import { LABELS, type Ctx, type Page } from './page.js';
+import { LOOKS, LOOK_NAMES, lookTokens, type LookName } from './looks.js';
+import { AGNOSTIC, BUILT_IN, COBALT, parseOverlay, type Skin, type TokenMap } from './overlay.js';
+import { CHAPTERS, LABELS, type Ctx, type Page } from './page.js';
 import { compositePages } from './pages/composites.js';
 import { foundations } from './pages/foundations.js';
-import { deliveryPage } from './pages/messages.js';
+import { approvalPage, deliveryPage, transcriptPage } from './pages/messages.js';
 import { primitivePages } from './pages/primitives.js';
-import { icon, mark, p, setAssets, setCopy, tick } from './preview/draw.js';
+import { workspacePage } from './pages/workspace.js';
+import { icon, inline, mark, p, setAssets, setCopy, tick } from './preview/draw.js';
 import type { Control } from './specs.js';
-import { CANVAS, DENSITIES, FONTS, NO_TWEAKS, contrastPairs, stageTokens, tokensAsCss, type DensityName, type FontName, type Mode, type Tweaks } from './theme.js';
-import { FRAMES, LIMITS, densityName, formatView, parseView, type FrameName, type View } from './view.js';
+import { CANVAS, DENSITIES, FONTS, NO_TWEAKS, chromeTokens, contrastPairs, stageTokens, tokensAsCss, type DensityName, type FontName, type Mode, type Tweaks } from './theme.js';
+import { FRAMES, LAYOUTS, LIMITS, densityName, formatView, panesOpen, parseView, type FrameName, type LayoutName, type View } from './view.js';
 
 interface Boot {
   readonly base: string;
@@ -21,29 +24,58 @@ interface Boot {
 
 const boot = JSON.parse(document.getElementById('catalogue-boot')?.textContent ?? '{}') as Boot;
 const overlay = parseOverlay(boot.overlay);
-const skins: readonly Skin[] = [AGNOSTIC, ...overlay.skins];
-const pages: readonly Page[] = [...foundations, deliveryPage(), ...compositePages(), ...primitivePages()];
+const skins: readonly Skin[] = [...BUILT_IN, ...overlay.skins];
+const pages: readonly Page[] = [workspacePage(), deliveryPage(), transcriptPage(), approvalPage(), ...compositePages(), ...foundations, ...primitivePages()];
+const chapters = [...new Set(pages.map((page) => page.group))];
 const byPath = new Map(pages.map((page) => [page.path, page]));
 
 const app = document.getElementById('app') as HTMLElement;
 /** Below this width the list of pages and the inspector open over the canvas. */
 const wide = matchMedia('(min-width: 1180px)');
+/** From this width up, each switch in the bar shows all of its options. */
+const roomy = matchMedia('(min-width: 1560px)');
 
 const known = {
   paths: new Map(pages.map((page) => [page.path, new Set(page.states?.map((state) => state.id))])),
   skins: new Set(skins.map((skin) => skin.id)),
   home: 'messages/delivery',
-  mode: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',
-  frame: matchMedia('(max-width: 700px)').matches ? 'mobile' : 'desktop',
+  skin: COBALT.id,
+  mode: 'dark',
 } as const;
 
 const readAddress = (): View => parseView(location.pathname, location.search, boot.base, known);
 
 let view = readAddress(),
   panel: 'pages' | 'inspector' | null = null,
-  note = '',
-  scale = 1,
-  width = Infinity;
+  note = '';
+
+// ---------------------------------------------------------------- what is on the screen
+
+const FRESH = { state: 'normal', props: {} } as const;
+/** In the guide each section has its own state and props. The address holds the ones of the section that a person used or read last. */
+const kept = new Map<string, Pick<View, 'state' | 'props'>>();
+
+const pageAt = (path: string): Page => byPath.get(path) ?? (pages[0] as Page);
+const shownIn = ({ layout, path }: View): readonly Page[] => (layout === 'docs' ? pages.filter((page) => page.group === pageAt(path).group) : [pageAt(path)]);
+const viewAt = (path: string): View => (path === view.path ? view : { ...view, path, ...(kept.get(path) ?? FRESH) });
+
+/** Another section of the guide becomes the one in the address. */
+function turnTo(path: string): void {
+  if (path === view.path) return;
+  const next = viewAt(path);
+  kept.set(view.path, { state: view.state, props: view.props });
+  view = next;
+}
+
+/** Ends everything that a page started, when the page is no longer on the screen. */
+function leave(before: readonly Page[]): void {
+  const now = new Set(shownIn(view));
+  for (const page of before) {
+    if (now.has(page)) continue;
+    page.close?.();
+    kept.delete(page.path);
+  }
+}
 
 // ---------------------------------------------------------------- the address
 
@@ -54,46 +86,87 @@ function save(): void {
   history.replaceState(null, '', formatView(view, boot.base));
 }
 
-function go(change: Partial<View>): void {
-  const moves = change.path !== undefined && change.path !== view.path;
-  if (moves) {
-    if (saving) save();
-    byPath.get(view.path)?.close?.();
-    panel = null;
-  }
-  view = { ...view, ...(moves ? { state: 'normal', props: {} } : {}), ...change };
-  if (moves) {
-    history.pushState(null, '', formatView(view, boot.base));
-    draw();
-    arrive();
-  } else {
-    // A slider changes the view many times in a second, and a browser limits how often the address can change.
-    clearTimeout(saving);
-    saving = window.setTimeout(save, 250);
-    redraw();
-  }
+/** A slider changes the view many times in a second, and a browser limits how often the address can change. */
+function saveSoon(): void {
+  clearTimeout(saving);
+  saving = window.setTimeout(save, 250);
 }
 
-/** A new page starts at its top, and a screen reader starts at its title. */
+/** Opens a page, or goes to a section of the open chapter. */
+function visit(path: string): void {
+  if (saving) save();
+  const before = shownIn(view);
+  panel = null;
+  if (view.layout === 'docs') turnTo(path);
+  else view = { ...view, path, ...FRESH };
+  leave(before);
+  history.pushState(null, '', formatView(view, boot.base));
+  draw();
+  arrive();
+}
+
+/** Changes how a page looks, or the state and the props of one section. */
+function change(next: Partial<View>, from = view.path): void {
+  const before = shownIn(view),
+    turns = next.layout !== undefined && next.layout !== view.layout;
+  turnTo(from);
+  view = { ...view, ...next };
+  saveSoon();
+  if (!turns) return redraw();
+  leave(before);
+  draw();
+  arrive();
+}
+
+/** A scroll that the page makes by itself does not choose another section. */
+let still = 0;
+
+/** A page starts at its top, and a screen reader starts at its title. */
 function arrive(): void {
-  app.querySelector('.main')?.scrollTo(0, 0);
-  scrollTo(0, 0);
-  app.querySelector<HTMLElement>('.page-title')?.focus({ preventScroll: true });
+  still = performance.now() + 500;
+  const section = app.querySelector<HTMLElement>(`[data-page="${view.path}"]`),
+    first = shownIn(view)[0]?.path === view.path;
+  if (first) {
+    app.querySelector('.main')?.scrollTo(0, 0);
+    scrollTo(0, 0);
+  } else section?.scrollIntoView({ block: 'start' });
+  section?.querySelector<HTMLElement>('.page-title')?.focus({ preventScroll: true });
 }
 
 addEventListener('popstate', () => {
-  const next = readAddress();
-  if (next.path !== view.path) byPath.get(view.path)?.close?.();
-  view = next;
+  const before = shownIn(view);
+  view = readAddress();
+  leave(before);
   draw();
+  if (view.layout === 'docs') arrive();
 });
 
 app.addEventListener('click', (event) => {
   const link = event.target instanceof Element ? event.target.closest<HTMLElement>('a[data-nav]') : null;
   if (!link || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
   event.preventDefault();
-  go({ path: link.dataset['nav'] ?? view.path });
+  visit(link.dataset['nav'] ?? view.path);
 });
+
+/** In the guide, the list of pages follows the section that a person reads. */
+let reading = 0;
+document.addEventListener(
+  'scroll',
+  ({ target }) => {
+    if (view.layout !== 'docs' || !(target === document || (target instanceof Element && target.classList.contains('main')))) return;
+    reading ||= requestAnimationFrame(() => {
+      reading = 0;
+      if (performance.now() < still) return;
+      const line = innerHeight * 0.4;
+      const at = [...app.querySelectorAll<HTMLElement>('[data-page]')].filter((section) => section.getBoundingClientRect().top <= line).at(-1)?.dataset['page'];
+      if (at === undefined || at === view.path) return;
+      turnTo(at);
+      saveSoon();
+      redraw();
+    });
+  },
+  { capture: true, passive: true },
+);
 
 // ---------------------------------------------------------------- small helpers of the shell
 
@@ -123,8 +196,28 @@ setAssets((ref) => (Object.hasOwn(SAMPLES, ref) ? `${boot.base}samples/${SAMPLES
 const inlineTokens = (tokens: TokenMap): TokenMap =>
   Object.fromEntries(Object.entries(tokens).filter(([name]) => !name.startsWith('--as-motion-') && name !== '--as-glass-opacity'));
 
-const switcher = (name: string, options: readonly (readonly [string, string])[], value: string, change: (id: string) => void): HTMLElement =>
-  p('select', { view: wide.matches ? 'segments' : 'menu', options: options.map(([id, label]) => ({ id, label })), value: [value] }, { key: name, name, on: { change: (ids) => change((ids as string[])[0] ?? value) } });
+/** One switch of the catalogue. `open`: it shows all options. Otherwise it is a menu. */
+const switcher = (name: string, options: readonly (readonly [string, string])[], value: string, use: (id: string) => void, open: boolean): HTMLElement =>
+  h('div', { class: 'switch', 'data-k': name, 'data-open': open }, p('select', { view: open ? 'segments' : 'menu', options: options.map(([id, label]) => ({ id, label })), value: [value] }, { key: name, name, scope: 'catalogue', on: { change: (ids) => use((ids as string[])[0] ?? value) } }));
+
+const layoutSwitch = (): HTMLElement => switcher('Layout', Object.entries(LAYOUTS), view.layout, (layout) => change({ layout: layout as LayoutName }), true);
+const directionSwitch = (): HTMLElement => switcher('Direction', LOOK_NAMES.map((name) => [name, LOOKS[name].short]), view.look, (look) => change({ look: look as LookName }), roomy.matches);
+
+function viewSwitches(open: boolean): readonly HTMLElement[] {
+  const density = densityName(view.tweaks.space);
+  return [
+    switcher('Skin', skins.map((skin) => [skin.id, skin.label]), view.skin, (skin) => change({ skin }), false),
+    switcher('Mode', [['dark', 'Dark'], ['light', 'Light']], view.mode, (mode) => change({ mode: mode as Mode }), wide.matches),
+    switcher(
+      'Density',
+      [['compact', 'Compact'], ['balanced', 'Balanced'], ['spacious', 'Spacious'], ...(density || open ? [] : [['', 'Custom'] as const])],
+      density ?? '',
+      (name) => Object.hasOwn(DENSITIES, name) && change({ tweaks: { ...view.tweaks, space: DENSITIES[name as DensityName] } }),
+      open,
+    ),
+    switcher('Frame', Object.entries(FRAMES).map(([id, frame]) => [id, frame.label]), view.frame, (frame) => change({ frame: frame as FrameName }), false),
+  ];
+}
 
 function open(next: typeof panel): void {
   panel = next;
@@ -141,10 +234,9 @@ function close(): void {
 
 // ---------------------------------------------------------------- the top bar
 
-const built = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }).format(new Date(boot.date));
+const built = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZoneName: 'short' }).format(new Date(boot.date));
 
 function bar(): HTMLElement {
-  const density = densityName(view.tweaks.space);
   const opener = (id: 'pages' | 'inspector', label: string, glyph: string): HTMLElement =>
     h('button', { type: 'button', class: 'as-button opener', 'data-kind': 'quiet', 'data-k': id, 'aria-expanded': panel === id, 'aria-controls': id, onclick: () => (panel === id ? close() : open(id)) }, icon(glyph), h('span', null, label));
   return h(
@@ -165,162 +257,221 @@ function bar(): HTMLElement {
         h('span', { class: 'as-badge' }, `v${boot.version} · Living Preview`),
         h('span', { class: 'build', title: 'Build date and commit' }, `${built} · ${boot.sha}`),
       ),
+      wide.matches ? layoutSwitch() : null,
       opener('inspector', 'Tweak', 'settings'),
     ),
-    h(
-      'div',
-      { class: 'switches', role: 'group', 'aria-label': 'How to look at it' },
-      switcher('Skin', skins.map((skin) => [skin.id, skin.label]), view.skin, (skin) => go({ skin })),
-      switcher('Mode', [['dark', 'Dark'], ['light', 'Light']], view.mode, (mode) => go({ mode: mode as Mode })),
-      switcher(
-        'Density',
-        [['compact', 'Compact'], ['balanced', 'Balanced'], ['spacious', 'Spacious'], ...(density || wide.matches ? [] : [['', 'Custom'] as const])],
-        density ?? '',
-        (name) => Object.hasOwn(DENSITIES, name) && go({ tweaks: { ...view.tweaks, space: DENSITIES[name as DensityName] } }),
-      ),
-      switcher('Frame', Object.entries(FRAMES).map(([id, frame]) => [id, frame.label]), view.frame, (frame) => go({ frame: frame as FrameName })),
-    ),
+    h('div', { class: 'switches', role: 'group', 'aria-label': 'How to look at it' }, wide.matches ? null : layoutSwitch(), directionSwitch(), wide.matches ? viewSwitches(roomy.matches) : null),
   );
 }
 
-// ---------------------------------------------------------------- the list of pages
+// ---------------------------------------------------------------- the two side panes
 
-const hrefOf = (path: string): string => formatView({ ...view, path, state: 'normal', props: {} }, boot.base);
+/** One button closes both side panes, so the canvas gets the whole width. */
+const paneButton = (id: 'pages' | 'inspector', isOpen: boolean): HTMLElement =>
+  h(
+    'button',
+    { type: 'button', class: 'as-button pane-button', 'data-kind': 'quiet', 'data-icon-only': true, 'data-k': 'pane', 'aria-expanded': isOpen, 'aria-controls': id, title: isOpen ? 'Close both side panes' : 'Open both side panes', 'aria-label': isOpen ? 'Close both side panes' : 'Open both side panes', onclick: () => change({ panes: isOpen ? 'closed' : 'open' }) },
+    icon(isOpen ? 'full-screen' : id === 'pages' ? 'table' : 'settings'),
+  );
 
-function list(): HTMLElement {
-  const groups = [...new Set(pages.map((page) => page.group))];
+const hrefOf = (path: string): string => formatView({ ...view, path, ...FRESH }, boot.base);
+
+function list(isOpen: boolean): HTMLElement {
+  const slim = wide.matches && !isOpen;
   return h(
     'nav',
-    { class: 'pages', id: 'pages', 'data-k': 'pages', 'aria-label': 'Pages', tabindex: -1, 'data-open': panel === 'pages' },
-    groups.map((group) =>
-      h(
-        'section',
-        { 'data-k': group },
-        h('h2', null, group),
-        h(
-          'ul',
-          null,
-          pages
-            .filter((page) => page.group === group)
-            .map((page) => h('li', { 'data-k': page.path }, h('a', { href: hrefOf(page.path), 'data-nav': page.path, 'aria-current': page.path === view.path ? 'page' : null }, page.title))),
+    { class: 'pages', id: 'pages', 'data-k': 'pages', 'aria-label': 'Pages', tabindex: -1, 'data-open': panel === 'pages', 'data-slim': slim },
+    wide.matches ? h('div', { class: 'pane-head', 'data-k': 'head' }, slim ? null : h('strong', null, 'Pages'), paneButton('pages', isOpen)) : null,
+    slim
+      ? null
+      : chapters.map((group) =>
+          h(
+            'section',
+            { 'data-k': group },
+            h('h2', null, group),
+            h('ul', null, pages.filter((page) => page.group === group).map((page) => h('li', { 'data-k': page.path }, h('a', { href: hrefOf(page.path), 'data-nav': page.path, 'aria-current': page.path === view.path ? 'page' : null }, page.title)))),
+          ),
         ),
-      ),
-    ),
+  );
+}
+
+const tweak = (next: Partial<Tweaks>): void => change({ tweaks: { ...view.tweaks, ...next } });
+const words = (name: string): string => (name.charAt(0).toUpperCase() + name.slice(1)).replace(/([a-z])([A-Z])/g, (_all, a: string, b: string) => `${a} ${b.toLowerCase()}`);
+
+function percentSlider(name: string, key: 'radius' | 'border' | 'space', reason?: string): HTMLElement {
+  const [min, max] = LIMITS[key];
+  return p('slider', { value: Math.round(view.tweaks[key] * 100), min: min * 100, max: max * 100, step: 5, unit: '%', ...(reason ? { locked: true, reason } : {}) }, { key, name, on: { change: (value) => tweak({ [key]: Number(value) / 100 }) } });
+}
+
+function propControl(name: string, control: Control, value: unknown, { view: at, go }: Ctx): Child {
+  const label = words(name),
+    set = (next: string): void => go({ props: { ...at.props, [name]: next } });
+  switch (control.kind) {
+    case 'toggle':
+      return p('toggle', { on: value === true, label }, { key: name, on: { change: (on) => set(String(on)) } });
+    case 'text':
+      return p('field', { value: String(value ?? ''), ...(control.multiline ? { multiline: true } : {}) }, { key: name, name: label, on: { change: (text) => set(String(text)) } });
+    case 'choice': {
+      const options = control.options.map((id) => ({ id, label: words(id.replaceAll('_', ' ')) }));
+      return p('select', { options: control.optional ? [{ id: '', label: 'Not set' }, ...options] : options, value: [value === undefined ? '' : String(value)] }, { key: name, name: label, on: { change: (ids) => set((ids as string[])[0] ?? '') } });
+    }
+    case 'number': {
+      const has = typeof value === 'number';
+      const slider = has ? p('slider', { value, min: control.min, max: control.max, step: control.step ?? 1 }, { key: `${name}-value`, name: label, on: { change: (next) => set(String(next)) } }) : null;
+      return control.optional ? [p('toggle', { on: has, label: `Set ${label.toLowerCase()}` }, { key: name, on: { change: (on) => set(on ? String(Math.ceil((control.min + control.max) / 2)) : '') } }), slider] : slider;
+    }
+  }
+}
+
+function propControls(page: Page, ctx: Ctx): Child {
+  const controls = Object.entries(page.controls ?? {});
+  if (controls.length === 0) return null;
+  return [
+    controls.map(([name, control]) => propControl(name, control, page.value?.(name, ctx.view), ctx)),
+    Object.keys(ctx.view.props).length > 0 ? p('button', { label: 'Reset the props', icon: 'undo', kind: 'quiet' }, { key: 'reset-props', on: { press: () => ctx.go({ props: {} }) } }) : null,
+  ];
+}
+
+const statusLine = (page: Page): HTMLElement => h('span', { class: 'as-status' }, mark(page.label === 'approved' ? 'check' : 'half', page.label === 'approved' ? 'success' : 'info'), LABELS[page.label]);
+
+function inspector(page: Page, ctx: Ctx, isOpen: boolean, bench: Child): HTMLElement {
+  const { tweaks } = view,
+    pairs = contrastPairs(ctx.tokens),
+    low = pairs.filter((pair) => pair.ratio < pair.need).length,
+    props = propControls(page, ctx),
+    slim = wide.matches && !isOpen,
+    lines = view.look === 'dividers' || view.look === 'hairline';
+  return h(
+    'aside',
+    { class: 'inspector', id: 'inspector', 'data-k': 'inspector', 'aria-label': 'Inspector', tabindex: -1, 'data-open': panel === 'inspector', 'data-slim': slim },
+    wide.matches
+      ? h('div', { class: 'pane-head', 'data-k': 'head' }, slim ? null : h('strong', null, 'Tweak'), paneButton('inspector', isOpen))
+      : h('div', { class: 'pane-head', 'data-k': 'sheet' }, h('strong', null, 'Tweak'), p('button', { label: 'Close the inspector', icon: 'close', iconOnly: true, kind: 'quiet' }, { key: 'close', on: { press: close } })),
+    slim
+      ? null
+      : [
+          wide.matches ? null : h('section', { class: 'tweaks view-tweaks', 'data-k': 'view' }, h('h3', null, 'View'), viewSwitches(false)),
+          bench ? h('section', { class: 'tweaks bench', 'data-k': `bench-${page.path}` }, bench) : null,
+          props ? h('section', { class: 'tweaks', 'data-k': `props-${page.path}` }, h('h3', null, view.layout === 'docs' ? `Props of ${page.title.toLowerCase()}` : 'Props'), props) : null,
+          h(
+            'section',
+            { class: 'tweaks', 'data-k': 'tokens' },
+            h('h3', null, 'Tokens'),
+            p('field', { kind: 'colour', value: tweaks.accent || (ctx.tokens['--as-accent'] ?? '#000000') }, { key: 'accent', name: 'Accent colour', on: { change: (value) => tweak({ accent: String(value).toLowerCase() }) } }),
+            percentSlider('Radius scale', 'radius'),
+            percentSlider('Line opacity', 'border', lines ? undefined : `${LOOKS[view.look].label} has no lines.`),
+            percentSlider('Density scale', 'space'),
+            p('select', { options: Object.entries(FONTS).map(([id, font]) => ({ id, label: font.label })), value: [tweaks.font] }, { key: 'font', name: 'Font family', on: { change: (ids) => tweak({ font: ((ids as string[])[0] ?? 'skin') as FontName }) } }),
+            p('status', { kind: 'activity', value: low ? 'failed' : 'done', text: low ? `${low} of ${pairs.length} colour pairs are below their limit` : `All ${pairs.length} colour pairs reach their limit` }, { key: 'contrast' }),
+            h(
+              'div',
+              { class: 'tweak-actions' },
+              p('button', { label: 'Copy CSS tokens', icon: 'copy', kind: 'primary' }, { key: 'copy', on: { press: () => void copy(tokensAsCss(ctx.skin, view.mode, view.tweaks), 'the CSS tokens') } }),
+              p('button', { label: 'Reset', icon: 'undo' }, { key: 'reset', on: { press: () => change({ tweaks: NO_TWEAKS }) } }),
+            ),
+            ctx.skin.note ? h('p', { class: 'as-caption' }, ctx.skin.note) : null,
+          ),
+          h(
+            'section',
+            { class: 'tweaks', 'data-k': 'version' },
+            h('h3', null, 'Version'),
+            h('p', { class: 'version' }, h('strong', null, `v${page.version}`), statusLine(page)),
+            h('ol', { class: 'changes' }, page.changes.map((one) => h('li', { 'data-k': one.version }, h('span', { class: 'as-caption' }, `v${one.version}, ${one.date}`), h('span', null, one.text)))),
+          ),
+        ],
   );
 }
 
 // ---------------------------------------------------------------- the canvas
 
-const statusLine = (page: Page): HTMLElement => h('span', { class: 'as-status' }, mark(page.label === 'approved' ? 'check' : 'half', page.label === 'approved' ? 'success' : 'info'), LABELS[page.label]);
+interface Fit {
+  readonly scale: number;
+  readonly width: number;
+  /** The height of the picture on the screen. The real size needs none. */
+  readonly tall: number | null;
+}
+/** What the browser measured for each canvas. */
+const fits = new Map<string, Fit>();
+const fitStyle = ({ scale, tall }: Fit): Record<string, string> => (tall === null ? {} : { '--scale': scale.toFixed(4), '--tall': `${tall}px` });
 
-function canvas(page: Page, ctx: Ctx): HTMLElement {
+function canvas(page: Page, ctx: Ctx, look: TokenMap): HTMLElement {
   const frame = FRAMES[view.frame],
+    fit = fits.get(page.path),
     phone = view.frame === 'mobile';
+  const width = fit?.width ?? frame.width;
   return h(
-    'main',
-    { class: 'main', id: 'main', 'data-k': 'main', tabindex: -1 },
+    'div',
+    { class: 'canvas', 'data-k': 'canvas' },
+    h('p', { class: 'as-caption on-canvas' }, `${frame.label}${view.frame === 'tv' ? ', seen from three metres' : ''}${width ? `, ${width} px wide` : ''}${fit && fit.scale < 0.995 ? `, shown at ${Math.round(fit.scale * 100)}%` : ''}`),
     h(
       'div',
-      { class: 'page', 'data-k': page.path },
-      h(
-        'header',
-        { class: 'page-head' },
-        h('div', { class: 'page-name' }, h('h1', { class: 'page-title', tabindex: -1 }, page.title), h('span', { class: 'as-badge' }, `v${page.version.replace(/\.0$/, '')}`), statusLine(page)),
-        h('p', null, page.summary),
-      ),
-      page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo' }, page.tools(ctx)) : null,
-      page.states
-        ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'State' }, p('select', { view: 'segments', options: page.states, value: [view.state] }, { key: 'state', on: { change: (ids) => go({ state: (ids as string[])[0] ?? 'normal' }) } }))
-        : null,
+      { class: 'room', 'data-room': page.path, style: fit ? fitStyle(fit) : {} },
       h(
         'div',
-        { class: 'canvas' },
-        h('p', { class: 'as-caption on-canvas' }, `${frame.label}, ${view.frame === 'tv' ? 'seen from three metres, ' : ''}${phone ? Math.min(frame.width, width) : frame.width} px wide${scale < 0.995 ? `, shown at ${Math.round(scale * 100)}%` : ''}`),
-        h(
-          'div',
-          { class: 'room' },
-          h('div', { class: 'stage', 'data-as-theme': view.mode, 'data-as-device': view.frame === 'tv' ? 'tv' : null, style: { ...inlineTokens(ctx.tokens), width: phone ? `min(${frame.width}px, 100%)` : `${frame.width}px` } }, page.stage(ctx)),
-        ),
+        { class: 'stage', 'data-as-theme': view.mode, 'data-look': view.look, 'data-as-device': view.frame === 'tv' ? 'tv' : null, style: { ...inlineTokens(ctx.tokens), ...look, ...(frame.width === null ? {} : { width: phone ? `min(${frame.width}px, 100%)` : `${frame.width}px` }) } },
+        page.stage(ctx),
       ),
-      page.below ? page.below(ctx) : null,
     ),
   );
 }
 
-// ---------------------------------------------------------------- the inspector
+const stateSwitch = (page: Page, ctx: Ctx): Child =>
+  page.states ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'State', 'data-k': 'states' }, p('select', { view: 'segments', options: page.states, value: [ctx.view.state] }, { key: 'state', scope: page.path, on: { change: (ids) => ctx.go({ state: (ids as string[])[0] ?? 'normal' }) } })) : null;
 
-const tweak = (change: Partial<Tweaks>): void => go({ tweaks: { ...view.tweaks, ...change } });
-const setProp = (name: string, value: string): void => go({ props: { ...view.props, [name]: value } });
-const words = (name: string): string => (name.charAt(0).toUpperCase() + name.slice(1)).replace(/([a-z])([A-Z])/g, (_all, a: string, b: string) => `${a} ${b.toLowerCase()}`);
-
-function percentSlider(name: string, key: 'radius' | 'border' | 'space'): HTMLElement {
-  const [min, max] = LIMITS[key];
-  return p('slider', { value: Math.round(view.tweaks[key] * 100), min: min * 100, max: max * 100, step: 5, unit: '%' }, { key, name, on: { change: (value) => tweak({ [key]: Number(value) / 100 }) } });
+/** Details that a person opened. The first snippet of a section of the guide is open from the start. */
+const opened = new Map<string, boolean>();
+function details(key: string, title: string, start: boolean, body: () => Child): HTMLElement {
+  const isOpen = opened.get(key) ?? start;
+  return h('div', { class: 'details', 'data-k': key }, p('disclosure', { open: isOpen }, { on: { change: (value) => (opened.set(key, value === true), redraw()) }, children: [h('span', null, title), isOpen ? h('div', { class: 'details-body' }, body()) : null] }));
 }
 
-function propControl(name: string, control: Control, value: unknown): Child {
-  const label = words(name);
-  switch (control.kind) {
-    case 'toggle':
-      return p('toggle', { on: value === true, label }, { key: name, on: { change: (on) => setProp(name, String(on)) } });
-    case 'text':
-      return p('field', { value: String(value ?? ''), ...(control.multiline ? { multiline: true } : {}) }, { key: name, name: label, on: { change: (text) => setProp(name, String(text)) } });
-    case 'choice': {
-      const options = control.options.map((id) => ({ id, label: words(id.replaceAll('_', ' ')) }));
-      return p('select', { options: control.optional ? [{ id: '', label: 'Not set' }, ...options] : options, value: [value === undefined ? '' : String(value)] }, { key: name, name: label, on: { change: (ids) => setProp(name, (ids as string[])[0] ?? '') } });
-    }
-    case 'number': {
-      const set = typeof value === 'number';
-      const slider = set ? p('slider', { value, min: control.min, max: control.max, step: control.step ?? 1 }, { key: `${name}-value`, name: label, on: { change: (next) => setProp(name, String(next)) } }) : null;
-      return control.optional ? [p('toggle', { on: set, label: `Set ${label.toLowerCase()}` }, { key: name, on: { change: (on) => setProp(name, on ? String(Math.ceil((control.min + control.max) / 2)) : '') } }), slider] : slider;
-    }
-  }
-}
+const snippetsOf = (page: Page, ctx: Ctx, start: boolean): Child =>
+  page.snippets?.(ctx).map(({ title, language, text }, i) => details(`${page.path}/${title}`, title, start && i === 0, () => p('code', { text, language, copyable: true, lines: 18 })));
 
-function inspector(page: Page, ctx: Ctx): HTMLElement {
-  const { tweaks } = view,
-    pairs = contrastPairs(ctx.tokens),
-    low = pairs.filter((pair) => pair.ratio < pair.need).length,
-    controls = Object.entries(page.controls ?? {});
+const headOf = (page: Page, level: 'h1' | 'h2'): HTMLElement =>
+  h('header', { class: 'page-head' }, h('div', { class: 'page-name' }, h(level, { class: 'page-title', tabindex: -1 }, page.title), h('span', { class: 'as-badge' }, `v${page.version.replace(/\.0$/, '')}`), statusLine(page)), h('p', null, page.summary));
+
+const gapOf = (page: Page): Child => (page.gaps ? h('p', { class: 'gap', 'data-k': 'gap' }, h('strong', null, 'Not in this preview yet. '), inline(page.gaps)) : null);
+
+function studio(page: Page, ctx: Ctx, look: TokenMap, bench: Child): HTMLElement {
   return h(
-    'aside',
-    { class: 'inspector', id: 'inspector', 'data-k': 'inspector', 'aria-label': 'Inspector', tabindex: -1, 'data-open': panel === 'inspector' },
-    h('div', { class: 'inspector-head' }, h('h2', null, 'Tweak'), p('button', { label: 'Close the inspector', icon: 'close', iconOnly: true, kind: 'quiet' }, { key: 'close', on: { press: close } })),
-    controls.length > 0
-      ? h(
-          'section',
-          { class: 'tweaks', 'data-k': `props-${page.path}` },
-          h('h3', null, 'Props'),
-          controls.map(([name, control]) => propControl(name, control, page.value?.(name, view))),
-          Object.keys(view.props).length > 0 ? p('button', { label: 'Reset the props', icon: 'undo', kind: 'quiet' }, { key: 'reset-props', on: { press: () => go({ props: {} }) } }) : null,
-        )
-      : null,
-    h(
-      'section',
-      { class: 'tweaks', 'data-k': 'tokens' },
-      h('h3', null, 'Tokens'),
-      p('field', { kind: 'colour', value: tweaks.accent || (ctx.tokens['--as-accent'] ?? '#000000') }, { key: 'accent', name: 'Accent colour', on: { change: (value) => tweak({ accent: String(value).toLowerCase() }) } }),
-      percentSlider('Radius scale', 'radius'),
-      percentSlider('Border opacity', 'border'),
-      percentSlider('Density scale', 'space'),
-      p('select', { options: Object.entries(FONTS).map(([id, font]) => ({ id, label: font.label })), value: [tweaks.font] }, { key: 'font', name: 'Font family', on: { change: (ids) => tweak({ font: ((ids as string[])[0] ?? 'skin') as FontName }) } }),
-      p('status', { kind: 'activity', value: low ? 'failed' : 'done', text: low ? `${low} of ${pairs.length} colour pairs are below their limit` : `All ${pairs.length} colour pairs reach their limit` }, { key: 'contrast' }),
-      h(
-        'div',
-        { class: 'tweak-actions' },
-        p('button', { label: 'Copy CSS tokens', icon: 'copy', kind: 'primary' }, { key: 'copy', on: { press: () => copy(tokensAsCss(ctx.skin, view.mode, view.tweaks), 'the CSS tokens') } }),
-        p('button', { label: 'Reset', icon: 'undo' }, { key: 'reset', on: { press: () => go({ tweaks: NO_TWEAKS }) } }),
-      ),
-      ctx.skin.note ? h('p', { class: 'as-caption' }, ctx.skin.note) : null,
-    ),
-    h(
-      'section',
-      { class: 'tweaks', 'data-k': 'version' },
-      h('h3', null, 'Version'),
-      h('p', { class: 'version' }, h('strong', null, `v${page.version}`), statusLine(page)),
-      h('ol', { class: 'changes' }, page.changes.map((change) => h('li', { 'data-k': change.version }, h('span', { class: 'as-caption' }, `v${change.version}, ${change.date}`), h('span', null, change.text)))),
-    ),
+    'div',
+    { class: 'page', 'data-k': `studio-${page.path}`, 'data-page': page.path },
+    headOf(page, 'h1'),
+    page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo', 'data-k': 'tools' }, page.tools(ctx)) : null,
+    stateSwitch(page, ctx),
+    bench ? h('div', { class: 'bench bench-row-only', 'data-k': 'bench' }, bench) : null,
+    canvas(page, ctx, look),
+    page.below ? h('div', { class: 'below', 'data-k': 'below' }, page.below(ctx)) : null,
+    h('div', { class: 'below', 'data-k': 'more' }, gapOf(page), page.rules ? details(`${page.path}/rules`, 'Rules', false, () => h('ul', { class: 'rules' }, page.rules?.map((rule) => h('li', null, inline(rule))))) : null, snippetsOf(page, ctx, false)),
   );
+}
+
+function section(page: Page, ctx: Ctx, look: TokenMap): HTMLElement {
+  const props = propControls(page, ctx);
+  return h(
+    'section',
+    { class: 'page chapter-part', 'data-k': `docs-${page.path}`, 'data-page': page.path, 'aria-label': page.title },
+    headOf(page, 'h2'),
+    page.rules ? h('ul', { class: 'rules', 'data-k': 'rules' }, page.rules.map((rule) => h('li', null, inline(rule)))) : null,
+    h('div', { class: 'play', 'data-k': 'play' }, page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo', 'data-k': 'tools' }, page.tools(ctx)) : null, stateSwitch(page, ctx), page.panel ? h('div', { class: 'bench bench-row-only', 'data-k': 'bench' }, page.panel(ctx)) : null, canvas(page, ctx, look)),
+    props ? details(`${page.path}/props`, 'Change the props', false, () => h('div', { class: 'prop-grid' }, props)) : null,
+    snippetsOf(page, ctx, true),
+    page.below ? h('div', { class: 'below', 'data-k': 'below' }, page.below(ctx)) : null,
+    gapOf(page),
+  );
+}
+
+function guide(shown: readonly Page[], ctxOf: (page: Page) => Ctx, look: TokenMap): Child {
+  const group = pageAt(view.path).group,
+    at = chapters.indexOf(group),
+    first = (step: number): Page | undefined => pages.find((page) => page.group === chapters[at + step]);
+  const turn = (page: Page | undefined, label: string): Child => (page ? h('a', { class: 'turn', href: hrefOf(page.path), 'data-nav': page.path, 'data-k': label }, h('span', { class: 'as-caption' }, label), h('strong', null, page.group)) : null);
+  return [
+    h('header', { class: 'chapter-head', 'data-k': `chapter-${group}` }, h('p', { class: 'as-caption' }, `Chapter ${at + 1} of ${chapters.length}`), h('h1', null, group), h('p', null, CHAPTERS[group] ?? '')),
+    shown.map((page) => section(page, ctxOf(page), look)),
+    h('nav', { class: 'turns', 'data-k': 'turns', 'aria-label': 'Chapters' }, turn(first(-1), 'Previous chapter'), turn(first(1), 'Next chapter')),
+  ];
 }
 
 // ---------------------------------------------------------------- drawing
@@ -333,43 +484,84 @@ function redraw(): void {
   });
 }
 
+/** On a phone a row of options scrolls to the side. A new choice comes into view once, and then the row is free again. */
+const chosenIn = new WeakMap<Element, string>();
+function reveal(): void {
+  for (const row of app.querySelectorAll<HTMLElement>(".toolbar > [data-view='segments']")) {
+    const option = row.querySelector('input:checked')?.closest('label'),
+      name = option?.textContent ?? '',
+      first = !chosenIn.has(row);
+    if (!option || chosenIn.get(row) === name) continue;
+    chosenIn.set(row, name);
+    // A part of the next option is visible too, so a person sees that the row continues.
+    const more = 40,
+      edge = row.getBoundingClientRect(),
+      { left, right } = option.getBoundingClientRect(),
+      by = right + more > edge.right ? right + more - edge.right : left - more < edge.left ? left - more - edge.left : 0;
+    if (by !== 0) row.scrollBy({ left: by, behavior: first || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+  }
+}
+
 let painted = '',
+  listed = '',
   dialog: HTMLElement | null = null,
   before: HTMLElement | null = null;
 
-/** The skin and the mode are for the complete studio. The tweaks are only for the canvas, so a strange tweak never hides its own control. */
-function paint(skin: Skin): void {
-  const key = `${skin.id} ${view.mode}`;
-  if (key === painted) return;
-  painted = key;
-  const root = document.documentElement;
+/** The catalogue has its own neutral colours and never follows a skin. So everything that a switch changes is the component. */
+function paint(): void {
+  if (view.mode === painted) return;
+  painted = view.mode;
+  const root = document.documentElement,
+    tokens = chromeTokens(view.mode);
   root.dataset['asTheme'] = view.mode;
-  for (const [name, value] of Object.entries({ ...inlineTokens(stageTokens(skin, view.mode, NO_TWEAKS)), ...CANVAS[view.mode] })) root.style.setProperty(name, value);
+  for (const [name, value] of Object.entries({ ...inlineTokens(tokens), ...lookTokens('tonal', tokens, view.mode), ...CANVAS[view.mode] })) root.style.setProperty(name, value);
 }
 
 function draw(): void {
-  const page = byPath.get(view.path) ?? (pages[0] as Page),
-    skin = skins.find((one) => one.id === view.skin) ?? AGNOSTIC;
-  const ctx: Ctx = { view, skin, tokens: stageTokens(skin, view.mode, view.tweaks, view.frame === 'tv'), go, href: hrefOf, redraw, copy };
+  const shown = shownIn(view),
+    page = pageAt(view.path),
+    skin = skins.find((one) => one.id === view.skin) ?? AGNOSTIC,
+    tokens = stageTokens(skin, view.mode, view.tweaks, view.frame === 'tv'),
+    look = lookTokens(view.look, tokens, view.mode);
+  const made = new Map<string, Ctx>();
+  const ctxOf = ({ path }: Page): Ctx => {
+    const old = made.get(path);
+    if (old) return old;
+    const ctx: Ctx = { view: viewAt(path), skin, tokens, go: ({ path: to, ...rest }) => (to !== undefined && to !== path ? visit(to) : change(rest, path)), href: hrefOf, redraw, copy: (text, what) => void copy(text, what) };
+    made.set(path, ctx);
+    return ctx;
+  };
+  const docs = view.layout === 'docs',
+    panes = panesOpen(view, page.wants, innerWidth),
+    bench = page.panel?.(ctxOf(page)) ?? null,
+    inPane = wide.matches && panes.inspector;
   document.title = `${page.title} · Agent Surfaces`;
-  paint(skin);
+  paint();
+  app.dataset['layout'] = view.layout;
+  app.toggleAttribute('data-left-slim', !panes.pages);
+  app.toggleAttribute('data-right-slim', !panes.inspector);
   render(
     app,
     bar(),
-    list(),
-    canvas(page, ctx),
-    inspector(page, ctx),
+    list(panes.pages),
+    h('main', { class: 'main', id: 'main', 'data-k': 'main', tabindex: -1 }, docs ? h('div', { class: 'guide', 'data-k': 'guide' }, guide(shown, ctxOf, look)) : studio(page, ctxOf(page), look, inPane ? null : bench)),
+    inspector(page, ctxOf(page), panes.inspector, inPane && !docs ? bench : null),
     panel === 'pages' ? h('div', { class: 'shade', 'data-k': 'shade', onclick: close }) : null,
     h('div', { class: 'note', 'data-k': 'note', role: 'status' }, note ? h('span', null, note) : null),
   );
-  const stage = app.querySelector<HTMLElement>('.stage'),
-    room = app.querySelector<HTMLElement>('.room');
-  if (!stage || !room) return;
-  page.after?.(stage, ctx);
-  watch(room, stage);
+  for (const one of shown) {
+    const stage = app.querySelector<HTMLElement>(`[data-room="${one.path}"] > .stage`);
+    if (stage) one.after?.(stage, ctxOf(one));
+  }
+  watch();
+  reveal();
+  if (listed !== view.path) {
+    listed = view.path;
+    if (wide.matches) app.querySelector('.pages [aria-current]')?.scrollIntoView({ block: 'nearest' });
+  }
 
   // Focus goes into a dialog when it opens, and comes back when it closes.
-  const now = stage.querySelector<HTMLElement>('[data-takes-focus]');
+  const now = app.querySelector<HTMLElement>('.stage [data-takes-focus]');
   if (now && now !== dialog) {
     before = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     now.focus({ preventScroll: true });
@@ -377,10 +569,10 @@ function draw(): void {
   dialog = now;
 }
 
-// ---------------------------------------------------------------- the frame keeps its real width, and becomes smaller only on the screen
+// ---------------------------------------------------------------- a frame keeps its real width, and becomes smaller only on the screen
 
-let watched: HTMLElement | null = null,
-  fitting = 0;
+let fitting = 0;
+const watched = new Set<Element>();
 // In the next picture, because a change of size inside the observer starts the observer again.
 const sizes = new ResizeObserver(() => {
   fitting ||= requestAnimationFrame(() => {
@@ -389,37 +581,39 @@ const sizes = new ResizeObserver(() => {
   });
 });
 
-function watch(room: HTMLElement, stage: HTMLElement): void {
-  if (watched !== stage) {
-    sizes.disconnect();
-    sizes.observe(room);
-    sizes.observe(stage);
-    watched = stage;
-  }
+function watch(): void {
+  const now = new Set(app.querySelectorAll('.room, .room > .stage'));
+  for (const el of watched) if (!now.has(el)) (sizes.unobserve(el), watched.delete(el));
+  for (const el of now) if (!watched.has(el)) (sizes.observe(el), watched.add(el));
   fit();
 }
 
 function fit(): void {
-  const stage = watched,
-    room = stage?.parentElement;
-  if (!stage || !room) return;
-  // A phone never shows a smaller picture of a phone: its frame takes the width that is there, so each target keeps its size.
-  const now = stage.offsetWidth,
-    next = Math.min(1, room.clientWidth / now);
-  app.style.setProperty('--scale', String(next));
-  app.style.setProperty('--tall', `${Math.ceil(stage.offsetHeight * next)}px`);
-  if (Math.abs(next - scale) > 0.004 || now !== width) {
-    scale = next;
-    width = now;
-    redraw();
+  let news = false;
+  for (const room of app.querySelectorAll<HTMLElement>('.room')) {
+    const stage = room.firstElementChild as HTMLElement,
+      path = room.dataset['room'] ?? '',
+      old = fits.get(path);
+    // A phone never shows a smaller picture of a phone: its frame takes the width that is there, so each target keeps its size.
+    const width = stage.offsetWidth,
+      scale = Math.min(1, room.clientWidth / (width || 1)),
+      real = FRAMES[view.frame].width === null;
+    const next: Fit = { width, scale, tall: real ? null : Math.ceil(stage.offsetHeight * scale) };
+    fits.set(path, next);
+    if (real) room.removeAttribute('style');
+    else for (const [name, value] of Object.entries(fitStyle(next))) room.style.setProperty(name, value);
+    if (!old || Math.abs(old.scale - scale) > 0.004 || old.width !== width) news = true;
   }
+  if (news) redraw();
 }
 
 addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && panel && !event.defaultPrevented) close();
 });
-wide.addEventListener('change', () => ((panel = null), draw()));
+for (const query of [wide, roomy]) query.addEventListener('change', () => ((panel = null), draw()));
+addEventListener('resize', redraw);
 setInterval(() => tick(app, Date.now()), 1000);
 
 draw();
 save();
+if (view.layout === 'docs') arrive();

@@ -1,4 +1,4 @@
-// What a page of the catalogue is. The studio draws the frame, the state row and the inspector from it.
+// What a page of the catalogue is. The studio draws the frame, the state row and the inspector from it, and the guide draws a section.
 import type { ComponentManifestV1 } from '../../src/contracts/index.js';
 import { h, type Child } from './dom.js';
 import type { Skin, TokenMap } from './overlay.js';
@@ -6,6 +6,7 @@ import type { Control } from './specs.js';
 import type { View } from './view.js';
 
 export interface Ctx {
+  /** In the guide, each section has its own path, state and props here. */
   readonly view: View;
   /** All token values of the stage, with the skin and the tweaks. */
   readonly tokens: TokenMap;
@@ -17,6 +18,13 @@ export interface Ctx {
   copy(text: string, what: string): void;
 }
 
+/** A text to copy. `json` is a surface document, and `ts` is code. */
+export interface Snippet {
+  readonly title: string;
+  readonly language: 'json' | 'ts' | 'css';
+  readonly text: string;
+}
+
 export interface Page {
   readonly path: string;
   readonly title: string;
@@ -25,18 +33,25 @@ export interface Page {
   readonly version: string;
   readonly label: ComponentManifestV1['label'];
   readonly changes: ComponentManifestV1['changes'];
+  /** Short rules for the guide. */
+  readonly rules?: readonly string[];
   /** Parts of the contract that this preview does not show yet. */
   readonly gaps?: string;
+  /** The width in pixels that the surface needs for its complete layout. The side panes become narrow to give it. */
+  readonly wants?: number;
   readonly states?: readonly { readonly id: string; readonly label: string }[];
   readonly controls?: Readonly<Record<string, Control>>;
   /** The value of a control when the address does not name it. */
   value?(name: string, view: View): unknown;
   /** Buttons above the frame. */
   tools?(ctx: Ctx): Child;
-  /** Inside the frame, on the neutral canvas. Each preview is an `item`, and each word around it has the class `on-canvas`. */
+  /** More controls of this page. They stand in the inspector when it is open, and above the frame when it is not. */
+  panel?(ctx: Ctx): Child;
+  /** Inside the frame, on the neutral canvas. Each preview is an `item` or a surface with its own ground, and each word around it has the class `on-canvas`. */
   stage(ctx: Ctx): Child;
   /** Under the frame, with the tokens of the studio. */
   below?(ctx: Ctx): Child;
+  snippets?(ctx: Ctx): readonly Snippet[];
   /** Runs after each drawing. An element with `data-own` belongs to the page. */
   after?(stage: HTMLElement, ctx: Ctx): void;
   close?(): void;
@@ -45,7 +60,28 @@ export interface Page {
 /** One preview. What is inside belongs to the component, and what is around it on the canvas belongs to the catalogue. */
 export const item = (...children: Child[]): HTMLElement => h('div', { class: 'item as-root' }, children);
 
-export const VERSION = '0.1.0';
-export const FIRST: ComponentManifestV1['changes'] = [{ version: VERSION, date: '2026-12-25', text: 'First preview for review.' }];
+export const VERSION = '0.2.0';
+const DATE = '2026-12-25';
+/** The history of a page that was in the first version. */
+export const since = (text: string): ComponentManifestV1['changes'] => [
+  { version: VERSION, date: DATE, text },
+  { version: '0.1.0', date: DATE, text: 'First preview for review.' },
+];
+export const FIRST: ComponentManifestV1['changes'] = [{ version: VERSION, date: DATE, text: 'First preview for review.' }];
+
+/** One line under the title of each chapter of the guide. */
+export const CHAPTERS: Readonly<Record<string, string>> = {
+  Workspace: 'All parts together, as people see them during a working day.',
+  Messages: 'A person writes while the agent works. These rules say where each message stands, and why nothing jumps.',
+  Surfaces: 'Surfaces that a person and an agent use together. Each one talks to a small demo host in this page.',
+  Foundations: 'Directions, colour, type and space. Every other page uses these values.',
+  Primitives: 'The closed list. Every surface is made from these 28 parts.',
+  Layout: 'Parts that put other parts in order.',
+  'Text and content': 'Parts that a person reads.',
+  Controls: 'Parts that a person presses, writes in or moves.',
+  'Data and status': 'Parts that show a number, a state, a moment or a person.',
+  'Overlays and navigation': 'Parts that open, close or change what is visible.',
+  Media: 'Pictures, icons and recordings. Each one comes from an asset id, never from an address of an agent.',
+};
 
 export const LABELS: Readonly<Record<ComponentManifestV1['label'], string>> = { draft: 'Draft', review: 'In review', approved: 'Approved', deprecated: 'Deprecated' };

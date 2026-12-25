@@ -1,0 +1,68 @@
+// The five visual directions side by side, each with the same small surface. One press uses a direction everywhere.
+import { h } from '../dom.js';
+import { LOOKS, LOOK_NAMES, lookAsCss, lookTokens, type LookName } from '../looks.js';
+import { FIRST, VERSION, item, type Page } from '../page.js';
+import { mark, p } from '../preview/draw.js';
+
+/** Everything that a direction changes: a chosen row, a pending row, an object, data, a field, buttons and the composer. */
+const sample = (look: LookName): HTMLElement =>
+  h(
+    'div',
+    { class: 'sample' },
+    h(
+      'ul',
+      { class: 'side-list sample-panel' },
+      ([['Large files stop', true, 'progress', 'ring'], ['Rule for uploads', false, 'warning', 'diamond'], ['Numbers for December', false, 'neutral', 'hollow']] as const).map(([title, chosen, tone, shape]) =>
+        h('li', null, h('div', { class: 'side-row', 'aria-current': chosen ? 'true' : null }, mark(shape, tone), h('span', { class: 'side-title' }, title))),
+      ),
+    ),
+    h('div', { class: 'object' }, h('div', { class: 'as-stack', 'data-gap': 'small' }, h('strong', null, 'Slow network test'), h('span', null, '50 of 50 files arrived, also the largest one.'), h('div', { class: 'as-stack', 'data-direction': 'row', 'data-gap': 'small' }, p('button', { label: 'Open' }), p('button', { label: 'Share', kind: 'quiet' })))),
+    p('table', { columns: [{ id: 'size', label: 'Size' }, { id: 'now', label: 'Arrived', align: 'end' }], rows: [['100 MB', '50 of 50'], ['1 GB', '50 of 50'], ['2.4 GB', '50 of 50']].map(([size = '', now = '']) => ({ id: size, cells: { size, now } })) }, { name: 'Files that arrived' }),
+    h(
+      'div',
+      { class: 'sample-dock' },
+      h('div', { class: 'tray' }, h('p', { class: 'tray-head' }, 'Queued for the next turn'), h('div', { class: 'tray-row' }, mark('half', 'neutral'), h('span', { class: 'tray-text' }, 'Then update the help page.'))),
+      h('div', { class: 'composer' }, h('div', { class: 'ask' }, h('div', { class: 'as-stack', 'data-gap': 'small' }, h('strong', null, 'Remove 14 old parts?'), h('div', { class: 'as-stack', 'data-direction': 'row', 'data-gap': 'small' }, p('button', { label: 'Approve', kind: 'primary' }), p('button', { label: 'Reject' })))), h('div', { class: 'composer-line' }, h('span', { class: 'sample-field' }, `Write a follow-up`))),
+    ),
+    h('span', { class: 'sr' }, `An example in the direction ${LOOKS[look].label}`),
+  );
+
+export const directions: Page = {
+  path: 'foundations/directions',
+  title: 'Visual directions',
+  group: 'Foundations',
+  summary: 'Five ways to show structure with few or no borders. The switch in the top bar changes every preview of this catalogue.',
+  version: VERSION,
+  label: 'review',
+  changes: FIRST,
+  // All five stand beside each other.
+  wants: 1320,
+  rules: [
+    'A direction changes grounds, edges and lines. It never changes a word, a target, a text colour or the focus ring.',
+    'Tonal Steps is the default, so a surface has no border until somebody asks for one.',
+    'A person who asks the system for more contrast gets an edge around each object, in every direction.',
+  ],
+  stage: ({ view, tokens, go }) =>
+    h(
+      'div',
+      { class: 'directions' },
+      LOOK_NAMES.map((name) => {
+        const { label, summary, rules } = LOOKS[name],
+          used = name === view.look;
+        return h(
+          'section',
+          { class: 'direction', 'data-k': name, 'aria-label': label },
+          h(
+            'header',
+            { class: 'direction-head on-canvas' },
+            h('h3', { class: 'as-heading' }, label),
+            h('p', null, summary),
+            used ? h('span', { class: 'as-status direction-used' }, mark('check', 'success'), 'Used everywhere now') : h('button', { type: 'button', class: 'direction-use', onclick: () => go({ look: name }) }, 'Use it everywhere'),
+          ),
+          h('div', { 'data-look': name, style: lookTokens(name, tokens, view.mode) }, item(sample(name))),
+          h('ul', { class: 'direction-rules on-canvas' }, rules.map((rule) => h('li', null, rule))),
+        );
+      }),
+    ),
+  snippets: ({ view, tokens }) => [{ title: `${LOOKS[view.look].label}, as CSS`, language: 'css', text: lookAsCss(view.look, tokens, view.mode) }],
+};

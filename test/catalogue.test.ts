@@ -1,15 +1,24 @@
-import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
-import { TOOLS_DOC, approvalDocument, Approval, APPROVAL_STATES } from '../catalogue/src/composites.js';
-import { DELIVERY_STATES, activeReply, deliver, emptyThread, pendingOf, placeInLine, type DeliveryEvent, type Row, type Thread } from '../catalogue/src/delivery.js';
-import { AGNOSTIC, parseOverlay } from '../catalogue/src/overlay.js';
-import { PRIMITIVES, resolveDocument } from '../catalogue/src/preview/live.js';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { APPROVAL_STATES, Approval, approvalDocument, askKey } from '../catalogue/src/approval.js';
+import { TOOLS_DOC } from '../catalogue/src/composites.js';
+import { DELIVERY_STATES, activeReply, deliver, emptyThread, pendingOf, placeInLine, zoneOf, type DeliveryEvent, type DeliveryState, type Row, type Thread } from '../catalogue/src/delivery.js';
+import { EDITABLE_STATES, Editable, diffLines, editableDocument, type EditableState } from '../catalogue/src/editable.js';
+import { DEFAULT_LOOK, LOOKS, LOOK_NAMES, lookAsCss, lookTokens, type LookName } from '../catalogue/src/looks.js';
+import { MEASURE, followsAfter, tail, widthsAt } from '../catalogue/src/measure.js';
+import { AGNOSTIC, BUILT_IN, parseOverlay, type TokenMap } from '../catalogue/src/overlay.js';
+import { PRIMITIVES, Surfaces, resolveDocument } from '../catalogue/src/preview/live.js';
 import { INLINE, mayOpen } from '../catalogue/src/preview/markdown.js';
+import { Simulation, WORKING, preset } from '../catalogue/src/simulation.js';
 import { ALL_SPECS, STATE_LABELS, exampleOf, hostOf, readControl, type Control, type StateName } from '../catalogue/src/specs.js';
+import { CANVAS, DENSITIES, NO_TWEAKS, changedTokens, chromeTokens, contrastPairs, isHex, stageTokens, tokensAsCss, type Mode } from '../catalogue/src/theme.js';
+import { trayTitle } from '../catalogue/src/thread.js';
+import { LIMITS, formatView, panesOpen, parseView, type Known, type View } from '../catalogue/src/view.js';
+import type { Resolved } from '../src/runtime/index.js';
 import { contrastRatio, parseHexToRgb } from '../src/tokens/index.js';
-import { CANVAS, DENSITIES, NO_TWEAKS, changedTokens, contrastPairs, stageTokens, tokensAsCss, type Mode } from '../catalogue/src/theme.js';
-import { SEED, frozen } from '../catalogue/src/thread.js';
-import { LIMITS, formatView, parseView, type Known, type View } from '../catalogue/src/view.js';
 
 const MODES: readonly Mode[] = ['dark', 'light'];
 
@@ -22,38 +31,64 @@ function random(seed: number): (below: number) => number {
   };
 }
 
+// ---------------------------------------------------------------- the messages
+
+const START = WORKING.reduce(deliver, emptyThread());
+const run = (events: readonly DeliveryEvent[], from = START): Thread => events.reduce(deliver, from);
+const read = (thread: Thread): string[] => thread.rows.flatMap((row) => (row.kind === 'user' ? [row.message] : []));
+const waiting = (thread: Thread, zone?: 'tray' | 'anchor'): string[] => pendingOf(thread, zone).map((message) => message.id);
+
 describe('message delivery', () => {
   const sentIds = (thread: Thread): string[] => Object.keys(thread.messages);
+  const EVENTS: readonly DeliveryEvent['type'][] = ['accept', 'begin', 'clear', 'discard', 'finish', 'part', 'place', 'promote', 'refuse', 'retry', 'say', 'send', 'steer', 'step', 'stream', 'take'];
 
   function nextEvent(thread: Thread, pick: (below: number) => number, step: number): DeliveryEvent {
     const ids = sentIds(thread),
-      id = ids[pick(Math.max(1, ids.length))] ?? 'nobody';
-    switch (pick(10)) {
+      // One of the last messages, because the old ones are all bound to a turn.
+      id = ids[ids.length - 1 - pick(Math.min(8, Math.max(1, ids.length)))] ?? 'nobody',
+      way = pick(2) === 0 ? 'steer' : 'queue';
+    switch (pick(20)) {
       case 0:
       case 1:
-        return { type: 'send', id: `m${step}`, text: `Message ${step}`, way: pick(3) === 0 ? 'steer' : 'queue' };
       case 2:
+        return { type: 'send', id: `m${step}`, text: `Message ${step}`, way };
       case 3:
-        return { type: 'accept', id };
       case 4:
-        return { type: 'refuse', id, error: 'Lost' };
       case 5:
-        return { type: 'retry', id };
+        return { type: 'accept', id };
       case 6:
-        return { type: 'steer', id };
+        return { type: 'refuse', id, error: 'Lost' };
       case 7:
-        return pick(4) === 0 ? { type: 'discard', id } : { type: 'step' };
+        return { type: 'retry', id };
       case 8:
-        return { type: 'stream', text: 'word ' };
-      default:
+        return { type: 'steer', id };
+      case 9:
+        return pick(12) === 0 ? { type: 'clear' } : { type: 'discard', id };
+      case 10:
+        return { type: 'take' };
+      case 11:
+        return { type: 'step' };
+      case 12:
+        return { type: 'part', part: 'table' };
+      case 13:
+        return { type: 'say', text: 'A complete answer.' };
+      case 14:
+        return { type: 'place', id: `m${step}`, text: `Message ${step}`, state: DELIVERY_STATES[pick(6)] as DeliveryState, way };
+      case 15:
+        return { type: 'promote', id };
+      case 16:
+        return { type: 'begin' };
+      case 17:
         return { type: 'finish' };
+      default:
+        return { type: 'stream', text: 'word ' };
     }
   }
 
   /** The name of the first promise that an event broke, or null. */
   function broken(before: Thread, event: DeliveryEvent, after: Thread): string | null {
-    const waits = (thread: Thread): string[] => pendingOf(thread).map((message) => message.id);
-    const state = (thread: Thread, id: string): string | undefined => thread.messages[id]?.state;
+    const state = (thread: Thread, id: string): string | undefined => thread.messages[id]?.state,
+      own = 'id' in event ? event.id : null;
 
     // The transcript grows only at its end, and only the live reply changes.
     if (after.rows.length < before.rows.length) return 'a row went away';
@@ -64,34 +99,36 @@ describe('message delivery', () => {
 
     // Only a person takes a message away, and a bound message is final.
     const gone = sentIds(before).filter((id) => !after.messages[id]);
-    if (gone.length > 0 && !(event.type === 'discard' && gone.length === 1 && gone[0] === event.id)) return 'a message was lost';
+    const allowed = event.type === 'clear' || (event.type === 'discard' && gone.join() === event.id);
+    if (gone.some((id) => state(before, id) === 'committed') || (gone.length > 0 && !allowed)) return 'a message was lost';
     if (sentIds(before).some((id) => state(before, id) === 'committed' && state(after, id) !== 'committed')) return 'a bound message changed';
 
-    // What the agent reads now stood in front of everything that still waits.
-    const line = waits(before).filter((id) => state(before, id) !== 'failed' && state(after, id) !== 'failed');
-    const read = line.filter((id) => state(after, id) === 'committed');
-    if (read.some((id, i) => line[i] !== id)) return 'a message overtook another one';
+    // What the agent reads now stood in front of everything that still waits. Only a person can move a message to the front.
+    const line = waiting(before).filter((id) => state(before, id) !== 'failed' && state(after, id) !== 'failed');
+    const now = line.filter((id) => state(after, id) === 'committed');
+    if (event.type !== 'promote' && now.some((id, i) => line[i] !== id)) return 'a message overtook another one';
 
-    // A failure, a retry or a new message never moves the messages that wait. Only a steer changes their order.
-    const both = (one: Thread, other: Thread): string => waits(one).filter((id) => waits(other).includes(id)).join();
-    if (event.type !== 'steer' && both(before, after) !== both(after, before)) return 'the line changed its order';
+    // One message can change its place, but the other ones never change their order.
+    const others = (one: Thread, other: Thread): string => waiting(one).filter((id) => id !== own && waiting(other).includes(id)).join();
+    if (others(before, after) !== others(after, before)) return 'the line changed its order';
 
     // The line never stands still: with no live reply, its front is on its way to the host, or there is no line.
     const front = pendingOf(after).find((message) => message.state !== 'failed');
     if (!activeReply(after) && front && front.state !== 'sending') return 'the line stands still';
 
-    // Each bound message stands in the transcript exactly once.
-    const rows = after.rows.flatMap((row) => (row.kind === 'user' ? [row.message] : []));
+    // Each message stands at exactly one place.
     const bound = sentIds(after).filter((id) => state(after, id) === 'committed');
-    return rows.length === bound.length && bound.every((id) => rows.includes(id)) ? null : 'a message is not in the transcript once';
+    if ([...read(after)].sort().join() !== [...bound].sort().join()) return 'a message is not in the transcript once';
+    const places = [...bound, ...waiting(after, 'tray'), ...waiting(after, 'anchor')];
+    return places.length === sentIds(after).length && new Set(places).size === places.length ? null : 'a message has no place, or two';
   }
 
   it('never moves a row, never loses a message and never lets one overtake another', () => {
     const seen = new Set<string>();
-    for (let seed = 1; seed <= 60; seed++) {
+    for (let seed = 1; seed <= 80; seed++) {
       const pick = random(seed);
       let thread = emptyThread();
-      for (let step = 0; step < 120; step++) {
+      for (let step = 0; step < 160; step++) {
         const event = nextEvent(thread, pick, step),
           next = deliver(thread, event),
           fault = broken(thread, event, next);
@@ -101,45 +138,357 @@ describe('message delivery', () => {
       }
     }
     // The random events really used every part of the model.
-    expect([...seen].sort()).toEqual(['accept', 'discard', 'finish', 'refuse', 'retry', 'send', 'steer', 'step', 'stream']);
+    expect([...seen].sort()).toEqual(EVENTS);
   });
 
   it('answers rapid follow-ups in the order in which they were sent, also when the host accepts them in another order', () => {
-    let thread = SEED.slice(0, 3).reduce(deliver, emptyThread());
-    const before = thread.rows;
-    for (const id of ['a', 'b', 'c']) thread = deliver(thread, { type: 'send', id, text: id, way: 'queue' });
-    for (const id of ['c', 'a', 'b']) thread = deliver(thread, { type: 'accept', id });
-    expect(thread.rows).toEqual(before);
+    let thread = run(['a', 'b', 'c'].map((id): DeliveryEvent => ({ type: 'send', id, text: id, way: 'queue' })));
+    thread = run(['c', 'a', 'b'].map((id): DeliveryEvent => ({ type: 'accept', id })), thread);
+    expect(thread.rows).toEqual(START.rows);
     expect(['a', 'b', 'c'].map((id) => placeInLine(thread, id))).toEqual([1, 2, 3]);
     for (let i = 0; i < 3; i++) thread = deliver(thread, { type: 'finish' });
-    expect(thread.rows.flatMap((row) => (row.kind === 'user' ? [row.message] : []))).toEqual(['s0', 'a', 'b', 'c']);
-  });
-
-  it('gives a steering message to the active turn at the next step, and to the next turn when the run ends first', () => {
-    const start = SEED.slice(0, 5).reduce(deliver, emptyThread());
-    expect(start.messages['s1']?.state).toBe('steering');
-    const stepped = deliver(start, { type: 'step' });
-    expect(stepped.messages['s1']).toMatchObject({ state: 'committed', turn: start.turn });
-    const ended = deliver(start, { type: 'finish' });
-    expect(ended.messages['s1']).toMatchObject({ state: 'committed', turn: start.turn + 1 });
-    expect(activeReply(ended)?.turn).toBe(start.turn + 1);
-  });
-
-  it('shows each of the five states, together and alone', () => {
-    const all = SEED.reduce(deliver, emptyThread());
-    expect(new Set(Object.values(all.messages).map((message) => message.state))).toEqual(new Set(DELIVERY_STATES));
-    for (const state of DELIVERY_STATES) expect(frozen(state).messages['one']?.state).toBe(state);
+    expect(read(thread)).toEqual([...read(START), 'a', 'b', 'c']);
   });
 });
+
+describe('the two ways to wait', () => {
+  const both = run([
+    { type: 'send', id: 'later', text: 'Later', way: 'queue' },
+    { type: 'accept', id: 'later' },
+    { type: 'send', id: 'now', text: 'Now', way: 'steer' },
+    { type: 'accept', id: 'now' },
+  ]);
+
+  it('puts a queued message above the composer, and a steering one into the feed below the live reply', () => {
+    expect([both.messages['later']?.state, both.messages['now']?.state]).toEqual(['queued', 'steering_waiting']);
+    expect(waiting(both, 'tray')).toEqual(['later']);
+    expect(waiting(both, 'anchor')).toEqual(['now']);
+    // The live reply is still the last row of the transcript, so the waiting message stands directly below it.
+    expect(both.rows).toEqual(START.rows);
+    expect(both.rows.at(-1)).toBe(activeReply(both));
+  });
+
+  it('reads the steering message when the live reply ends, in the same turn, and leaves the queued one in its place', () => {
+    const taken = deliver(both, { type: 'take' });
+    expect(taken.messages['now']?.state).toBe('steering');
+    expect(taken.rows).toBe(both.rows);
+    const stepped = deliver(taken, { type: 'step' });
+    expect(stepped.messages['now']).toMatchObject({ state: 'committed', turn: both.turn });
+    // The message takes the place below the reply where it already stood, and the next reply comes after it.
+    expect(stepped.rows.slice(START.rows.length)).toMatchObject([{ kind: 'user', message: 'now' }, { kind: 'reply', turn: both.turn, live: true }]);
+    expect(waiting(stepped)).toEqual(['later']);
+  });
+
+  it('opens the next turn with the steering message when the run ends first', () => {
+    const ended = deliver(both, { type: 'finish' });
+    expect(ended.messages['now']).toMatchObject({ state: 'committed', turn: both.turn + 1 });
+    expect(ended.messages['later']?.state).toBe('queued');
+  });
+
+  it('moves a queued message into the feed when a person steers with it, behind the ones that already wait there', () => {
+    const steered = deliver(both, { type: 'steer', id: 'later' });
+    expect(steered.messages['later']?.state).toBe('steering_waiting');
+    expect(waiting(steered, 'anchor')).toEqual(['now', 'later']);
+    expect(waiting(steered, 'tray')).toEqual([]);
+  });
+
+  it('keeps a message that was not sent out of the feed, because the agent does not have it', () => {
+    const lost = run([{ type: 'send', id: 'x', text: 'X', way: 'steer' }, { type: 'refuse', id: 'x', error: 'Lost' }], both);
+    expect(waiting(lost, 'anchor')).toEqual(['now']);
+    expect(waiting(lost, 'tray')).toEqual(['later', 'x']);
+    const again = run([{ type: 'retry', id: 'x' }, { type: 'accept', id: 'x' }], lost);
+    expect(waiting(again, 'anchor')).toEqual(['now', 'x']);
+  });
+
+  it('names what the tray holds, and never calls a lost message queued', () => {
+    const title = (...states: DeliveryState[]): string => trayTitle(pendingOf(run(states.map((state, i) => ({ type: 'place', id: `x${i}`, text: 'x', state }))), 'tray'));
+    expect(title('queued')).toBe('Queued for the next turn');
+    expect(title('queued', 'sending')).toBe('2 queued for the next turns');
+    expect(title('queued', 'sending', 'failed')).toBe('2 queued, 1 not sent');
+    expect(title('failed')).toBe('This message was not sent');
+    expect(title('failed', 'failed')).toBe('2 messages were not sent');
+  });
+
+  it('opens the page with each state alone, with both that wait, and with all six', () => {
+    const states = (name: string): DeliveryState[] => pendingOf(run(preset(name), emptyThread(3))).map((message) => message.state);
+    expect(states('normal')).toEqual(['steering_waiting', 'queued']);
+    expect(new Set(states('all'))).toEqual(new Set(DELIVERY_STATES.filter((state) => state !== 'committed')));
+    for (const state of DELIVERY_STATES) expect(states(state), state).toEqual(state === 'committed' ? [] : [state]);
+    const place: Readonly<Record<DeliveryState, string>> = { sending: 'tray', queued: 'tray', failed: 'tray', steering_waiting: 'anchor', steering: 'anchor', committed: 'transcript' };
+    for (const message of Object.values(run(preset('all'), emptyThread(3)).messages)) expect(zoneOf(message), message.state).toBe(place[message.state]);
+  });
+});
+
+describe('the buttons of the delivery page', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal('window', globalThis);
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  });
+
+  it('builds any combination, and moves no row while it does', () => {
+    let rows: readonly Row[] = [];
+    const sim: Simulation = new Simulation((event) => {
+      if (!event) return;
+      expect(rows.every((row, i) => sim.thread.rows[i]?.id === row.id), JSON.stringify(event)).toBe(true);
+      rows = sim.thread.rows;
+    }, preset('all'));
+    rows = sim.thread.rows;
+    for (const what of [...DELIVERY_STATES, 'agent', ...DELIVERY_STATES] as const) sim.add(what);
+    const count = (state: DeliveryState): number => Object.values(sim.thread.messages).filter((message) => message.state === state).length;
+    // One from the start and two from the buttons. The start has two messages that are already read.
+    for (const state of DELIVERY_STATES) expect(count(state), state).toBe(state === 'committed' ? 4 : 3);
+
+    const order = waiting(sim.thread).filter((id) => sim.thread.messages[id]?.state !== 'failed');
+    sim.resolve();
+    // The agent reads all of them in the order of the screen. A lost message stays, because only a person can send it again.
+    expect(read(sim.thread).slice(-order.length)).toEqual(order);
+    expect(pendingOf(sim.thread).map((message) => message.state)).toEqual(['failed', 'failed', 'failed']);
+    sim.act({ type: 'clear' });
+    expect(pendingOf(sim.thread)).toEqual([]);
+    sim.reset();
+    expect(sim.thread).toEqual(run(preset('all'), emptyThread(3)));
+    sim.stop();
+  });
+
+  it('moves the next message one state further with each press, until the agent has read it', () => {
+    const sim = new Simulation(() => undefined, preset('queued')),
+      state = (): string | undefined => sim.thread.messages['p-queued']?.state,
+      seen = [state()];
+    for (let i = 0; i < 3; i++) {
+      sim.promote();
+      seen.push(state());
+    }
+    expect(seen).toEqual(['queued', 'steering_waiting', 'steering', 'committed']);
+    sim.stop();
+  });
+
+  it('reads and answers everything when the time runs, also what a button added on the way', () => {
+    const sim = new Simulation(() => undefined, preset('all'));
+    sim.play();
+    vi.advanceTimersByTime(3000);
+    sim.add('steering');
+    sim.add('sending');
+    sim.burst(3);
+    vi.advanceTimersByTime(240_000);
+    expect(pendingOf(sim.thread).map((message) => message.state)).toEqual(['failed']);
+    expect(activeReply(sim.thread)).toBeNull();
+    expect(sim.thread.rows.every((row) => row.kind !== 'reply' || row.text !== '')).toBe(true);
+    sim.stop();
+  });
+});
+
+describe('the measure of the feed', () => {
+  it('keeps the text at a comfortable width, and gives an artefact 85 to 90% of the panel', () => {
+    for (let panel = MEASURE.narrow; panel <= 2000; panel += 20) {
+      const { prose, breakout } = widthsAt(panel, 'breakout');
+      expect(prose, `${panel}`).toBeLessThanOrEqual(680);
+      expect(breakout / panel, `${panel}`).toBeGreaterThanOrEqual(0.85);
+      expect(breakout / panel, `${panel}`).toBeLessThanOrEqual(0.9);
+      // Clearly wider than the text, and never at the outer edge.
+      expect(breakout / prose, `${panel}`).toBeGreaterThan(1.2);
+      expect((panel - breakout) / 2, `${panel}`).toBeGreaterThanOrEqual(32);
+    }
+    expect(widthsAt(960, 'breakout').prose).toBe(680);
+  });
+
+  it('gives a phone nearly all of its width, and still never touches the edge', () => {
+    const { prose, breakout } = widthsAt(366, 'breakout');
+    expect(prose).toBeGreaterThan(320);
+    expect(breakout).toBeGreaterThan(prose);
+    expect(breakout).toBeLessThan(366);
+  });
+
+  it('gives everything the width of the text in the standard measure', () => {
+    for (const panel of [366, 700, 960, 1400]) {
+      const { prose } = widthsAt(panel, 'breakout');
+      expect(widthsAt(panel, 'standard')).toEqual({ prose, breakout: prose });
+    }
+  });
+});
+
+describe('the end of the feed', () => {
+  const at = { replyEnd: 900, lastEnd: 900, zone: 300, cover: 120, view: 700, top: 0 };
+
+  it('does not move for a message, a tray or an approval that fits into the free zone', () => {
+    const { target } = tail(at);
+    for (const more of [{ lastEnd: 990 }, { cover: 290 }, { lastEnd: 1000, cover: 200 }]) expect(tail({ ...at, ...more }).target).toBe(target);
+    expect(tail({ ...at, lastEnd: 1000, cover: 260 }).target).toBe(target + 60);
+  });
+
+  it('never becomes shorter than what a person sees, and always keeps the end of the live reply in view', () => {
+    for (let top = 0; top <= 1200; top += 100) expect(tail({ ...at, top }).length).toBeGreaterThanOrEqual(top + at.view);
+    for (let lastEnd = 900; lastEnd <= 4000; lastEnd += 100) expect(at.replyEnd - tail({ ...at, lastEnd }).target).toBeGreaterThanOrEqual(at.view * 0.2);
+  });
+});
+
+describe('who moves the feed', () => {
+  it('stops for a person who goes up, also in very small steps, and starts again at the end', () => {
+    // A smooth wheel starts with less than one pixel. The view let go before, and this must not bring it back.
+    expect(followsAfter(false, { was: 600, now: 599.6, target: 600 })).toBe(false);
+    expect(followsAfter(true, { was: 600, now: 560, target: 600 })).toBe(false);
+    expect(followsAfter(false, { was: 560, now: 580, target: 600 })).toBe(false);
+    expect(followsAfter(false, { was: 580, now: 597, target: 600 })).toBe(true);
+  });
+
+  it('changes nothing when the page itself moved the feed', () => {
+    for (const follows of [true, false]) expect(followsAfter(follows, { was: 600, now: 600, target: 600 })).toBe(follows);
+  });
+});
+
+// ---------------------------------------------------------------- the visual directions
+
+describe('visual directions', () => {
+  const NO_EDGE = '0 0 transparent';
+  const neutral = (look: LookName): TokenMap => lookTokens(look, stageTokens(AGNOSTIC, 'dark', NO_TWEAKS), 'dark');
+  /** All edges of a direction. A menu or a dialog over the surface always has a shadow, so it is not in the list. */
+  const edges = (look: LookName): TokenMap => Object.fromEntries(Object.entries(neutral(look)).filter(([name]) => name.endsWith('-edge') && name !== '--look-float-edge'));
+
+  it('has the five directions of the review, and starts with the one that has no border', () => {
+    expect(Object.values(LOOKS).map((look) => look.label)).toEqual(['Tonal Steps', 'Flat Typographic + Left Rail', 'Soft Luminous Inset', 'Borderless Chrome + Faint Row Dividers', 'Quiet Hairline']);
+    expect(DEFAULT_LOOK).toBe('tonal');
+  });
+
+  it('gives a value to each name that a style reads, in each direction', () => {
+    const src = fileURLToPath(new URL('../catalogue/src/', import.meta.url)),
+      styles = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((file) => file.endsWith('.css'));
+    const used = new Set(styles.flatMap((file) => [...readFileSync(src + file, 'utf8').matchAll(/var\((--look-[a-z0-9-]+)/g)].map(([, name = '']) => name)));
+    expect(used.size).toBeGreaterThan(30);
+    for (const look of LOOK_NAMES) expect(Object.keys(neutral(look)), look).toEqual(expect.arrayContaining([...used]));
+  });
+
+  it('draws no frame around an object in the four borderless directions, and a line of 1 px in the last one', () => {
+    for (const look of ['tonal', 'rail', 'inset', 'dividers'] as const) expect(Object.values(edges(look)).join(' '), look).not.toContain('inset 0 0 0 1px');
+    expect(edges('hairline')['--look-object-edge']).toMatch(/^inset 0 0 0 1px /);
+
+    // Tonal Steps has no edge and no line at all.
+    expect(new Set(Object.values(edges('tonal')))).toEqual(new Set([NO_EDGE]));
+    expect(neutral('tonal')).toMatchObject({ '--look-line': 'transparent', '--look-chrome-line': 'transparent' });
+    // The rail marks only what is active or waits.
+    expect(edges('rail')['--look-object-edge']).toBe(NO_EDGE);
+    for (const name of ['--look-panel-active-edge', '--look-pending-edge', '--look-tray-edge']) expect(edges('rail')[name]).toMatch(/^inset 2px 0 0 /);
+    // The light stands on the upper inner edge.
+    expect(edges('inset')['--look-object-edge']).toMatch(/^inset 0 1px 0 rgb\(255 255 255/);
+    // A line only between two rows of data.
+    expect(edges('dividers')['--look-object-edge']).toBe(NO_EDGE);
+    expect(neutral('dividers')['--look-line']).not.toBe('transparent');
+    expect(neutral('dividers')['--look-chrome-line']).toBe('transparent');
+  });
+
+  it.each(LOOK_NAMES.flatMap((look) => BUILT_IN.flatMap((skin) => MODES.map((mode) => [look, skin.id, mode, skin] as const))))('keeps every text readable on every ground: %s, %s, %s', (name, _id, mode, skin) => {
+    const stage = stageTokens(skin, mode, NO_TWEAKS),
+      look = lookTokens(name, stage, mode);
+    const low = (grounds: readonly string[], inks: readonly string[], need: number): string[] =>
+      grounds.flatMap((ground) => {
+        // A part with no ground of its own shows the one below it.
+        const own = look[ground],
+          colour = isHex(own) ? own : (look['--look-ground'] ?? '');
+        return inks.filter((ink) => contrastRatio(stage[ink] ?? '', colour) < need).map((ink) => `${ink} on ${ground}`);
+      });
+    const quiet = ['ground', 'panel', 'object-solid', 'pill', 'tray', 'bubble', 'waiting', 'field', 'field-in', 'field-panel', 'code'].map((part) => `--look-${part}`),
+      strong = ['panel-active', 'object-hover', 'control', 'control-in', 'tab'].map((part) => `--look-${part}`);
+    expect(low(quiet, ['--as-text-primary', '--as-text-secondary', '--as-text-muted', '--as-action'], 7)).toEqual([]);
+    expect(low(strong, ['--as-text-primary', '--as-text-secondary'], 7)).toEqual([]);
+    expect(low(strong, ['--as-text-muted'], 4.5)).toEqual([]);
+  });
+
+  it('gives five different results, and copies one of them as CSS', () => {
+    expect(new Set(LOOK_NAMES.map((look) => JSON.stringify(neutral(look)))).size).toBe(5);
+    expect(lookAsCss('rail', stageTokens(AGNOSTIC, 'dark', NO_TWEAKS), 'dark')).toContain('[data-look="rail"][data-as-theme="dark"]');
+  });
+});
+
+// ---------------------------------------------------------------- the approval and the draft
+
+describe('the approval in the composer', () => {
+  const key = (name: string, more: object = {}): Parameters<typeof askKey>[0] => ({ key: name, ctrlKey: true, metaKey: false, altKey: false, shiftKey: false, isComposing: false, ...more });
+  const buttons = (node: Resolved): string[] => [...(node.type === 'button' ? [String((node.props as { label?: unknown }).label)] : []), ...node.children.flatMap(buttons)];
+
+  it('answers with a key only while nobody writes', () => {
+    expect(['Enter', 'Backspace', 'i', 'x'].map((name) => askKey(key(name), false))).toEqual(['approve', 'reject', 'inspect', null]);
+    expect(['Enter', 'Backspace', 'i'].map((name) => askKey(key(name), true))).toEqual([null, null, 'inspect']);
+    for (const more of [{ ctrlKey: false }, { shiftKey: true }, { altKey: true }, { isComposing: true }]) expect(askKey(key('Enter', more), false)).toBeNull();
+    expect(askKey(key('Enter', { ctrlKey: false, metaKey: true }), false)).toBe('approve');
+  });
+
+  it('runs each state on the core with nothing refused, and has buttons only while it is open', () => {
+    const approval = new Approval(() => undefined);
+    for (const state of APPROVAL_STATES) {
+      approval.state = state;
+      const { tree, diagnostics } = resolveDocument(approvalDocument, approval.host());
+      expect(diagnostics, state).toEqual([]);
+      expect(tree ? buttons(tree) : null, state).toEqual(approval.open ? ['Approve', 'Reject', 'Inspect'] : []);
+    }
+  });
+
+  it('takes one answer, and none from a person with no permission', () => {
+    const approval = new Approval(() => undefined);
+    approval.decide('reject', 'sha256:1');
+    approval.decide('approve', 'sha256:1');
+    expect([approval.state, approval.lines.length]).toEqual(['rejected', 1]);
+    approval.state = 'no-permission';
+    approval.decide('approve', 'sha256:1');
+    expect(approval.state).toBe('no-permission');
+  });
+});
+
+describe('the draft that a person changes', () => {
+  afterEach(() => void vi.unstubAllGlobals());
+  const make = (): Editable => new Editable(new Surfaces(() => undefined), () => undefined);
+
+  it('shows the difference line by line, and both texts come back from it', () => {
+    const before = 'one\ntwo\nthree\nfour',
+      after = 'one\n2\nthree\nfour\nfive';
+    const { text, changed } = diffLines(before, after);
+    expect(text).toBe(' one\n-two\n+2\n three\n four\n+five');
+    expect(changed).toBe(2);
+    const without = (sign: string): string => text.split('\n').filter((line) => !line.startsWith(sign)).map((line) => line.slice(1)).join('\n');
+    expect([without('+'), without('-')]).toEqual([before, after]);
+    expect(diffLines(before, before).changed).toBe(0);
+  });
+
+  it('runs each state and each view on the core, with nothing refused', () => {
+    const demo = make();
+    for (const state of Object.keys(EDITABLE_STATES) as EditableState[]) {
+      demo.load(state);
+      for (const local of [{}, { view: ['write'] }, { view: ['preview'] }, { view: ['changes'] }]) {
+        const { tree, diagnostics } = resolveDocument(editableDocument, demo.host(), local);
+        expect(tree, state).toBeTruthy();
+        expect(diagnostics, `${state} ${JSON.stringify(local)}`).toEqual([]);
+      }
+    }
+  });
+
+  it('sends the text back with the draft that it was made from, and can open again', () => {
+    vi.stubGlobal('window', globalThis);
+    const demo = make(),
+      edit = (): unknown => demo.host().data?.['edit'];
+    demo.load('dirty');
+    expect(edit()).toMatchObject({ open: true, dirty: true, state: 'You changed 2 lines' });
+    demo.host().act?.({ type: 'text.submit', payload: { id: 't-9', base: 'sha256:41d0', text: 'New text' } } as never);
+    expect(edit()).toMatchObject({ open: false, sent: 'New text' });
+    expect(demo.lines[0]?.text).toContain('made from sha256:41d0');
+    demo.host().act?.({ type: 'text.reopen' } as never);
+    expect(edit()).toMatchObject({ open: true });
+    demo.stop();
+  });
+});
+
+// ---------------------------------------------------------------- colours, canvas and address
 
 describe('catalogue tokens', () => {
   it('keeps every colour pair above its limit, for any accent colour', () => {
     const parts = ['00', '33', '80', 'c0', 'ff'];
     const accents = ['', ...parts.flatMap((r) => parts.flatMap((g) => parts.map((b) => `#${r}${g}${b}`)))];
-    for (const mode of MODES) {
-      for (const accent of accents) {
-        const low = contrastPairs(stageTokens(AGNOSTIC, mode, { ...NO_TWEAKS, accent })).filter((pair) => pair.ratio < pair.need);
-        expect(low, `${mode} ${accent}`).toEqual([]);
+    for (const skin of BUILT_IN) {
+      for (const mode of MODES) {
+        for (const accent of accents) {
+          const low = contrastPairs(stageTokens(skin, mode, { ...NO_TWEAKS, accent })).filter((pair) => pair.ratio < pair.need);
+          expect(low, `${skin.id} ${mode} ${accent}`).toEqual([]);
+        }
       }
     }
   });
@@ -154,7 +503,7 @@ describe('catalogue tokens', () => {
   });
 
   it('changes the space with the density, and never the size of a target', () => {
-    const at = (space: number): Readonly<Record<string, string>> => stageTokens(AGNOSTIC, 'dark', { ...NO_TWEAKS, space });
+    const at = (space: number): TokenMap => stageTokens(AGNOSTIC, 'dark', { ...NO_TWEAKS, space });
     expect(parseFloat(at(DENSITIES.compact)['--as-space-4'] ?? '')).toBeLessThan(parseFloat(at(DENSITIES.spacious)['--as-space-4'] ?? ''));
     expect(at(DENSITIES.compact)['--as-size-target']).toBe(at(DENSITIES.spacious)['--as-size-target']);
   });
@@ -167,35 +516,63 @@ describe('catalogue copy', () => {
 });
 
 describe('catalogue canvas', () => {
-  it.each(MODES)('is neutral in %s, is no surface, and keeps its words readable', (mode) => {
+  it.each(MODES)('is neutral in %s, and keeps its words readable', (mode) => {
     const canvas = CANVAS[mode]['--canvas'] ?? '',
-      tokens = stageTokens(AGNOSTIC, mode, NO_TWEAKS),
+      chrome = chromeTokens(mode),
       { r, g, b } = parseHexToRgb(canvas);
     expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThanOrEqual(6);
-    expect(contrastRatio(canvas, tokens['--as-bg-surface'] ?? '')).toBeGreaterThan(1.4);
     for (const ink of ['--canvas-ink', '--canvas-soft']) expect(contrastRatio(CANVAS[mode][ink] ?? '', canvas)).toBeGreaterThanOrEqual(7);
-    for (const tone of ['info', 'success', 'danger']) expect(contrastRatio(tokens[`--as-tone-${tone}`] ?? '', canvas)).toBeGreaterThanOrEqual(3);
+    for (const tone of ['success', 'danger']) expect(contrastRatio(chrome[`--as-tone-${tone}`] ?? '', canvas)).toBeGreaterThanOrEqual(3);
+  });
+
+  it.each(MODES)('is clearly no component and not the catalogue in %s, for each skin and each direction', (mode) => {
+    const canvas = CANVAS[mode]['--canvas'] ?? '';
+    expect(contrastRatio(canvas, chromeTokens(mode)['--as-bg-surface'] ?? '')).toBeGreaterThan(1.4);
+    for (const skin of BUILT_IN) {
+      const tokens = stageTokens(skin, mode, NO_TWEAKS);
+      for (const look of LOOK_NAMES) expect(contrastRatio(canvas, lookTokens(look, tokens, mode)['--look-ground'] ?? ''), `${skin.id} ${look}`).toBeGreaterThan(1.4);
+    }
   });
 });
 
 describe('catalogue address', () => {
-  const known: Known = { paths: new Map([['messages/delivery', new Set(['normal'])], ['primitives/button', new Set(['normal', 'disabled'])]]), skins: new Set(['agnostic', 'other']), home: 'messages/delivery', mode: 'dark', frame: 'desktop' };
+  const known: Known = { paths: new Map([['messages/delivery', new Set(['normal'])], ['primitives/button', new Set(['normal', 'disabled'])]]), skins: new Set(['agnostic', 'other']), home: 'messages/delivery', skin: 'agnostic', mode: 'dark' };
   const open = (address: string, base = '/'): View => {
     const url = new URL(address, 'https://example.com');
     return parseView(url.pathname, url.search, base, known);
   };
 
   it('gives the same view back, below any base path', () => {
-    const view: View = { path: 'primitives/button', skin: 'other', mode: 'light', frame: 'tv', tweaks: { accent: '#aa3366', radius: 1.5, border: 0.4, space: 0.9, font: 'serif' }, state: 'disabled', props: { label: 'A & B', kind: 'quiet' } };
+    const view: View = { path: 'primitives/button', layout: 'docs', look: 'rail', panes: 'closed', skin: 'other', mode: 'light', frame: 'tv', tweaks: { accent: '#aa3366', radius: 1.5, border: 0.4, space: 0.9, font: 'serif' }, state: 'disabled', props: { label: 'A & B', kind: 'quiet' } };
     for (const base of ['/', '/design/agent/']) expect(open(formatView(view, base), base)).toEqual(view);
+  });
+
+  it('keeps the layout and the direction in every link', () => {
+    const home = open('/');
+    expect(formatView(home, '/')).toMatch(/^\/messages\/delivery\?layout=studio&direction=tonal&/);
+    for (const layout of ['studio', 'docs'] as const) {
+      for (const look of LOOK_NAMES) expect(open(formatView({ ...home, layout, look }, '/')), `${layout} ${look}`).toEqual({ ...home, layout, look });
+    }
   });
 
   it('opens a wrong or an old address with the defaults', () => {
     const home = open('/');
-    expect(home).toMatchObject({ path: 'messages/delivery', skin: 'agnostic', mode: 'dark', frame: 'desktop', tweaks: NO_TWEAKS, state: 'normal' });
-    expect(open('/no/such/page?skin=__proto__&mode=pink&frame=constructor&density=toString&font=valueOf&accent=red&radius=x')).toEqual(home);
+    expect(home).toMatchObject({ path: 'messages/delivery', layout: 'studio', look: 'tonal', panes: 'auto', skin: 'agnostic', mode: 'dark', frame: 'fit', tweaks: NO_TWEAKS, state: 'normal' });
+    expect(open('/no/such/page?skin=__proto__&mode=pink&frame=constructor&density=toString&font=valueOf&accent=red&radius=x&layout=constructor&direction=__proto__&panes=toString')).toEqual(home);
     for (const state of ['constructor', '__proto__', 'toString', 'gone']) expect(open(`/primitives/button?state=${state}`).state).toBe('normal');
     expect(open('/?radius=99&border=-4').tweaks).toMatchObject({ radius: LIMITS.radius[1], border: LIMITS.border[0] });
+  });
+
+  it('shows three panes in the studio, and the list of pages beside the guide, unless a surface needs the width', () => {
+    const studio = open('/'),
+      docs = open('/?layout=docs');
+    expect(panesOpen(studio, undefined, 1600)).toEqual({ pages: true, inspector: true });
+    expect(panesOpen(docs, undefined, 1600)).toEqual({ pages: true, inspector: false });
+    expect(panesOpen(studio, 1180, 1600)).toEqual({ pages: false, inspector: false });
+    expect(panesOpen(studio, 1180, 1920)).toEqual({ pages: true, inspector: true });
+    // A person can always choose, and the choice is in the address.
+    expect(panesOpen(open('/?panes=open'), 1180, 1600)).toEqual({ pages: true, inspector: true });
+    expect(panesOpen(open('/?panes=closed&layout=docs'), undefined, 1600)).toEqual({ pages: false, inspector: false });
   });
 });
 
@@ -224,6 +601,7 @@ describe('catalogue overlay', () => {
     ['a rule in a value', { skins: [{ ...skin, dark: { '--as-accent': 'red; } body { display: none' } }] }],
     ['an address in a value', { skins: [{ ...skin, dark: { '--as-accent': 'url(https://example.com/x)' } }] }],
     ['the id of the neutral skin', { skins: [{ ...skin, id: 'agnostic' }] }],
+    ['the id of the slate skin', { skins: [{ ...skin, id: 'cobalt' }] }],
     ['the same id twice', { skins: [skin, skin] }],
     ['a script link', { homeLink: { href: 'javascript:alert(1)', label: 'Home' } }],
     ['an address in an image set', { skins: [{ ...skin, dark: { '--as-accent': 'image-set("https://example.com/a.png" 1x)' } }] }],
@@ -281,14 +659,7 @@ describe('catalogue examples', () => {
     expect(readControl({ kind: 'choice', options: ['a', 'b'] }, 'c')).toBeUndefined();
   });
 
-  it('runs the approval and the tool row on the core, with nothing refused', () => {
+  it('runs the tool row on the core, with nothing refused', () => {
     expect(resolveDocument(TOOLS_DOC, {}).diagnostics).toEqual([]);
-    const approval = new Approval(() => undefined);
-    for (const state of APPROVAL_STATES) {
-      approval.state = state;
-      const { tree, diagnostics } = resolveDocument(approvalDocument, approval.host());
-      expect(tree, state).toBeTruthy();
-      expect(diagnostics, state).toEqual([]);
-    }
   });
 });

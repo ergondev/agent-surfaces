@@ -1,12 +1,14 @@
 // Colour, type, space and the look rules. Every value comes from the tokens of the stage, so a tweak shows here at once.
 import { AGNOSTIC_TOKENS, computeInnerRadius, contrastRatio } from '../../../src/tokens/index.js';
 import { h, type Child } from '../dom.js';
-import { FIRST, VERSION, item, type Ctx, type Page } from '../page.js';
+import { VERSION, item, since, type Ctx, type Page } from '../page.js';
 import { icon, mark, p } from '../preview/draw.js';
-import { contrastPairs, isHex, type Pair } from '../theme.js';
+import { contrastPairs, isHex, tokensAsCss, type Pair } from '../theme.js';
+import { directions } from './directions.js';
 
 const GROUP = 'Foundations';
-const base = { group: GROUP, version: VERSION, label: 'review', changes: FIRST } as const;
+const base = { group: GROUP, version: VERSION, label: 'review', changes: since('A stronger canvas around each example, and a skin in dark slate with cobalt.') } as const;
+const css: Page['snippets'] = ({ skin, view }) => [{ title: 'The tokens that differ from the neutral skin', language: 'css', text: tokensAsCss(skin, view.mode, view.tweaks) }];
 
 const section = (title: string, note: string | null, ...children: Child[]): HTMLElement =>
   h('section', { class: 'part-block' }, h('h3', { class: 'as-heading on-canvas' }, title), note ? h('p', { class: 'as-caption on-canvas' }, note) : null, children);
@@ -73,6 +75,8 @@ const colour: Page = {
   path: 'foundations/colour',
   title: 'Colour and contrast',
   summary: 'Every colour is a token with a job. Text reaches 7 to 1, and marks reach 3 to 1, in each skin and mode.',
+  rules: ['A colour has a job, and its name says which one. No surface holds a colour value.', 'A state colours only a small mark. The word beside it keeps the normal text colour.', 'Action is for links and the main button. Accent is for marks, a chosen thing and the focus ring.'],
+  snippets: css,
   stage({ tokens, copy }) {
     const pairs = contrastPairs(tokens),
       low = pairs.filter((pair) => pair.ratio < pair.need);
@@ -125,6 +129,7 @@ const type: Page = {
   path: 'foundations/type',
   title: 'Typography',
   summary: 'Four sizes, three weights and two families. A TV gets its own larger sizes.',
+  rules: ['One size step between a title and its text is enough.', 'A line of text has about 75 letters. It never becomes wider only because the screen is wide.', 'Sentence case everywhere. No capital letters for a style.'],
   stage({ tokens }) {
     const line = (name: string, style: Record<string, string>, text = SAMPLE): HTMLElement =>
       h('div', { class: 'type-row', 'data-k': name }, h('span', { class: 'type-name' }, h('code', null, name), h('span', { class: 'as-caption' }, tokens[`--as-${name}`]?.split(',')[0])), h('span', { style }, text));
@@ -159,6 +164,7 @@ const space: Page = {
   path: 'foundations/space',
   title: 'Space, radius and motion',
   summary: 'Space groups things, so most boxes are not necessary. An outer corner follows from the inner one.',
+  rules: ['Density changes the space and nothing else. A target keeps its 44 px.', 'An inner corner is the outer corner minus the space between them.', 'Motion explains a change. It ends in less than a third of a second, and it stops for a person who asks for less.'],
   stage({ tokens }) {
     const names = (head: string): string[] => Object.keys(AGNOSTIC_TOKENS.base).map((id) => id.replace('.', '-')).filter((id) => id.startsWith(head));
     const steps = names('space-').sort((a, b) => px(tokens[`--as-${a}`]) - px(tokens[`--as-${b}`]));
@@ -205,11 +211,11 @@ const RULES: readonly (readonly [string, string, () => HTMLElement, string, () =
     () => h('div', { class: 'bad-tint' }, 'Waiting for you'),
   ],
   [
-    'No line on one side, no edge on a button',
+    'No coloured stripe, no edge on a button',
     'A quiet ground is enough. Hover and focus still show.',
-    () => h('div', { class: 'as-stack', 'data-direction': 'row' }, p('button', { label: 'Approve once', kind: 'primary' }), p('button', { label: 'Deny' })),
-    'A stripe beside the text, and edges around the buttons.',
-    () => h('div', { class: 'bad-stripe' }, h('button', { type: 'button', class: 'bad-button' }, 'Approve once'), h('button', { type: 'button', class: 'bad-button' }, 'Deny')),
+    () => h('div', { class: 'as-stack', 'data-direction': 'row' }, p('button', { label: 'Approve', kind: 'primary' }), p('button', { label: 'Reject' })),
+    'A thick stripe beside the buttons, and an edge around each of them.',
+    () => h('div', { class: 'bad-stripe' }, h('button', { type: 'button', class: 'bad-button' }, 'Approve'), h('button', { type: 'button', class: 'bad-button' }, 'Reject')),
   ],
   [
     'A target of 44 px',
@@ -239,6 +245,7 @@ const surface: Page = {
   path: 'foundations/surface',
   title: 'Surface and quiet rules',
   summary: 'The look rules of this system, each with a live example of the right way and the wrong way.',
+  rules: ['Depth comes from the ground and from space, not from a line.', 'One soft level is for one real object. A box never stands in a box.', 'No coloured box, no stripe beside a text and no edge on a button.'],
   stage({ tokens }) {
     const ground = tokens['--as-bg-surface'] ?? '';
     const step = (name: string): string => {
@@ -257,8 +264,8 @@ const surface: Page = {
           (
             [
               ['bg-surface', 'The surface', 'Everything starts here.'],
+              ['bg-subtle', 'A panel beside it', 'A list, or a tray that waits.'],
               ['bg-elevated', 'A real object', 'A draft, a file, a picture.'],
-              ['bg-subtle', 'A control or a hover', 'Buttons, fields and rows under the pointer.'],
               ['accent-subtle', 'Selected', 'The one thing that a person chose.'],
             ] as const
           ).map(([name, title, text]) => h('div', { class: 'level', 'data-k': name, style: { background: `var(--as-${name})` } }, h('strong', null, title), h('span', null, text), h('span', { class: 'level-fact' }, name === 'bg-surface' ? name : `${name}, ${step(`--as-${name}`)}`))),
@@ -277,4 +284,4 @@ const surface: Page = {
   },
 };
 
-export const foundations: readonly Page[] = [colour, type, space, surface];
+export const foundations: readonly Page[] = [directions, colour, type, space, surface];
