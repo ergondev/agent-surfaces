@@ -145,14 +145,21 @@ export interface TestHostOptions {
   readonly answerAfter?: number | undefined;
   /** The host also stores a local write only then, for example on a server. */
   readonly storesLate?: boolean;
-  /** The host also draws inside the event, for example to show that it is busy. */
-  readonly drawsAtOnce?: boolean;
+  /** The host also draws inside the event, or only inside the events of the control with this key. */
+  readonly drawsAtOnce?: boolean | string;
+  /** The names in the local state that the host never changes. It answers with the old value. */
+  readonly refuses?: readonly string[];
+  /** The host draws only when its state changed. So it says nothing when it refuses a value. */
+  readonly drawsOnlyChanges?: boolean;
   readonly renderer?: Partial<WebRendererOptions>;
 }
 
-/** A host with the real resolver: it applies each local write and sends the rest to its server. */
+/**
+ * A host with the real resolver: it applies each local write and sends the rest to its server. Like
+ * many stores, it cannot take an event while it works on another one.
+ */
 export function mountDocument(nodes: Record<string, unknown>, options: TestHostOptions = {}): TestHost {
-  const { answerAfter, storesLate = false, drawsAtOnce = false } = options;
+  const { answerAfter, storesLate = false, drawsAtOnce = false, refuses = [], drawsOnlyChanges = false } = options;
   const { components = {}, templates, actions = [] } = options;
   const data: Record<string, Json> = { local: {}, ...options.data };
   const doc = { schema: 'agent-surfaces.surface.v1', id: 'test', root: 'root', nodes, sources: sourcesOf(data) };
@@ -170,17 +177,23 @@ export function mountDocument(nodes: Record<string, unknown>, options: TestHostO
     r.update(result.tree, { page: data, complete: result.complete });
   };
 
+  let isWorking = false;
   const first = run();
   if (!first.complete) throw new Error(`The test document is wrong: ${JSON.stringify(first.diagnostics)}`);
   const r = mountSurface(document.body, first.tree, {
     surfaceId: 'test',
     page: data,
     onDiagnostic: (diagnostic) => diagnostics.push(diagnostic),
-    onEvent: ({ events }) => {
+    onEvent: ({ nodeKey, events }) => {
+      if (isWorking) throw new Error(`The event of ${nodeKey} came inside another event.`);
+      isWorking = true;
+      let isChanged = false;
       const store = () => {
         for (const event of events) {
           if (event.kind === 'mutate') continue;
-          const next = applyOps(data.local as never, event.ops);
+          const ops = event.ops.filter(({ path }) => !refuses.includes(path.split('/')[1]!));
+          isChanged ||= ops.length > 0;
+          const next = applyOps(data.local as never, ops);
           if (!next.ok) throw new Error('The local write failed.');
           data.local = next.value as Json;
         }
@@ -193,11 +206,15 @@ export function mountDocument(nodes: Record<string, unknown>, options: TestHostO
       if (!storesLate) store();
       const answer = () => {
         if (storesLate) store();
-        redraw();
+        if (isChanged || !drawsOnlyChanges) redraw();
       };
-      if (answerAfter === undefined) answer();
-      else setTimeout(answer, answerAfter);
-      if (drawsAtOnce) redraw();
+      try {
+        if (answerAfter === undefined) answer();
+        else setTimeout(answer, answerAfter);
+        if (drawsAtOnce === true || drawsAtOnce === nodeKey) redraw();
+      } finally {
+        isWorking = false;
+      }
     },
     ...options.renderer,
   });

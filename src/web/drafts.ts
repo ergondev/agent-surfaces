@@ -146,6 +146,8 @@ export interface Draft {
   isSaving: boolean;
   /** The event with the newest value waits for a draw. So the host does not know the value yet. */
   isUnsent: boolean;
+  /** The person types this value letter by letter. */
+  isText: boolean;
 }
 
 /** What the host draws in a control now. */
@@ -197,7 +199,8 @@ export interface Drafts {
   /**
    * The host will not show this text of the control any more. It works in the order of the events, so
    * it went past a value when it draws a later one of any control. It can also draw the newest value
-   * of this control, or a new one of its own, for the whole time.
+   * of this control, or a new one of its own, for the whole time. A control without text that shows
+   * the older value again was refused. A text can still come, because a busy host draws old data too.
    */
   isPassed(draft: Draft, storedText: string): boolean;
   destroy(): void;
@@ -533,7 +536,7 @@ export function createDrafts(onExpire: () => void): Drafts {
           moves: [{ ...next, rawText, draw, isEcho: false, canBeUnset: true }], movedIn: -1,
           given: [], waited: [], givenAt: 0,
           isReached: false, isSent: false, isStale: false, isLate: false, isOver: false,
-          isUnsent: false, turn: -1,
+          isUnsent: false, isText: shown.isText, turn: -1,
         });
         return false;
       }
@@ -542,6 +545,7 @@ export function createDrafts(onExpire: () => void): Drafts {
       const origin = take(known, next, shown);
       const isMoved = next.text !== drawnOf(known).text;
       known.waited = isMoved ? [] : given;
+      known.isText = shown.isText;
       if (!shown.isMissing) known.isUnbound = false;
       if (isMoved) {
         known.moves.push({ ...next, ...origin, rawText, draw, canBeUnset: origin.by !== 'person' });
@@ -622,7 +626,8 @@ export function createDrafts(onExpire: () => void): Drafts {
       if (!value || (draft.isUnsent && value === lastOf(draft.given))) return !value;
       const drawn = drawnOf(draft);
       const isNew = drawn.by === 'host' && drawn.at > draft.givenAt;
-      return answeredAt > value.sentAt || (draft.isLate && (draft.isReached || isNew));
+      const isRefused = draft.isOver && !draft.isText;
+      return isRefused || answeredAt > value.sentAt || (draft.isLate && (draft.isReached || isNew));
     },
 
     destroy() {

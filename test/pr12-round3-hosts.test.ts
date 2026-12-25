@@ -14,6 +14,7 @@ import {
   change,
   composer,
   copyOf,
+  countListeners,
   fieldAt,
   find,
   goButton,
@@ -1036,6 +1037,29 @@ describe('PR #12 round 3: late hosts', () => {
     drafts.destroy();
   });
 
+  it('the host goes past a choice, but not past a text, when it shows the old one for a second', async () => {
+    for (const [wasText, isText] of [[false, false], [true, true], [true, false]] as const) {
+      const drafts = createDrafts(() => {});
+      const draw = (kind: boolean) => {
+        drafts.start();
+        drafts.see('a', { value: 'x', raw: 'x', isMissing: false, place: { path: '/local/a', from: ['value'] }, isSaving: false, isText: kind });
+        drafts.settle(new Set(['a']));
+      };
+      draw(wasText);
+      drafts.give({ key: 'a', isValue: true, value: 'y', back: [] });
+      const isPassed = () => drafts.isPassed(drafts.get('a')!, '"y');
+      const seen = [isPassed()];
+      for (const pause of [500, 600]) {
+        await wait(pause);
+        draw(isText);
+        seen.push(isPassed());
+      }
+      drafts.end('a');
+      expect([isText, ...seen, isPassed()]).toEqual([isText, false, false, !isText, !isText]);
+      drafts.destroy();
+    }
+  });
+
   describe('a commit of a whole record', () => {
     const record = {
       id: 'r1',
@@ -1275,14 +1299,14 @@ describe('PR #12 round 3: late hosts', () => {
         host.r.destroy();
       });
 
-      it('is not taken back when the host shows the old one for more than a second', async () => {
+      it('is not sent again when the host shows the old one for a second', async () => {
         const host = mountDocument(both, { actions: ['save'], answerAfter: 1_500, storesLate: true });
         await showCopies(host);
         pick(host, 'bug');
         await edit(host, 'title', 'T1');
         host.redraw();
-        await wait(4_000);
-        expect(payloadsOf(host)).toEqual([{ ...shown, kind: 'bug' }, { ...shown, kind: 'bug', title: 'T1' }]);
+        await wait(800);
+        expect(payloadsOf(host)).toEqual([{ ...shown, kind: 'bug' }, { ...shown, title: 'T1' }]);
         host.r.destroy();
       });
     });
@@ -1312,39 +1336,20 @@ describe('PR #12 round 3: late hosts', () => {
       host.r.destroy();
     });
 
-    it('keeps a value that the control does not show any more until the host answers', async () => {
-      const level = copyOf('/local/level', 3);
-      const save = (part: object) => ({ type: 'save', payload: { ...record, level, ...part } });
-      const host = mountDocument(
-        {
-          ...nodes,
-          root: { type: 'stack', children: ['kind', 'level', 'on'] },
-          kind: { ...nodes.kind, on: { change: [stores('/local/kind', '/value/0'), save({ kind: { $event: '/value/0' } })] } },
-          level: {
-            type: 'slider', name: 'Level', props: { value: level, min: 0, max: 9 },
-            on: { change: stores('/local/level'), commit: save({ level: { $event: '/value' } }) },
-          },
-          on: { ...nodes.on, on: { change: [stores('/local/on'), save({ on: { $event: '/value' } })] } },
-        },
-        { actions: ['save'], answerAfter: 1_500, storesLate: true },
-      );
-      const slide = (value: string) => {
-        input(boxOf(host, 'level'), value);
-        change(boxOf(host, 'level'));
-      };
-      slide('5');
-      await wait(4_000);
-      host.sent.length = 0;
-      pick(host, 'task');
-      await wait(300);
-      slide('0');
-      await wait(100);
-      boxOf(host, 'on').click();
-      await wait(100);
+    it.each([true, false])('keeps a typed text that its field does not show any more, but not such a choice, known copies %s', async (isKnown) => {
+      const host = mountDocument(nodes, { actions: ['save'], answerAfter: 1_500, storesLate: true });
+      if (isKnown) await showCopies(host);
+      host.data.local = { title: 'T0', note: 'N0', kind: 'task' };
       host.redraw();
-      await wait(6_000);
-      const now = { ...first, kind: 'task', level: 5 };
-      expect(payloadsOf(host)).toEqual([now, { ...now, level: 0 }, { ...now, level: 0, on: true }]);
+      input(boxOf(host, 'note'), 'N1');
+      await wait(100);
+      pick(host, 'bug');
+      await edit(host, 'title', 'T1');
+      host.redraw();
+      await wait(750);
+      expect([boxOf(host, 'note').value, payloadsOf(host)]).toEqual(['N0', []]);
+      await wait(150);
+      expect([payloadsOf(host), codesOf(host)]).toEqual([[{ ...shown, title: 'T1', note: 'N1' }], []]);
       host.r.destroy();
     });
 
@@ -1362,14 +1367,16 @@ describe('PR #12 round 3: late hosts', () => {
       pick(host, 'bug');
       await edit(host, 'title', 'T1');
       await wait(4_000);
+      // The host shows the old choice for a second, so that is its answer.
       const now = { ...shown, note: 'N12' };
-      expect(payloadsOf(host)).toEqual([now, { ...now, title: 'T1', kind: 'bug' }]);
+      expect(payloadsOf(host)).toEqual([now, { ...now, title: 'T1' }]);
       host.r.destroy();
     });
 
     it('does not wait for a value that the host goes past', async () => {
       const level = copyOf('/local/level', 3);
-      const save = { type: 'save', payload: { note: copyOf('/local/note', 'N'), level } };
+      // The name `l` tells nothing about the place of the level, so only a draw can.
+      const save = { type: 'save', payload: { note: copyOf('/local/note', 'N'), l: level } };
       const host = mountDocument(
         {
           root: { type: 'stack', children: ['note', 'level'] },
@@ -1383,7 +1390,7 @@ describe('PR #12 round 3: late hosts', () => {
       input(boxOf(host, 'level'), '3');
       await wait(2_000);
       // The host stores each value at once, so it never draws 6.
-      expect([payloadsOf(host), codesOf(host)]).toEqual([[{ note: 'N1', level: 3 }], []]);
+      expect([payloadsOf(host), codesOf(host)]).toEqual([[{ note: 'N1', l: 3 }], []]);
       host.r.destroy();
     });
 
@@ -1429,6 +1436,356 @@ describe('PR #12 round 3: late hosts', () => {
         host.r.destroy();
       }
     });
+  });
+
+  describe('a value that the host refuses', () => {
+    const keys = ['wifi', 'bt', 'nfc'];
+    const save = (part: object) => ({
+      type: 'save',
+      payload: { ...Object.fromEntries(keys.map((key) => [key, copyOf(`/local/${key}`, false)])), ...part },
+    });
+    const settings = {
+      root: { type: 'stack', children: keys },
+      ...Object.fromEntries(
+        keys.map((key) => [
+          key,
+          { ...toggleAt(`/local/${key}`), on: { change: [stores(`/local/${key}`), save({ [key]: { $event: '/value' } })] } },
+        ]),
+      ),
+    };
+    const off = { wifi: false, bt: false, nfc: false };
+
+    it.each([100, 400])('is not in the next message and holds it up for one second only, host %i ms', async (answerAfter) => {
+      const host = mountDocument(settings, { actions: ['save'], answerAfter, storesLate: true, refuses: ['wifi'] });
+      boxOf(host, 'wifi').click();
+      await wait(80);
+      boxOf(host, 'bt').click();
+      await wait(920);
+      const sent = [{ ...off, wifi: true }, { ...off, bt: true }];
+      expect([payloadsOf(host), boxOf(host, 'wifi').checked]).toEqual([sent, false]);
+      await wait(2_000);
+      boxOf(host, 'nfc').click();
+      sent.push({ ...off, bt: true, nfc: true });
+      expect(payloadsOf(host)).toEqual(sent);
+      await wait(40_000);
+      expect([payloadsOf(host), codesOf(host)]).toEqual([sent, []]);
+      host.r.destroy();
+    });
+
+    it('without a draw stays on the screen, so the next message holds it after one second', async () => {
+      const options = { answerAfter: 100, storesLate: true, refuses: ['wifi'], drawsOnlyChanges: true };
+      const host = mountDocument(settings, { actions: ['save'], ...options });
+      boxOf(host, 'wifi').click();
+      await wait(80);
+      boxOf(host, 'bt').click();
+      await wait(1_000);
+      expect([payloadsOf(host)[1], boxOf(host, 'wifi').checked]).toEqual([{ ...off, wifi: true, bt: true }, true]);
+      host.r.destroy();
+    });
+
+    const rowOf = (i: number) => {
+      const priority = copyOf(`/local/p${i}`, 'low');
+      const set = { type: 'set', payload: { id: i, from: priority, to: { $event: '/value/0' } } };
+      return {
+        type: 'select', name: `Row ${i}`,
+        props: { value: [priority], options: ['low', 'mid', 'high'].map((id) => ({ id, label: id })), view: 'menu' },
+        on: { change: [stores(`/local/p${i}`, '/value/0'), set] },
+      };
+    };
+    const done = { type: 'set', payload: { id: 2, done: { $event: '/value' } } };
+    const rows = {
+      root: { type: 'stack', children: ['r0', 'r1', 'done'] },
+      r0: rowOf(0), r1: rowOf(1),
+      done: { ...toggleAt('/local/done'), on: { change: [stores('/local/done'), done] } },
+    };
+    const pickRow = (host: TestHost, i: number, id: string) => {
+      const select = byKey(host.r, `r${i}`).querySelector('select')!;
+      select.value = id;
+      change(select);
+    };
+
+    it.each([false, true])('never holds up a message about something else, host is silent %s', async (drawsOnlyChanges) => {
+      const options = { answerAfter: 100, storesLate: true, refuses: ['p0'], drawsOnlyChanges };
+      const host = mountDocument(rows, { actions: ['set'], ...options });
+      pickRow(host, 0, 'high');
+      await wait(200);
+      pickRow(host, 1, 'mid');
+      const [r0, r1] = [{ id: 0, from: 'low', to: 'high' }, { id: 1, from: 'low', to: 'mid' }];
+      await wait(800);
+      // Nobody can tell if `from` is the refused value of the first row, but the draw of the host can.
+      expect(payloadsOf(host)).toEqual(drawsOnlyChanges ? [r0] : [r0, r1]);
+      await wait(1_000);
+      boxOf(host, 'done').click();
+      // Each new message waits up to one second while the answer to another value is open.
+      if (drawsOnlyChanges) await wait(1_000);
+      expect(payloadsOf(host).at(-1)).toEqual({ id: 2, done: true });
+      await wait(30_000);
+      expect(payloadsOf(host)).toHaveLength(3);
+      expect(codesOf(host)).toEqual([]);
+      host.r.destroy();
+    });
+
+    it('and that is a text gives way to the old one in a message with no certain place for it', async () => {
+      const commit = { type: 'save', payload: { note: { $event: '/value' }, about: copyOf('/local/title', 'T') } };
+      const host = mountDocument(
+        { root: { type: 'stack', children: ['title', 'note'] }, title: fieldAt('/local/title', {}, 'T'), note: { type: 'field', name: 'Note', props: {}, on: { commit } } },
+        { actions: ['save'], answerAfter: 100, storesLate: true, refuses: ['title'] },
+      );
+      input(boxOf(host, 'title'), 'T1');
+      await wait(50);
+      boxOf(host, 'note').focus();
+      input(boxOf(host, 'note'), 'N1');
+      leave(boxOf(host, 'note'));
+      await wait(1_050);
+      expect([payloadsOf(host), codesOf(host)]).toEqual([[{ note: 'N1', about: 'T' }], ['press_problem']]);
+      host.r.destroy();
+    });
+  });
+
+  describe('an edit that waits', () => {
+    const switchOf = (key: string) => {
+      const set = { type: 'set', payload: { key, on: { $event: '/value' } } };
+      return { ...toggleAt(`/local/${key}`), on: { change: [stores(`/local/${key}`), set] } };
+    };
+    const switches = {
+      root: { type: 'stack', children: ['a', 'b', 'c'] },
+      a: switchOf('a'), b: switchOf('b'), c: switchOf('c'),
+    };
+
+    const set = (payload: unknown) => ({ type: 'set', payload });
+    /** The message is only the new value, so it never waits for a draw. */
+    const setsValue = set({ $event: '/value' });
+
+    it('holds up another edit for one second, and not at all after that', async () => {
+      const name = { value: { $bind: '/local/t', else: 'Ada' } };
+      const rename = { type: 'rename', payload: { from: 'Ada', to: { $bind: '/local/t' } } };
+      const nodes = {
+        root: { type: 'stack', children: ['name', 'a'] },
+        name: { type: 'field', name: 'Name', props: name, on: { change: stores('/local/t'), commit: rename } },
+        a: { ...toggleAt('/local/a'), on: { change: [stores('/local/a'), setsValue] } },
+      };
+      const host = mountDocument(nodes, { actions: ['rename', 'set'], answerAfter: 4_000, storesLate: true });
+      input(boxOf(host, 'name'), 'Bob');
+      leave(boxOf(host, 'name'));
+      await wait(400);
+      boxOf(host, 'a').click();
+      await wait(550);
+      expect(payloadsOf(host)).toEqual([]);
+      await wait(100);
+      expect(payloadsOf(host)).toEqual([true]);
+      await wait(400);
+      boxOf(host, 'a').click();
+      expect(payloadsOf(host)).toEqual([true, false]);
+      await wait(4_000);
+      expect(payloadsOf(host)).toEqual([true, false, { from: 'Ada', to: 'Bob' }]);
+      expect(codesOf(host)).toEqual([]);
+      host.r.destroy();
+    });
+
+    describe('goes out before a later edit that it could take back', () => {
+      // Only a draw can tell that `about` is the topic, because its name says something else.
+      const about = copyOf('/local/topic', 'X');
+      const value = { $event: '/value' };
+      const type = (key: string, text: string) => (host: TestHost) => {
+        input(boxOf(host, key), text);
+        leave(boxOf(host, key));
+      };
+      const press = (key: string) => (host: TestHost) => boxOf(host, key).click();
+      const topic = type('topic', 'X1');
+      const note = (payload: object) => ({
+        type: 'field', name: 'Note', props: {}, on: { commit: set({ note: value, about, ...payload }) },
+      });
+      const flag = { ...toggleAt('/local/on'), on: { change: [stores('/local/on'), setsValue] } };
+      const level = { value: copyOf('/local/level', 3), min: 0, max: 9 };
+
+      it.each<[string, Record<string, unknown>, ((host: TestHost) => unknown)[], unknown[], boolean?]>([
+        [
+          'of the same control',
+          { first: { type: 'toggle', name: 'On', props: { on: false }, on: { change: set({ on: value, about }) } } },
+          [topic, press('first'), type('topic', 'X'), press('first')],
+          [{ on: true, about: 'X1' }, { on: false, about: 'X' }],
+        ],
+        [
+          'of another control for the same value',
+          {
+            first: { type: 'slider', name: 'Level', props: level, on: { change: stores('/local/level'), commit: set({ level: value, about }) } },
+            next: { type: 'field', name: 'Exact', props: { value: level.value, kind: 'number' }, on: { change: stores('/local/level'), commit: setsValue } },
+          },
+          [topic, type('first', '5'), type('next', '7')],
+          [{ level: 5, about: 'X1' }, 7],
+        ],
+        [
+          'of a value that it waits for',
+          { next: fieldAt('/local/title', { commit: setsValue }), first: note({ title: { $bind: '/local/title' } }) },
+          [(host) => input(boxOf(host, 'next'), 'T1'), topic, type('first', 'N1'), type('next', 'T2')],
+          [{ note: 'N1', about: 'X1', title: 'T1' }, 'T2'],
+          false, // So one draw answers both the topic and the title.
+        ],
+        [
+          'of a value that it shows',
+          { next: flag, first: note({ isDone: copyOf('/local/on', false) }) },
+          [topic, type('first', 'N1'), press('next')],
+          [{ note: 'N1', about: 'X1', isDone: false }, true],
+        ],
+        [
+          'of a value that the host changed since then',
+          {
+            next: fieldAt('/local/title', { commit: setsValue }, 'A'),
+            first: fieldAt('/local/name', { commit: set({ from: 'Ada', to: { $bind: '/local/name' }, title: copyOf('/local/title', 'A') }) }, 'Ada'),
+          },
+          [
+            type('first', 'Bob'),
+            async (host) => {
+              await wait(300);
+              host.data.local = { title: 'B' };
+              host.redraw();
+            },
+            type('next', 'C'),
+          ],
+          [{ from: 'Ada', to: 'Bob', title: 'B' }, 'C'],
+        ],
+      ])('%s', async (_, controls, steps, expected, storesLate = true) => {
+        const nodes = {
+          root: { type: 'stack', children: ['topic', ...Object.keys(controls)] },
+          topic: fieldAt('/local/topic', {}, 'X'),
+          ...controls,
+        };
+        const host = mountDocument(nodes, { actions: ['set'], answerAfter: 4_000, storesLate });
+        for (const step of steps.slice(0, -1)) await step(host);
+        await wait(1_500);
+        await steps.at(-1)!(host);
+        await wait(1_500);
+        expect(payloadsOf(host)).toEqual([]);
+        await wait(5_000);
+        expect([payloadsOf(host), codesOf(host)]).toEqual([expected, []]);
+        host.r.destroy();
+      });
+    });
+
+    it('ends after 30 seconds when no draw shows the place of its text, and the host hears it', async () => {
+      const rename = set({ from: 'Ada', to: { $bind: '/local/name' } });
+      const nodes = { root: { type: 'stack', children: ['name'] }, name: fieldAt('/local/name', { commit: rename }, 'Ada') };
+      const host = mountDocument(nodes, { actions: ['set'], answerAfter: 60_000 });
+      input(boxOf(host, 'name'), 'Bob');
+      leave(boxOf(host, 'name'));
+      await wait(29_900);
+      expect(codesOf(host)).toEqual([]);
+      await wait(200);
+      expect([payloadsOf(host), codesOf(host), boxOf(host, 'name').value]).toEqual([[], ['press_problem'], 'Bob']);
+      host.r.destroy();
+    });
+
+    it('waits one second for the text of a control that is not there any more', async () => {
+      const nodes: Record<string, unknown> = {
+        root: { type: 'stack', children: ['topic', 'note'] },
+        topic: fieldAt('/local/topic', {}, 'X'),
+        note: { type: 'field', name: 'Note', props: {}, on: { commit: set({ note: { $event: '/value' }, about: copyOf('/local/topic', 'X') }) } },
+      };
+      const host = mountDocument(nodes, { actions: ['set'], answerAfter: 60_000, storesLate: true });
+      input(boxOf(host, 'topic'), 'X1');
+      input(boxOf(host, 'note'), 'N1');
+      leave(boxOf(host, 'note'));
+      nodes.root = { type: 'stack', children: ['note'] };
+      host.redraw();
+      await wait(950);
+      expect(payloadsOf(host)).toEqual([]);
+      await wait(100);
+      expect([payloadsOf(host), codesOf(host)]).toEqual([[{ note: 'N1', about: 'X' }], ['press_problem']]);
+      host.r.destroy();
+    });
+
+    it('goes out when the surface ends, also after an error of the host, and nothing stays on the page', async () => {
+      const tried: unknown[] = [];
+      let isClosed = false;
+      const onAction = ({ payload }: { payload?: Json }) => {
+        tried.push(payload);
+        if (isClosed) throw new Error('The store is closed.');
+      };
+      const { count, stop } = countListeners();
+      const host = mountDocument(switches, { actions: ['set'], answerAfter: 900, renderer: { onAction } });
+      for (const key of ['a', 'b', 'c']) {
+        boxOf(host, key).click();
+        await wait(50);
+      }
+      expect(tried).toHaveLength(1);
+      isClosed = true;
+      expect(() => host.r.destroy()).toThrow('The store is closed.');
+      expect(tried).toEqual(['a', 'b', 'c'].map((key) => ({ key, on: true })));
+      expect([document.body.childElementCount, count()]).toEqual([0, 0]);
+      expect(() => host.r.destroy()).not.toThrow();
+      await wait(40_000);
+      expect(tried).toHaveLength(3);
+      stop();
+    });
+
+    it.each([400, 900, 2_500])('and the presses after it keep their order when the host draws inside each event, host %i ms', async (answerAfter) => {
+      const record = { title: copyOf('/local/title', 'T'), note: copyOf('/local/note', 'N') };
+      const saves = (key: string) => ({ commit: { type: 'save', payload: { ...record, [key]: { $event: '/value' } } } });
+      const nodes = {
+        root: { type: 'stack', children: ['title', 'note', 'tag', 'archive', 'next'] },
+        title: fieldAt('/local/title', saves('title'), 'T'),
+        note: fieldAt('/local/note', saves('note'), 'N'),
+        tag: fieldAt('/local/tag'),
+        archive: goButton({ type: 'archive', payload: { id: 'r1' } }),
+        next: goButton({ type: 'next' }),
+      };
+      const order: string[] = [];
+      const host = mountDocument(nodes, {
+        actions: ['save', 'archive', 'next'], answerAfter, storesLate: true, drawsAtOnce: true,
+        renderer: { onAction: ({ type }) => order.push(type) },
+      });
+      const edit = (key: string, text: string) => {
+        input(boxOf(host, key), text);
+        leave(boxOf(host, key));
+      };
+      edit('title', 'T1');
+      await wait(100);
+      input(boxOf(host, 'tag'), 'x');
+      await wait(50);
+      edit('note', 'N1');
+      await wait(200);
+      tap(byKey(host.r, 'archive'));
+      await wait(200);
+      tap(byKey(host.r, 'next'));
+      await wait(5_000);
+      expect(order).toEqual(['save', 'save', 'archive', 'next']);
+      expect(payloadsOf(host).slice(0, 2)).toEqual([{ title: 'T1', note: 'N' }, { title: 'T1', note: 'N1' }]);
+      host.r.destroy();
+    });
+  });
+
+  it('a press never overtakes an older one, also when the page was busy and its timer is late', async () => {
+    const nodes = {
+      root: { type: 'stack', children: ['title', 'find', 'next'] },
+      title: fieldAt('/local/title', { commit: { type: 'save', payload: { title: copyOf('/local/title', 'T') } } }, 'T'),
+      find: goButton({ type: 'find', payload: { title: { $bind: '/local/title' } } }),
+      next: goButton({ type: 'next', payload: 1 }),
+    };
+    const { now } = performance;
+    for (const isEdit of [true, false]) {
+      const host = mountDocument(nodes, { actions: ['save', 'find', 'next'], answerAfter: 60_000 });
+      input(boxOf(host, 'title'), 'T1');
+      if (isEdit) leave(boxOf(host, 'title'));
+      else tap(byKey(host.r, 'find'));
+      vi.spyOn(performance, 'now').mockImplementation(() => now.call(performance) + 1_200);
+      tap(byKey(host.r, 'next'));
+      await wait(1);
+      // Nobody can tell that the title is not there because it is new. So the search goes out without it.
+      expect(payloadsOf(host)).toEqual([isEdit ? { title: 'T1' } : {}, 1]);
+      vi.restoreAllMocks();
+      host.r.destroy();
+    }
+  });
+
+  it('a press that waits goes out right after an event in which the host shows its answer', () => {
+    const nodes = { ...composer, root: { type: 'stack', children: ['draft', 'tag', 'go'] }, tag: fieldAt('/local/tag') };
+    const host = mountDocument(nodes, { actions: ['send'], answerAfter: 60_000, drawsAtOnce: 'tag' });
+    input(boxOf(host, 'draft'), 'hello');
+    tap(byKey(host.r, 'go'));
+    expect(payloadsOf(host)).toEqual([]);
+    input(boxOf(host, 'tag'), 'x');
+    expect([payloadsOf(host), boxOf(host, 'draft').value]).toEqual([[{ text: 'hello' }], '']);
+    host.r.destroy();
   });
 
   it('an empty value that comes or goes is another action when nobody used a control with this value', () => {

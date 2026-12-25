@@ -484,6 +484,8 @@ export interface PressGuards {
   check(key: string, event: string, request: PressRequest): Verdict;
   /** A press that goes on after a later draw. It must find the same action then. */
   hold(key: string, event: string, detail?: string): Press;
+  /** This older press on `owner` can hold a value of the control `key`, from its own time or an older one. */
+  canHold(owner: string, older: OlderPress, key: string): boolean;
   /**
    * A control shows a value that the person did not give it. Each press that sends this value must
    * wait, and it does not go on when it started before. The person ends this with another change.
@@ -692,9 +694,7 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
       const isOwn = id === own;
       if (!isSure || (isEdit && !isOwn && isChoice(draft))) {
         const wanted = then ? draftText(then.value) : newest?.storedText;
-        // An edit goes on waiting when the control shows the older value of the host again.
-        const isOpen = newest !== undefined || (isEdit && then !== undefined);
-        if (draft && isOpen && drawnOf(draft).storedText !== wanted) open.add(id);
+        if (draft && newest && drawnOf(draft).storedText !== wanted) open.add(id);
         continue;
       }
       holds.add(id);
@@ -823,6 +823,16 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
   return {
     end,
     hold,
+
+    canHold(owner, { actions, unclear }, key) {
+      const draft = drafts.get(key);
+      if (!draft) {
+        return false;
+      }
+      const { id, moves } = draft;
+      const isWanted = [drafts.get(owner), ...unclear].some((item) => item?.id === id);
+      return isWanted || findTexts(actions, id, moves.flatMap(textsOf)).found.length > 0;
+    },
 
     start(number) {
       settleReplaced();

@@ -253,6 +253,8 @@ interface WaitingPress extends AcceptedEvent {
   isElsewhere: boolean;
   /** An edit: the places that got a newer value in the meantime. */
   readonly outdated: Set<string>;
+  /** An edit goes on waiting after its time, because its value is lost without it. Then it holds up no press. */
+  isLate: boolean;
 }
 
 type FieldControl = HTMLInputElement | HTMLTextAreaElement;
@@ -892,7 +894,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       return 'none';
     }
     const canWait = isEdit || !(immediate || isValue);
-    const isInFront = (press: WaitingPress) => !isOverdue(press) || (isEdit && press.isEdit);
+    const isInFront = (press: WaitingPress) => !press.isLate || (isEdit && canTakeBack(press, rec));
     if (canWait && (unclear.length > 0 || waiting.some(isInFront))) {
       const own = drafts.get(rec.key);
       if (isChoice) onAccept?.();
@@ -913,9 +915,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         drawn: own && drawnOf(own),
         isElsewhere: false,
         outdated: new Set(),
+        isLate: false,
       });
     }
-    if (isMessage) sendEdits(Array.from(waiting));
     return dispatch({ rec, eventName, value, onAccept }, fillCopies(actions, unclear), { sent: holds });
   };
 
@@ -964,14 +966,21 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       const writes = drafts.give({ key: rec.key, isValue, isKnown, value, back, ...(!isValue && { sent }) });
       showWrites(writes, rec, sent);
     }
-    if (events.length > 0 || back.length > 0 || problem !== null) {
-      options.onEvent?.({ nodeKey: rec.key, eventName, actionId, time, value, events, back, problem });
-    }
-    for (const event of events) {
-      if (event.kind === 'mutate') {
-        options.onAction?.(event.mutation);
+    const wasSending = isSending;
+    isSending = true;
+    try {
+      if (events.length > 0 || back.length > 0 || problem !== null) {
+        options.onEvent?.({ nodeKey: rec.key, eventName, actionId, time, value, events, back, problem });
       }
+      for (const event of events) {
+        if (event.kind === 'mutate') {
+          options.onAction?.(event.mutation);
+        }
+      }
+    } finally {
+      isSending = wasSending;
     }
+    if (isDue && !isSending) sendWaiting();
     return isAccepted ? 'sent' : 'refused';
   };
 
@@ -1013,12 +1022,14 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
    */
   const waiting: WaitingPress[] = [];
   let waitTimer: ReturnType<typeof setTimeout> | null = null;
+  /** The host gets an event now. When it draws inside this event, the next press waits for the end. */
+  let isSending = false;
+  /** There was a draw, so a press that waits can go on. */
+  let isDue = false;
 
-  /**
-   * An edit waits longer, because its value is lost without it. It holds up no press after this time,
-   * but it holds up each later edit: an older edit after a newer one can take a newer value back.
-   */
-  const isOverdue = ({ since }: WaitingPress): boolean => performance.now() - since >= LATE_MS;
+  /** This press could take the value of a newer edit of `rec` back. So the newer edit waits for it. */
+  const canTakeBack = (older: WaitingPress, rec: NodeRecord): boolean =>
+    guards.canHold(older.rec.key, older, rec.key);
 
   const waitForDraw = (next: WaitingPress): SendResult => {
     const { rec, eventName, value, actions, holds, unclear, isEdit } = next;
@@ -1047,17 +1058,27 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   const watchWaiting = () => {
     stopWaiting();
     if (waiting.length === 0) return;
-    const ends = waiting.map((press) => press.since + (isOverdue(press) ? FORGET_MS : LATE_MS));
+    const ends = waiting.map(({ since, isLate }) => since + (isLate ? FORGET_MS : LATE_MS));
     waitTimer = setTimeout(sendWaiting, Math.max(0, Math.min(...ends) - performance.now()));
   };
 
   const sendWaiting = () => {
-    const passed = new Set<WaitingPress>();
-    for (let next = waiting[0]; next; next = waiting.find((press) => !passed.has(press))) {
-      if (!resume(next) && !isOverdue(next)) break;
-      passed.add(next);
+    isDue = true;
+    if (isSending) return;
+    isSending = true;
+    try {
+      while (isDue) {
+        isDue = false;
+        const passed = new Set<WaitingPress>();
+        for (let next = waiting[0]; next; next = waiting.find((press) => !passed.has(press))) {
+          if (!resume(next) && !next.isLate) break;
+          passed.add(next);
+        }
+      }
+    } finally {
+      isSending = false;
+      watchWaiting();
     }
-    watchWaiting();
   };
 
   const stopWaitingFor = (press: WaitingPress) => {
@@ -1086,17 +1107,6 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     if (isLost || open.some(({ isOlder, isChoice }) => isOlder && !isChoice)) reportLateText(next.rec, open);
   };
 
-  /** No message overtakes the edits before it when each of their values has a certain place. */
-  const sendEdits = (older: readonly WaitingPress[]) => {
-    for (const edit of older) {
-      if (!waiting.includes(edit)) continue;
-      const isReady = edit.unclear.every(({ places, isOwn, isOlder }) => places || !(isOwn || isOlder));
-      if (!edit.isEdit || !isReady) return;
-      stopWaitingFor(edit);
-      sendEdit(edit, edit.actions, edit.unclear);
-    }
-  };
-
   /** An old text must not go out in the place of the new one. The new one stays in its field. */
   const reportLateText = (rec: NodeRecord, unclear: readonly Unclear[]) => {
     for (const { key, field } of records.values()) {
@@ -1117,9 +1127,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   const resume = (next: WaitingPress): boolean => {
     const { rec, eventName, started, shown, isEdit } = next;
     const props = asRecord(rec.node.props);
+    const age = performance.now() - next.since;
+    next.isLate = age >= LATE_MS;
     if (isEdit && showsOther(next)) next.isElsewhere = true;
     const older = waiting.slice(0, waiting.indexOf(next));
-    if (isEdit && older.some((press) => press.isEdit)) return false;
+    if (isEdit && older.some((press) => canTakeBack(press, rec))) return false;
     const verdict =
       records.get(rec.key) === rec
         ? guards.check(rec.key, eventName, {
@@ -1140,14 +1152,15 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       return true;
     }
     const { actions, holds, unclear } = verdict;
-    // An edit waits longer for its own text and for a value that it would take back.
+    // An edit waits longer when only a draw can tell the place of its own text, or of a value that it
+    // would take back. When the control shows the value of the host again, no such draw will come.
     const isEditOpen =
       isEdit &&
-      unclear.some(({ id, isOwn, isOlder, value }) => {
+      unclear.some(({ id, isOwn, isOlder, places, value }) => {
         const draft = drafts.withId(id);
-        return (isOwn || isOlder) && draft !== undefined && !drafts.isPassed(draft, draftText(value));
+        const isOpen = !places && draft !== undefined && !drafts.isPassed(draft, draftText(value));
+        return isOpen && (isOwn || (isOlder && !draft.isOver));
       });
-    const age = performance.now() - next.since;
     if (unclear.length > 0 && !next.isElsewhere && age < (isEditOpen ? FORGET_MS : LATE_MS)) {
       return false;
     }
@@ -1164,7 +1177,6 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       reportLateText(rec, unclear);
       return true;
     }
-    sendEdits(older);
     if (isEdit) sendEdit(next, actions, unclear);
     else sendOut(next, actions, holds);
     return true;
@@ -4623,8 +4635,13 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
   const cleanUp = () => {
     stopWaiting();
+    const errors: unknown[] = [];
     for (const press of waiting.splice(0)) {
-      if (press.isEdit) sendEdit(press, press.actions, press.unclear);
+      try {
+        if (press.isEdit) sendEdit(press, press.actions, press.unclear);
+      } catch (error) {
+        errors.push(error); // The host failed. The other edits and the page do not suffer from that.
+      }
     }
     drafts.destroy();
     const focus = readFocus();
@@ -4642,6 +4659,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     root.removeEventListener('pointerdown', onPointerCapture, true);
     root.removeEventListener('click', onClickEnd);
     root.remove();
+    if (errors.length > 0) throw errors[0];
   };
 
   return {
