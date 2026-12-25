@@ -578,4 +578,124 @@ describe('editable_text primitive (mo-smbojt)', () => {
       vi.useRealTimers();
     }
   });
+
+  it('R1: clicking Save preserves typed text across blur when host updated value with no change action', () => {
+    const host = mountDocument(
+      {
+        root: {
+          type: 'editable_text',
+          props: { value: copyOf('/doc/text', 'initial'), submitLabel: 'Save' },
+          on: {
+            submit: { type: 'save', payload: { text: { $event: '/value' } } },
+          },
+        },
+      },
+      {
+        data: { doc: { text: 'initial' } },
+        actions: ['save'],
+      },
+    );
+
+    const textarea = host.r.element.querySelector('textarea') as HTMLTextAreaElement;
+    const submitBtn = host.r.element.querySelector('.as-editable-text-submit') as HTMLButtonElement;
+
+    textarea.focus();
+    input(textarea, 'user edit');
+
+    // Host updates value while user is editing (no change action -> isBehind becomes true)
+    host.data.doc = { text: 'server update' };
+    host.redraw();
+    expect(textarea.value).toBe('user edit');
+
+    // Real click sequence: pointerdown on Save -> textarea blur -> click on Save
+    submitBtn.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
+    textarea.blur();
+    // Typed text must survive blur before click fires
+    expect(textarea.value).toBe('user edit');
+    submitBtn.click();
+
+    expect(host.diagnostics.some((d) => d.code === 'action_swapped')).toBe(false);
+    expect(host.sent).toEqual([{ type: 'save', payload: { text: 'user edit' } }]);
+    host.r.destroy();
+  });
+
+  it('R2: late text press_problem clears editableText.isBehind so subsequent host redraw does not overwrite draft', async () => {
+    vi.useFakeTimers();
+    try {
+      const host = mountDocument(
+        {
+          root: {
+            type: 'editable_text',
+            props: { value: copyOf('/local/draft', 'start'), submitLabel: 'Save' },
+            on: {
+              change: stores('/local/draft'),
+              submit: { type: 'save', payload: { text: copyOf('/local/draft') } },
+            },
+          },
+        },
+        {
+          data: { local: { draft: 'start' } },
+          answerAfter: 5000,
+          actions: ['save'],
+        },
+      );
+
+      const textarea = host.r.element.querySelector('textarea') as HTMLTextAreaElement;
+      textarea.focus();
+      input(textarea, 'typed text');
+
+      // Submit waits for the slow change echo and times out with press_problem
+      keyDown(textarea, 'Enter', { ctrlKey: true });
+      await vi.advanceTimersByTimeAsync(2500);
+      expect(host.diagnostics.some((d) => d.code === 'press_problem')).toBe(true);
+      expect(textarea.value).toBe('typed text');
+
+      // Blur and trigger a host redraw with stale value; typed draft must stay intact
+      textarea.blur();
+      host.redraw();
+      expect(textarea.value).toBe('typed text');
+      host.r.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('R3: undoing a typed edit clears isEdited so switching to record B syncs and sends B text', async () => {
+    vi.useFakeTimers();
+    try {
+      const host = mountDocument(
+        {
+          root: {
+            type: 'editable_text',
+            props: { value: copyOf('/rec/text', '') },
+            on: {
+              submit: {
+                type: 'save',
+                payload: { rec: copyOf('/rec/id'), text: { $event: '/value' } },
+              },
+            },
+          },
+        },
+        { data: { rec: { id: 'A', text: 'A text' } }, actions: ['save'] },
+      );
+
+      const textarea = host.r.element.querySelector('textarea') as HTMLTextAreaElement;
+      textarea.focus();
+      // Type one character then delete it (net unchanged vs known 'A text')
+      input(textarea, 'A text!');
+      input(textarea, 'A text');
+
+      // Switch to record B while focused
+      host.data.rec = { id: 'B', text: 'B text' };
+      host.redraw();
+      expect(textarea.value).toBe('B text');
+
+      await vi.advanceTimersByTimeAsync(3000);
+      keyDown(textarea, 'Enter', { ctrlKey: true });
+      expect(host.sent).toEqual([{ type: 'save', payload: { rec: 'B', text: 'B text' } }]);
+      host.r.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

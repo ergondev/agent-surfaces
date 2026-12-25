@@ -1137,9 +1137,12 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
   /** An old text must not go out in the place of the new one. The new one stays in its field. */
   const reportLateText = (rec: NodeRecord, unclear: readonly Unclear[]) => {
-    for (const { key, field } of records.values()) {
+    for (const { key, field, editableText } of records.values()) {
       const id = drafts.get(key)?.id;
-      if (field && unclear.some((draft) => draft.id === id)) field.isBehind = false;
+      if (unclear.some((draft) => draft.id === id)) {
+        if (field) field.isBehind = false;
+        if (editableText) editableText.isBehind = false;
+      }
     }
     const detail = 'The host did not show the last text in time.';
     emitDiagnostic({ code: 'press_problem', nodeKey: rec.key, detail });
@@ -3596,7 +3599,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       const state = rec.editableText;
       if (!state) return;
       state.isNewer = false;
-      state.isEdited = true;
+      state.isEdited = textarea.value !== state.known;
       state.draftText = textarea.value;
       updateEditableDirty(rec);
       send(rec, 'change', textarea.value, { onAccept: onAccept(textarea.value, true) });
@@ -3610,7 +3613,6 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     });
     listen(rec, textarea, 'blur', () => {
       rec.isTouched = false;
-      if (rec.editableText) syncEditableText(rec);
     });
     listen(rec, textarea, 'keydown', (ev) => {
       if (isComposing(ev)) return;
@@ -3640,7 +3642,13 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     listen(rec, editModeBtn, 'click', () => switchMode('edit'));
     listen(rec, previewModeBtn, 'click', () => switchMode('preview'));
 
-    listen(rec, resetBtn, 'click', () => {
+    listen(rec, resetBtn, 'pointerdown', (ev) => {
+      if (ev.button === 0 && !resetBtn.disabled) guards.begin(rec.key, 'reset');
+    });
+    listen(rec, resetBtn, 'keydown', (ev) => {
+      if (isPressKey(ev) && !ev.repeat && !resetBtn.disabled) guards.begin(rec.key, 'reset');
+    });
+    listen(rec, resetBtn, 'click', (ev) => {
       const state = rec.editableText;
       if (!state || resetBtn.disabled) return;
       const targetText = state.baselineText;
@@ -3651,7 +3659,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       state.isNewer = state.isBehind = false;
       updateEditableDirty(rec);
       if (state.mode === 'preview') renderEditablePreview(rec, true);
-      send(rec, 'reset', targetText, { onAccept: onAccept(targetText, true) });
+      send(rec, 'reset', targetText, { ...releaseOf(ev), onAccept: onAccept(targetText, true) });
     });
 
     listen(rec, cancelBtn, 'pointerdown', (ev) => {
