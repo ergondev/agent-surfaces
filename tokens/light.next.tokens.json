@@ -1,0 +1,245 @@
+{
+  "text": {
+    "muted": {
+      "$type": "color",
+      "$description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds. Do not place on glass panels or selected choice cards.",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.282353,
+          0.329412,
+          0.396078
+        ],
+        "hex": "#485465"
+      }
+    }
+  },
+  "action": {
+    "$root": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.117647,
+          0.25098,
+          0.686275
+        ],
+        "hex": "#1e40af"
+      }
+    },
+    "contrast": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          1,
+          1,
+          1
+        ],
+        "hex": "#ffffff"
+      }
+    }
+  },
+  "tone": {
+    "neutral": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.278431,
+          0.333333,
+          0.411765
+        ],
+        "hex": "#475569"
+      }
+    },
+    "info": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.113725,
+          0.305882,
+          0.847059
+        ],
+        "hex": "#1d4ed8"
+      }
+    },
+    "progress": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.427451,
+          0.156863,
+          0.85098
+        ],
+        "hex": "#6d28d9"
+      }
+    },
+    "success": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.082353,
+          0.501961,
+          0.239216
+        ],
+        "hex": "#15803d"
+      }
+    },
+    "warning": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.705882,
+          0.32549,
+          0.035294
+        ],
+        "hex": "#b45309"
+      }
+    },
+    "danger": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.72549,
+          0.109804,
+          0.109804
+        ],
+        "hex": "#b91c1c"
+      }
+    }
+  },
+  "participant": {
+    "1": {
+      "$type": "color",
+      "$description": "Blue (participant 1)",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.184314,
+          0.372549,
+          0.682353
+        ],
+        "hex": "#2f5fae"
+      }
+    },
+    "2": {
+      "$type": "color",
+      "$description": "Olive (participant 2)",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.368627,
+          0.392157,
+          0.14902
+        ],
+        "hex": "#5e6426"
+      }
+    },
+    "3": {
+      "$type": "color",
+      "$description": "Magenta (participant 3)",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.611765,
+          0.247059,
+          0.486275
+        ],
+        "hex": "#9c3f7c"
+      }
+    },
+    "4": {
+      "$type": "color",
+      "$description": "Teal (participant 4)",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.121569,
+          0.435294,
+          0.419608
+        ],
+        "hex": "#1f6f6b"
+      }
+    },
+    "5": {
+      "$type": "color",
+      "$description": "Violet (participant 5)",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.415686,
+          0.309804,
+          0.690196
+        ],
+        "hex": "#6a4fb0"
+      }
+    },
+    "6": {
+      "$type": "color",
+      "$description": "Steel (participant 6)",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.168627,
+          0.403922,
+          0.509804
+        ],
+        "hex": "#2b6782"
+      }
+    },
+    "7": {
+      "$type": "color",
+      "$description": "Slate (participant 7)",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.278431,
+          0.333333,
+          0.411765
+        ],
+        "hex": "#475569"
+      }
+    },
+    "8": {
+      "$type": "color",
+      "$description": "Brown (participant 8)",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.478431,
+          0.321569,
+          0.188235
+        ],
+        "hex": "#7a5230"
+      }
+    }
+  },
+  "skeleton": {
+    "fill": {
+      "$type": "color",
+      "$description": "Loading skeleton fill surface (non-text).",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.921569,
+          0.921569,
+          0.921569
+        ],
+        "hex": "#ebebeb"
+      }
+    }
+  },
+  "glass": {
+    "opacity": {
+      "$type": "number",
+      "$description": "Minimum panel opacity on light mode for >= 7:1 primary and secondary text over arbitrary backdrops.",
+      "$value": 0.84
+    }
+  }
+}

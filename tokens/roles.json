@@ -1,0 +1,478 @@
+{
+  "schemaVersion": "1.0.0",
+  "rules": {
+    "innerCorner": "outer - padding - border",
+    "statusTextRule": "Status and tone colours are for marks (dots, icons, borders) only; accompanying text always uses text.primary or text.secondary.",
+    "mutedTextExclusions": [
+      "glass-panel",
+      "selected-choice-card"
+    ],
+    "accentUsageRule": "accent is reserved for marks and focus rings, never for body or link text; use action for interactive text and primary buttons."
+  },
+  "states": [
+    "normal",
+    "hover",
+    "pressed",
+    "focused",
+    "selected",
+    "locked"
+  ],
+  "primitives": {
+    "surface": {
+      "normal": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.hairline",
+        "space": "space.4",
+        "radius": "radius.md"
+      },
+      "hover": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.hairline"
+      },
+      "pressed": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.strong"
+      },
+      "focused": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.focus",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "border": "accent"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "border": "border.hairline"
+      }
+    },
+    "card": {
+      "normal": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "border": "border.hairline",
+        "space": "space.4",
+        "radius": "radius.lg"
+      },
+      "hover": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "border": "border.strong"
+      },
+      "pressed": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "border": "border.strong"
+      },
+      "focused": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "border": "border.focus",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "border": "accent"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "border": "border.hairline"
+      }
+    },
+    "row": {
+      "normal": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.hairline",
+        "space": "space.2",
+        "radius": "radius.sm"
+      },
+      "hover": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "border": "border.hairline"
+      },
+      "pressed": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "border": "border.strong"
+      },
+      "focused": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "border": "border.focus",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "border": "accent"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "border": "border.hairline"
+      }
+    },
+    "button.primary": {
+      "normal": {
+        "background": "action",
+        "text": "action.contrast",
+        "border": "action",
+        "space": "space.3",
+        "radius": "radius.sm"
+      },
+      "hover": {
+        "background": "accent.hover",
+        "text": "action.contrast",
+        "border": "accent.hover"
+      },
+      "pressed": {
+        "background": "action",
+        "text": "action.contrast",
+        "border": "border.strong"
+      },
+      "focused": {
+        "background": "action",
+        "text": "action.contrast",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "action",
+        "text": "action.contrast",
+        "border": "border.focus"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "border": "border.hairline"
+      }
+    },
+    "button.secondary": {
+      "normal": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "border": "border.strong",
+        "space": "space.3",
+        "radius": "radius.sm"
+      },
+      "hover": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "border": "border.strong"
+      },
+      "pressed": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "border": "accent"
+      },
+      "focused": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "border": "accent"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "border": "border.hairline"
+      }
+    },
+    "link": {
+      "normal": {
+        "background": "bg.surface",
+        "text": "action"
+      },
+      "hover": {
+        "background": "bg.surface",
+        "text": "action"
+      },
+      "pressed": {
+        "background": "bg.subtle",
+        "text": "action"
+      },
+      "focused": {
+        "background": "bg.surface",
+        "text": "action",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary"
+      },
+      "locked": {
+        "background": "bg.surface",
+        "text": "text.muted"
+      }
+    },
+    "input": {
+      "normal": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.strong",
+        "space": "space.3",
+        "radius": "radius.sm"
+      },
+      "hover": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "accent"
+      },
+      "pressed": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.focus"
+      },
+      "focused": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.focus",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.focus"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "border": "border.hairline"
+      }
+    },
+    "chip": {
+      "normal": {
+        "background": "bg.elevated",
+        "text": "text.secondary",
+        "border": "border.hairline",
+        "space": "space.2",
+        "radius": "radius.pill"
+      },
+      "hover": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "border": "border.strong"
+      },
+      "pressed": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "border": "accent"
+      },
+      "focused": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "border": "accent"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "border": "border.hairline"
+      }
+    },
+    "badge": {
+      "normal": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "mark": "tone.neutral",
+        "border": "border.hairline",
+        "space": "space.1",
+        "radius": "radius.xs"
+      },
+      "hover": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "mark": "tone.info"
+      },
+      "pressed": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "mark": "tone.info"
+      },
+      "focused": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "mark": "accent"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "mark": "tone.neutral"
+      }
+    },
+    "status-mark": {
+      "normal": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "mark": "tone.neutral"
+      },
+      "hover": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "mark": "tone.info"
+      },
+      "pressed": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "mark": "tone.progress"
+      },
+      "focused": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "mark": "accent"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "mark": "tone.neutral"
+      }
+    },
+    "glass-panel": {
+      "normal": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.hairline",
+        "space": "space.3",
+        "radius": "radius.lg",
+        "opacity": "glass.opacity"
+      },
+      "hover": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "border": "border.strong",
+        "opacity": "glass.opacity"
+      },
+      "pressed": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "border": "border.strong",
+        "opacity": "glass.opacity"
+      },
+      "focused": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "ring": "border.focus",
+        "opacity": "glass.opacity"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "border": "accent",
+        "opacity": "glass.opacity"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "opacity": "glass.opacity"
+      }
+    },
+    "skeleton": {
+      "normal": {
+        "background": "skeleton.fill",
+        "radius": "radius.sm"
+      },
+      "hover": {
+        "background": "skeleton.fill",
+        "radius": "radius.sm"
+      },
+      "pressed": {
+        "background": "skeleton.fill",
+        "radius": "radius.sm"
+      },
+      "focused": {
+        "background": "skeleton.fill",
+        "ring": "border.focus",
+        "radius": "radius.sm"
+      },
+      "selected": {
+        "background": "skeleton.fill",
+        "radius": "radius.sm"
+      },
+      "locked": {
+        "background": "skeleton.fill",
+        "radius": "radius.sm"
+      }
+    },
+    "participant-indicator": {
+      "normal": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "mark": "participant.1",
+        "radius": "radius.pill"
+      },
+      "hover": {
+        "background": "bg.elevated",
+        "text": "text.primary",
+        "mark": "participant.1"
+      },
+      "pressed": {
+        "background": "bg.subtle",
+        "text": "text.primary",
+        "mark": "participant.1"
+      },
+      "focused": {
+        "background": "bg.surface",
+        "text": "text.primary",
+        "mark": "participant.1",
+        "ring": "border.focus"
+      },
+      "selected": {
+        "background": "accent.subtle",
+        "text": "text.primary",
+        "mark": "participant.1"
+      },
+      "locked": {
+        "background": "bg.subtle",
+        "text": "text.secondary",
+        "mark": "participant.1"
+      }
+    },
+    "divider": {
+      "normal": {
+        "background": "border.hairline"
+      },
+      "hover": {
+        "background": "border.strong"
+      },
+      "pressed": {
+        "background": "border.strong"
+      },
+      "focused": {
+        "background": "border.focus"
+      },
+      "selected": {
+        "background": "accent"
+      },
+      "locked": {
+        "background": "border.hairline"
+      }
+    }
+  }
+}
