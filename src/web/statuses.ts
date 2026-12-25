@@ -102,8 +102,14 @@ export function resolveStatusMeta(
   overrideTone?: unknown,
 ): ResolvedStatusMeta {
   const rawValue = typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value);
-  const group = typeof kind === 'string' ? KNOWN_STATUSES[kind] : undefined;
-  const known = group ? group[rawValue] : undefined;
+  const group =
+    typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KNOWN_STATUSES, kind)
+      ? KNOWN_STATUSES[kind]
+      : undefined;
+  const known =
+    group && Object.prototype.hasOwnProperty.call(group, rawValue)
+      ? group[rawValue]
+      : undefined;
 
   if (known) {
     return {
