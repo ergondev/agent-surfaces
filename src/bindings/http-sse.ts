@@ -10,6 +10,11 @@ import type {
   SurfaceSubscribeOptionsV1,
 } from '../contracts/binding.v1.js';
 import type { SurfaceDispatchErrorV1 } from '../core/contracts.js';
+import { isValidFrame, normalizeMutationOutcome } from '../runtime/core.js';
+
+export const DEFAULT_MUTATE_TIMEOUT_MS = 30_000;
+export const DEFAULT_MAX_EVENT_BYTES = 1_048_576; // 1 MiB
+export const MAX_RETRY_AFTER_MS = 300_000; // 5 min (avoids 32-bit setTimeout overflow)
 
 export interface HttpSseBindingOptions {
   /** Base URL for subscribe/mutate/signal endpoints (e.g. `https://api.example.com/surfaces`). */
@@ -26,18 +31,18 @@ export interface HttpSseBindingOptions {
   readonly mutatePath?: string;
   /** Endpoint path for signal requests. Default: `/signal`. */
   readonly signalPath?: string;
-  /** Optional timeout in milliseconds for `mutate` calls. When exceeded, resolves with `outcome: 'unknown'`. */
+  /** Timeout in milliseconds for `mutate` calls (including `headers()`). Default: 30_000. */
   readonly mutateTimeoutMs?: number;
+  /** Maximum buffered size in bytes for a single SSE event. Default: 1_048_576 (1 MiB). */
+  readonly maxEventBytes?: number;
+  /** Fetch redirect mode. Default: `'error'` to prevent leaking auth headers or mutation bodies. */
+  readonly redirect?: RequestRedirect;
 }
 
-const VALID_FRAME_TYPES = new Set([
-  'snapshot',
-  'delta',
-  'link',
-  'lost',
-  'complete',
-  'error',
-]);
+export interface ParseSseStreamOptions {
+  /** Maximum buffered size in bytes for a single SSE event. Default: 1_048_576 (1 MiB). */
+  readonly maxEventBytes?: number;
+}
 
 function joinUrl(baseUrl: string, path: string): string {
   const base = baseUrl.endsWith('/') ? baseUrl.slice(0, -1) : baseUrl;
@@ -49,16 +54,21 @@ function isRetryableStatus(status: number): boolean {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
+function clampRetryAfterMs(ms: number): number {
+  if (!Number.isFinite(ms) || ms < 0) return 0;
+  return Math.min(MAX_RETRY_AFTER_MS, Math.round(ms));
+}
+
 function parseRetryAfterMs(response: Response): number | undefined {
   const raw = response.headers.get('retry-after');
   if (!raw) return undefined;
   const seconds = Number(raw.trim());
   if (Number.isFinite(seconds) && seconds >= 0) {
-    return Math.round(seconds * 1000);
+    return clampRetryAfterMs(seconds * 1000);
   }
   const dateMs = Date.parse(raw);
   if (Number.isFinite(dateMs)) {
-    return Math.max(0, dateMs - Date.now());
+    return clampRetryAfterMs(Math.max(0, dateMs - Date.now()));
   }
   return undefined;
 }
@@ -67,22 +77,42 @@ function makeError(code: string, message: string, retryable?: boolean): SurfaceD
   return retryable === undefined ? { code, message } : { code, message, retryable };
 }
 
-function isFrame(value: unknown): value is SurfaceFrameV1 {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    !Array.isArray(value) &&
-    typeof (value as { type?: unknown }).type === 'string' &&
-    VALID_FRAME_TYPES.has((value as { type: string }).type)
-  );
+function makeAbortError(): Error {
+  const err = new Error('Operation timed out');
+  err.name = 'AbortError';
+  return err;
 }
 
 async function resolveHeaders(
   headersOption: HttpSseBindingOptions['headers'],
+  signal?: AbortSignal,
 ): Promise<Record<string, string>> {
   if (!headersOption) return {};
-  const resolved = typeof headersOption === 'function' ? await headersOption() : headersOption;
-  return { ...resolved };
+  if (typeof headersOption !== 'function') {
+    return { ...headersOption };
+  }
+  if (!signal) {
+    return { ...(await headersOption()) };
+  }
+  if (signal.aborted) {
+    throw makeAbortError();
+  }
+  return new Promise<Record<string, string>>((resolve, reject) => {
+    const onAbort = () => reject(makeAbortError());
+    signal.addEventListener('abort', onAbort, { once: true });
+    Promise.resolve()
+      .then(() => headersOption())
+      .then(
+        (resolved) => {
+          signal.removeEventListener('abort', onAbort);
+          resolve({ ...resolved });
+        },
+        (err) => {
+          signal.removeEventListener('abort', onAbort);
+          reject(err);
+        },
+      );
+  });
 }
 
 async function readErrorBody(response: Response): Promise<SurfaceDispatchErrorV1> {
@@ -130,65 +160,103 @@ async function readErrorBody(response: Response): Promise<SurfaceDispatchErrorV1
 
 /**
  * Parses an SSE byte stream into complete `data:` payload strings.
- * Ignores comment lines (`:`) and handles `\r\n`, `\n`, and `\r` line endings.
+ * - Ignores comment lines (`:`) and handles `\r\n`, `\n`, and `\r` line endings across chunks.
+ * - Scans newly appended characters only (O(n) total time).
+ * - Enforces `maxEventBytes` per event (default 1 MiB).
+ * - Drops incomplete events at EOF so truncated streams trigger `lost` instead of `INVALID_FRAME`.
  */
 export async function* parseSseStream(
   body: ReadableStream<Uint8Array>,
+  options: ParseSseStreamOptions = {},
 ): AsyncGenerator<string, void, undefined> {
+  const maxEventBytes = options.maxEventBytes ?? DEFAULT_MAX_EVENT_BYTES;
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
+  let pendingCr = false;
   let dataLines: string[] = [];
+  let eventBytes = 0;
 
   const flushEvent = (): string | null => {
     if (dataLines.length === 0) return null;
     const payload = dataLines.join('\n');
     dataLines = [];
+    eventBytes = 0;
     return payload;
+  };
+
+  const processLine = (line: string): string | null => {
+    if (line === '') {
+      return flushEvent();
+    }
+    if (line.startsWith(':')) {
+      return null;
+    }
+    if (line.startsWith('data:')) {
+      const raw = line.slice(5);
+      const piece = raw.startsWith(' ') ? raw.slice(1) : raw;
+      eventBytes += piece.length + 1;
+      if (eventBytes > maxEventBytes) {
+        throw new Error(`SSE event exceeded maximum size of ${maxEventBytes} bytes`);
+      }
+      dataLines.push(piece);
+    }
+    return null;
   };
 
   try {
     while (true) {
       const { value, done } = await reader.read();
       if (done) {
-        buffer += decoder.decode();
+        // Flush any remaining UTF-8 bytes from the decoder, but do NOT emit an
+        // incomplete event that was cut off without a trailing blank line.
+        decoder.decode();
         break;
       }
-      buffer += decoder.decode(value, { stream: true });
+      const chunk = decoder.decode(value, { stream: true });
+      if (chunk.length === 0) continue;
 
-      while (true) {
-        const nlIndex = buffer.search(/\r\n|\r|\n/);
-        if (nlIndex < 0) break;
-        const line = buffer.slice(0, nlIndex);
-        const delim =
-          buffer[nlIndex] === '\r' && buffer[nlIndex + 1] === '\n' ? 2 : 1;
-        buffer = buffer.slice(nlIndex + delim);
+      let start = 0;
+      if (pendingCr) {
+        pendingCr = false;
+        if (chunk.charCodeAt(0) === 10 /* \n */) {
+          start = 1;
+        }
+      }
 
-        if (line === '') {
-          const event = flushEvent();
+      for (let i = start; i < chunk.length; i++) {
+        const code = chunk.charCodeAt(i);
+        if (code === 10 /* \n */ || code === 13 /* \r */) {
+          const line = buffer + chunk.slice(start, i);
+          buffer = '';
+          const event = processLine(line);
           if (event !== null) yield event;
-          continue;
-        }
-        if (line.startsWith(':')) {
-          // Keep-alive / comment line.
-          continue;
-        }
-        if (line.startsWith('data:')) {
-          const raw = line.slice(5);
-          dataLines.push(raw.startsWith(' ') ? raw.slice(1) : raw);
+          if (code === 13 /* \r */) {
+            if (i + 1 < chunk.length) {
+              if (chunk.charCodeAt(i + 1) === 10 /* \n */) i++;
+            } else {
+              pendingCr = true;
+            }
+          }
+          start = i + 1;
         }
       }
-    }
 
-    if (buffer.length > 0) {
-      if (buffer.startsWith('data:')) {
-        const raw = buffer.slice(5);
-        dataLines.push(raw.startsWith(' ') ? raw.slice(1) : raw);
+      if (start < chunk.length) {
+        const tail = chunk.slice(start);
+        buffer += tail;
+        if (buffer.length + eventBytes > maxEventBytes) {
+          throw new Error(`SSE event exceeded maximum size of ${maxEventBytes} bytes`);
+        }
       }
     }
-    const tail = flushEvent();
-    if (tail !== null) yield tail;
+    // Intentionally drop any unterminated event at EOF (H1).
   } finally {
+    try {
+      await reader.cancel();
+    } catch {
+      // Ignore cancellation errors on already-closed or errored streams.
+    }
     reader.releaseLock();
   }
 }
@@ -198,6 +266,9 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
   const subscribeUrl = joinUrl(options.baseUrl, options.subscribePath ?? '/subscribe');
   const mutateUrl = joinUrl(options.baseUrl, options.mutatePath ?? '/mutate');
   const signalUrl = joinUrl(options.baseUrl, options.signalPath ?? '/signal');
+  const mutateTimeoutMs = options.mutateTimeoutMs ?? DEFAULT_MUTATE_TIMEOUT_MS;
+  const maxEventBytes = options.maxEventBytes ?? DEFAULT_MAX_EVENT_BYTES;
+  const redirectMode: RequestRedirect = options.redirect ?? 'error';
 
   return {
     subscribe(
@@ -214,12 +285,16 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
         if (frame.type === 'lost' || frame.type === 'complete' || (frame.type === 'error' && frame.fatal)) {
           ended = true;
         }
-        observer(frame);
+        try {
+          observer(frame);
+        } catch {
+          // Observer exceptions must never abort the stream cleanup or leave state unsettled.
+        }
       };
 
       void (async () => {
         try {
-          const headers = await resolveHeaders(options.headers);
+          const headers = await resolveHeaders(options.headers, controller.signal);
           if (closed) return;
           const payload: Record<string, unknown> = { ref };
           if (subOptions?.cursor !== undefined) payload['cursor'] = subOptions.cursor;
@@ -234,6 +309,7 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
             },
             body: JSON.stringify(payload),
             signal: controller.signal,
+            redirect: redirectMode,
           });
 
           if (closed) return;
@@ -254,7 +330,7 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
             return;
           }
 
-          for await (const raw of parseSseStream(response.body)) {
+          for await (const raw of parseSseStream(response.body, { maxEventBytes })) {
             if (closed || ended) return;
             let parsed: unknown;
             try {
@@ -266,18 +342,23 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
                 error: makeError('INVALID_FRAME', 'Received malformed JSON in SSE frame', false),
                 fatal: true,
               });
+              controller.abort();
               return;
             }
-            if (!isFrame(parsed)) {
+            if (!isValidFrame(parsed)) {
               emit({
                 type: 'error',
                 error: makeError('INVALID_FRAME', 'Received unknown frame shape in SSE stream', false),
                 fatal: true,
               });
+              controller.abort();
               return;
             }
             emit(parsed);
-            if (ended) return;
+            if (ended) {
+              controller.abort();
+              return;
+            }
           }
 
           // Stream ended without `complete` -> `lost` per contract.
@@ -286,7 +367,7 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
           }
         } catch (err) {
           if (closed || ended) return;
-          if (err instanceof Error && err.name === 'AbortError') return;
+          if (err instanceof Error && err.name === 'AbortError' && closed) return;
           emit({ type: 'lost' });
         }
       })();
@@ -306,12 +387,12 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
     ): Promise<SurfaceMutationResultV1> {
       const controller = new AbortController();
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      if (options.mutateTimeoutMs !== undefined && options.mutateTimeoutMs > 0) {
-        timeoutId = setTimeout(() => controller.abort(), options.mutateTimeoutMs);
+      if (mutateTimeoutMs > 0) {
+        timeoutId = setTimeout(() => controller.abort(), Math.min(mutateTimeoutMs, MAX_RETRY_AFTER_MS));
       }
 
       try {
-        const headers = await resolveHeaders(options.headers);
+        const headers = await resolveHeaders(options.headers, controller.signal);
         const body: Record<string, unknown> = { mutation };
         if (on !== undefined) body['on'] = on;
 
@@ -324,6 +405,7 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
           },
           body: JSON.stringify(body),
           signal: controller.signal,
+          redirect: redirectMode,
         });
 
         if (!response.ok) {
@@ -355,7 +437,18 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
             actionId: mutation.actionId,
           };
         }
-        return parsed as SurfaceMutationResultV1;
+        const obj = parsed as Record<string, unknown>;
+        const rawOutcome = obj['outcome'];
+        const outcome = normalizeMutationOutcome(rawOutcome);
+        if (rawOutcome !== outcome) {
+          return {
+            ok: false,
+            outcome: 'unknown',
+            error: makeError('INVALID_RESPONSE', 'Mutate response had missing or invalid outcome', true),
+            actionId: mutation.actionId,
+          };
+        }
+        return obj as unknown as SurfaceMutationResultV1;
       } catch (err) {
         const isTimeout = err instanceof Error && err.name === 'AbortError';
         return {
@@ -384,6 +477,7 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
               ...headers,
             },
             body: JSON.stringify({ ref, value }),
+            redirect: redirectMode,
           });
         } catch {
           // Signals are best-effort; loss is harmless.

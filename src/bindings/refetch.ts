@@ -49,6 +49,14 @@ export function createRefetchBinding(options: RefetchBindingOptions): SurfaceDat
       const controller = new AbortController();
       let closed = false;
 
+      const notify = (frame: SurfaceFrameV1): void => {
+        try {
+          observer(frame);
+        } catch {
+          // Observer exceptions must not break stream cleanup or retry emission.
+        }
+      };
+
       void (async () => {
         try {
           const context: {
@@ -75,12 +83,12 @@ export function createRefetchBinding(options: RefetchBindingOptions): SurfaceDat
                   seq: snap.seq,
                   value: snap.value,
                 };
-          observer(snapshotFrame);
+          notify(snapshotFrame);
           if (closed) return;
-          observer({ type: 'complete' });
+          notify({ type: 'complete' });
         } catch (err) {
           if (closed) return;
-          if (err instanceof Error && err.name === 'AbortError') return;
+          if (err instanceof Error && err.name === 'AbortError' && closed) return;
           const classified = classifyReadError ? classifyReadError(err) : null;
           if (classified) {
             const errorFrame: SurfaceFrameV1 =
@@ -96,10 +104,13 @@ export function createRefetchBinding(options: RefetchBindingOptions): SurfaceDat
                     error: classified.error,
                     fatal: classified.fatal,
                   };
-            observer(errorFrame);
+            notify(errorFrame);
+            if (!classified.fatal && !closed) {
+              notify({ type: 'lost' });
+            }
             return;
           }
-          observer({ type: 'lost' });
+          notify({ type: 'lost' });
         }
       })();
 
