@@ -197,7 +197,7 @@ export class ThreadDemo {
     const { transcript = 0, events = 0 } = this.window?.jump ?? {};
     return h(
       'p',
-      { class: 'meter on-canvas', role: 'status' },
+      { class: 'meter', role: 'status' },
       mark(transcript === 0 ? 'check' : 'cross', transcript === 0 ? 'success' : 'danger'),
       h('strong', null, `Transcript moved by ${transcript} px`),
       h('span', null, events > 0 ? `in ${events} ${events === 1 ? 'event' : 'events'}, measured on each row.` : 'Add a message to measure it.'),
@@ -240,7 +240,7 @@ export function deliveryPage(): Page {
     ...base,
     path: 'messages/delivery',
     title: 'Message delivery',
-    summary: 'Put a message into any state, and look where it stands. No row of the transcript moves.',
+    summary: 'Put a message into any state, and look where it stands. No row moves.',
     ...history({ '0.2.0': 'One large window, six states with their own place, and buttons to build any combination.', '0.1.0': FIRST }),
     rules: [
       'A queued message waits for its own turn. It stands in the quiet tray above the composer.',
@@ -255,9 +255,10 @@ export function deliveryPage(): Page {
       demo.ready(ctx);
       return [demo.adders(), h('div', { class: 'bench-pair', 'data-k': 'pair' }, demo.movers(), demo.times())];
     },
+    measured: () => demo.meter(),
     stage({ view }) {
       asks = view.props['approval'] === 'true';
-      return h('div', { class: 'shown' }, demo.meter(), demo.place());
+      return demo.place();
     },
     after(stage, ctx) {
       const was = stage.querySelector('.ask') !== null;

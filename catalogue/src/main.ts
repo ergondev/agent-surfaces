@@ -443,7 +443,7 @@ const fitStyle = ({ scale, tall, around }: Fit): Record<string, string> => ({
   ...(around === null ? {} : { '--around': `${around}px` }),
 });
 
-function canvas(page: Page, ctx: Ctx, look: TokenMap): HTMLElement {
+function canvas(page: Page, ctx: Ctx, look: TokenMap, line: Child = null): HTMLElement {
   const frame = FRAMES[view.frame],
     fit = fits.get(page.path),
     phone = view.frame === 'mobile';
@@ -452,6 +452,7 @@ function canvas(page: Page, ctx: Ctx, look: TokenMap): HTMLElement {
     'div',
     { class: 'canvas', 'data-k': 'canvas' },
     h('p', { class: 'as-caption on-canvas' }, `${frame.label}${view.frame === 'tv' ? ', seen from three metres' : ''}${width ? `, ${width} px wide` : ''}${fit && fit.scale < 0.995 ? `, shown at ${Math.round(fit.scale * 100)}%` : ''}`),
+    line ? h('div', { class: 'on-canvas', 'data-k': 'measured' }, line) : null,
     h(
       'div',
       { class: 'room', 'data-room': page.path, style: fit ? fitStyle(fit) : {} },
@@ -484,15 +485,17 @@ const gapOf = (page: Page): Child => (page.gaps ? h('p', { class: 'gap', 'data-k
 
 function studio(page: Page, ctx: Ctx, look: TokenMap, bench: Child): HTMLElement {
   const states = stateSwitch(page, ctx),
-    tools = page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo', 'data-k': 'tools' }, page.tools(ctx)) : null;
+    tools = page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo', 'data-k': 'tools' }, page.tools(ctx)) : null,
+    line = page.measured?.(ctx) ?? null,
+    beside = wide.matches ? line : null;
   return h(
     'div',
     { class: 'page', 'data-k': `studio-${page.path}`, 'data-page': page.path },
     // The buttons share a line with the states or with the name, so the surface gets the height.
-    h('div', { class: 'page-top', 'data-k': 'top' }, headOf(page, 'h1'), states ? null : tools),
+    h('div', { class: 'page-top', 'data-k': 'top' }, headOf(page, 'h1'), states ? null : tools, beside),
     states ? h('div', { class: 'page-bar', 'data-k': 'bar' }, states, tools) : null,
     bench ? h('div', { class: 'bench bench-row-only', 'data-k': 'bench' }, bench) : null,
-    canvas(page, ctx, look),
+    canvas(page, ctx, look, beside ? null : line),
     page.below ? h('div', { class: 'below', 'data-k': 'below' }, page.below(ctx)) : null,
     h('div', { class: 'below', 'data-k': 'more' }, gapOf(page), page.rules ? details(`${page.path}/rules`, 'Rules', false, () => h('ul', { class: 'rules' }, page.rules?.map((rule) => h('li', null, inline(rule))))) : null, snippetsOf(page, ctx, false)),
   );
@@ -505,7 +508,7 @@ function section(page: Page, ctx: Ctx, look: TokenMap): HTMLElement {
     { class: 'page chapter-part', 'data-k': `docs-${page.path}`, 'data-page': page.path, 'aria-label': page.title },
     headOf(page, 'h2'),
     page.rules ? h('ul', { class: 'rules', 'data-k': 'rules' }, page.rules.map((rule) => h('li', null, inline(rule)))) : null,
-    h('div', { class: 'play', 'data-k': 'play' }, page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo', 'data-k': 'tools' }, page.tools(ctx)) : null, stateSwitch(page, ctx), page.panel ? h('div', { class: 'bench bench-row-only', 'data-k': 'bench' }, page.panel(ctx)) : null, canvas(page, ctx, look)),
+    h('div', { class: 'play', 'data-k': 'play' }, page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo', 'data-k': 'tools' }, page.tools(ctx)) : null, stateSwitch(page, ctx), page.panel ? h('div', { class: 'bench bench-row-only', 'data-k': 'bench' }, page.panel(ctx)) : null, canvas(page, ctx, look, page.measured?.(ctx))),
     props ? details(`${page.path}/props`, 'Change the props', false, () => h('div', { class: 'prop-grid' }, props)) : null,
     snippetsOf(page, ctx, true),
     page.below ? h('div', { class: 'below', 'data-k': 'below' }, page.below(ctx)) : null,

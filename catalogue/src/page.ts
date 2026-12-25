@@ -53,6 +53,8 @@ export interface Page {
   tools?(ctx: Ctx): Child;
   /** More controls of this page. They stand in the inspector when it is open, and above the frame when it is not. */
   panel?(ctx: Ctx): Child;
+  /** One line that says what the page measures now. A wide studio shows it beside the name, so the surface gets the height. Everywhere else it stands on the canvas, above the frame. */
+  measured?(ctx: Ctx): Child;
   /** Inside the frame, on the neutral canvas. Each preview is an `item` or a surface with its own ground, and each word around it has the class `on-canvas`. */
   stage(ctx: Ctx): Child;
   /** Under the frame, with the tokens of the studio. */

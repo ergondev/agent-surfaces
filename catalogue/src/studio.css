@@ -235,6 +235,9 @@ body {
   gap: var(--as-space-2) var(--as-space-6);
 }
 .page-top > .page-head { flex: 1 1 24rem; }
+/* What the page measures now. Its box has one width for each text, so a new text never changes the height of the window below. */
+.page-top > .meter { flex: 0 1 26.5rem; color: var(--as-text-secondary); }
+.page-top > .meter > strong { color: var(--as-text-primary); }
 .page-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--as-space-2) var(--as-space-6); }
 .page-head { display: grid; gap: var(--as-space-1); }
 .page-name {
@@ -555,9 +558,9 @@ body {
 /* A page with a thread in its real size. The window takes the height that is left, so a person sees the composer without a scroll. */
 #app[data-fills] { --least: 25rem; }
 /* The screen of a laptop is low, so the words around the window make room for it. The guide has the same words. */
-@media (max-height: 56rem) {
+@media (max-height: 60rem) {
   #app[data-fills] .page { gap: var(--as-space-2); padding-block-start: var(--as-space-2); }
   #app[data-fills] .page-top { align-items: center; }
   #app[data-fills] :is(.page-head > p, .canvas > .on-canvas) { display: none; }
-  #app[data-fills] .canvas { padding-block: var(--as-space-3); }
+  #app[data-fills] .canvas { padding-block: var(--as-space-2); }
 }
