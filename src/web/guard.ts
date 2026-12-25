@@ -27,8 +27,8 @@ import {
  * the draft, in the same draw and from the same old value to the same new one.
  *
  * A press sends what the person sees. So a copy gets the newest value of its draft, also when the
- * host still draws an older one. A commit is different: its text can belong to the record that the
- * host draws. So only the host brings the other values of a commit up to date.
+ * host still draws an older one. Only a choice is different in a commit: the person can pick another
+ * record before the host draws it, and the edit belongs to the record on the screen.
  */
 
 export type Actions = readonly Action[];
@@ -40,7 +40,10 @@ interface Copy {
   readonly path: Path;
   /** The id of the draft. */
   readonly id: string;
-  /** False after one move from "on" to "off" or back, because another value can do the same by chance. */
+  /**
+   * False after one move from "on" to "off" or back, because another value can do the same by chance.
+   * A value with a name of the draft is a copy for sure.
+   */
   readonly isSure: boolean;
 }
 
@@ -96,7 +99,7 @@ function compareActions(
     if (WEIGHT[next] > WEIGHT[change]) change = next;
   };
 
-  const noteCopy = (found: readonly Follower[], path: Path) => {
+  const noteCopy = (found: readonly Follower[], path: Path, name: string) => {
     const lastBy = (by: Author) =>
       found.reduce((last, { shownBy, shownAt }) => (shownBy === by ? Math.max(last, shownAt) : last), -Infinity);
     const typed = lastBy('person');
@@ -107,11 +110,11 @@ function compareActions(
     if (found.some((other) => other.id !== id)) {
       isUnclear = true;
     } else if (found.some(({ by }) => by !== 'host')) {
-      copies.push({ path, id, isSure: found.some(({ isSure }) => isSure) });
+      copies.push({ path, id, isSure: isNamedAfter(id, name) || found.some(({ isSure }) => isSure) });
     }
   };
 
-  const compareValue = (a: Json | undefined, b: Json | undefined, path: Path): void => {
+  const compareValue = (a: Json | undefined, b: Json | undefined, path: Path, name: string): void => {
     if (isSameData(a, b)) {
       return;
     }
@@ -119,16 +122,18 @@ function compareActions(
     // An empty text and no value are the same text. The person can type a letter and remove it.
     const found = from !== draftText(b) || from === NO_TEXT ? follow(a, b) : [];
     if (found.length > 0) {
-      noteCopy(found, path);
+      noteCopy(found, path, name);
     } else if (path.length > MAX_DEPTH) {
       raise('swap');
     } else if (Array.isArray(a) && Array.isArray(b) && a.length === b.length) {
-      a.forEach((item, i) => compareValue(item, b[i], [...path, i]));
+      a.forEach((item, i) => compareValue(item, b[i], [...path, i], ''));
     } else if ((isObj(a) && (isObj(b) || isMissing(b))) || (isMissing(a) && isObj(b))) {
       // The state can hold no object yet. Then each value in the new object must have a reason.
       const names = new Set([a, b].flatMap((value) => (isObj(value) ? Object.keys(value) : [])));
       if (names.size === 0) raise('swap');
-      for (const name of names) compareValue(ownValue(a, name), ownValue(b, name), [...path, name]);
+      for (const member of names) {
+        compareValue(ownValue(a, member), ownValue(b, member), [...path, member], member);
+      }
     } else {
       raise('swap');
     }
@@ -143,7 +148,7 @@ function compareActions(
         return;
       }
       if (!isSameData(a.revision, b.revision)) raise('renewed');
-      a.values.forEach(([path, value], at) => compareValue(value, b.values[at]?.[1], path));
+      a.values.forEach(({ path, name, value }, at) => compareValue(value, b.values[at]?.value, path, name));
     });
   }
   return { change, typedAt, writtenAt, copies, isUnclear };
@@ -186,15 +191,28 @@ interface ActionParts {
   /** What the action is and where it goes. This never follows a draft. */
   readonly fixed: unknown;
   readonly revision: Json | undefined;
-  readonly values: readonly (readonly [Path, Json | undefined])[];
+  readonly values: readonly {
+    readonly path: Path;
+    /** The last name of the place that gets the value. The payload itself has no name. */
+    readonly name: string;
+    readonly value: Json | undefined;
+  }[];
 }
+
+const lastName = (path: readonly unknown[] | null): string => String(path?.[path.length - 1] ?? '');
+
+/** For example `title` for a draft at `/local/title`. */
+const isNamedAfter = (id: string, name: string): boolean =>
+  name !== '' && (parseInternalPointer(id)?.includes(name) ?? false);
 
 function splitAction(action: Action, index: number): ActionParts {
   if ('set' in action) {
     return {
       fixed: { set: action.set.map(({ path }) => path), holes: action.holes },
       revision: undefined,
-      values: action.set.map(({ value }, i) => [[index, 'set', i, 'value'], value] as const),
+      values: action.set.map(({ path, value }, i) => ({
+        path: [index, 'set', i, 'value'], name: lastName(parseInternalPointer(path)), value,
+      })),
     };
   }
   const { payload, optimistic = [], expect, ...rest } = action;
@@ -206,8 +224,10 @@ function splitAction(action: Action, index: number): ActionParts {
     },
     revision: expect?.revision,
     values: [
-      [[index, 'payload'], payload] as const,
-      ...optimistic.map(({ value }, i) => [[index, 'optimistic', i, 'value'], value] as const),
+      { path: [index, 'payload'], name: '', value: payload },
+      ...optimistic.map(({ path, value }, i) => ({
+        path: [index, 'optimistic', i, 'value'], name: lastName(path), value,
+      })),
     ],
   };
 }
@@ -249,76 +269,83 @@ const sendsValue = (actions: Actions): boolean =>
       action.holes?.some(({ at, from }) => at.startsWith('/payload') && from.startsWith('/value')),
   );
 
-/** This value, or a value inside it, has one of these texts. `canMiss`: a value can be left out. */
-function mayHold(value: Json | undefined, texts: readonly string[], canMiss: boolean, depth = 0): boolean {
-  if (value === undefined || depth > MAX_DEPTH) {
-    return false;
-  }
-  if (texts.includes(draftText(value))) {
-    return true;
-  }
-  if (value === null || typeof value !== 'object') {
-    return false;
-  }
-  return (
-    (canMiss && !Array.isArray(value)) ||
-    Object.values(value).some((item) => mayHold(item, texts, canMiss, depth + 1))
-  );
+/** A value of an action that has the old text of a draft. So it can be a copy of this draft. */
+interface OldText {
+  readonly path: Path;
+  readonly isNamed: boolean;
+  /** Many values are empty or "on" by chance. So only the name counts for them. */
+  readonly isCommon: boolean;
+  /** The host gets it. Any other one goes into the local state. */
+  readonly isSent: boolean;
 }
 
 /**
- * One of the values that this action sends can be a copy of a draft with one of these texts. The
- * resolver leaves out a value that the local state does not hold yet, and `canMiss` counts that too.
+ * Look for these texts in the actions, but not at the place where they store the draft itself, and
+ * not where the event puts its own value.
  */
-const mayCopy = (actions: Actions, id: string, texts: readonly string[], canMiss: boolean): boolean =>
-  actions.some((action, i) =>
-    splitAction(action, i).values.some(([, value], at) => {
-      const isTarget =
-        'set' in action &&
-        (action.set[at]?.path === id || action.holes?.some((hole) => hole.at === `/set/${at}/value`));
-      return !isTarget && mayHold(value, texts, canMiss && texts.includes(NO_TEXT));
-    }),
-  );
-
-/**
- * Put the last text of a control in its own commit when no later draw can show its place.
- *
- * A value has this place when it is the old text and has a name of the draft, for example `title` for
- * `/local/title`. When another value is the old text too, it can be the id of the record or the text
- * to compare with, so nobody can tell which one is the copy. Null when the place is not certain.
- */
-export function fillOwnCopy(actions: Actions, unclear: readonly Unclear[]): Actions | null {
-  const own = unclear.find(({ isOwn }) => isOwn);
-  if (!own) {
-    return actions;
-  }
-  const names = new Set(parseInternalPointer(own.id));
-  const places: { readonly path: Path; readonly isNamed: boolean; readonly isEmpty: boolean }[] = [];
-  const visit = (value: Json | undefined, path: Path, name: string): void => {
+function findTexts(
+  actions: Actions,
+  id: string,
+  texts: readonly string[],
+): { readonly found: readonly OldText[]; readonly hasObject: boolean } {
+  const names = new Set(parseInternalPointer(id));
+  const found: OldText[] = [];
+  let hasObject = false;
+  let holes: readonly (readonly string[] | null)[] = [];
+  const isHole = ([, ...place]: Path): boolean =>
+    holes.some((hole) => hole?.length === place.length && hole.every((name, i) => name === String(place[i])));
+  const visit = (value: Json | undefined, path: Path, name: string, isSent: boolean): void => {
     if (value === undefined || path.length > MAX_DEPTH) return;
     const text = draftText(value);
-    if (own.texts.includes(text)) {
-      places.push({ path, isNamed: names.has(name), isEmpty: text === NO_TEXT });
+    hasObject ||= isObj(value);
+    if (isHole(path)) {
+      return;
+    }
+    if (texts.includes(text)) {
+      // An action without a payload can have null there. Any other value is there for a reason.
+      const isWhole = isSent && path.length === 2 && value !== null;
+      found.push({ path, isNamed: names.has(name), isCommon: isFlag(text) && !isWhole, isSent });
     } else if (Array.isArray(value)) {
-      value.forEach((item, i) => visit(item, [...path, i], ''));
+      value.forEach((item, i) => visit(item, [...path, i], '', isSent));
     } else if (isObj(value)) {
-      Object.keys(value).forEach((member) => visit(value[member], [...path, member], member));
+      Object.keys(value).forEach((name) => visit(value[name], [...path, name], name, isSent));
     }
   };
   actions.forEach((action, i) => {
-    if ('set' in action) return;
-    visit(action.payload, [i, 'payload'], '');
-    action.optimistic?.forEach(({ path, value }, at) =>
-      visit(value, [i, 'optimistic', at, 'value'], String(path[path.length - 1])),
-    );
+    holes = action.holes?.map(({ at }) => parseInternalPointer(at)) ?? [];
+    splitAction(action, i).values.forEach(({ path, name, value }, at) => {
+      const isTarget = 'set' in action && action.set[at]?.path === id;
+      if (!isTarget) visit(value, path, name, !('set' in action));
+    });
   });
-  // Many values are empty by chance, so only the name counts for them.
-  const withText = places.filter(({ isEmpty }) => !isEmpty);
-  const found = withText.length > 0 ? withText : places.filter(({ isNamed }) => isNamed);
-  return found.length > 0 && found.every(({ isNamed }) => isNamed)
-    ? found.reduce((next, { path }) => setAt(next, path, own.value) as Actions, actions)
-    : null;
+  return { found, hasObject };
 }
+
+/**
+ * The places of a draft in an action that the host still draws with the old text of this draft.
+ *
+ * A value has such a place when it is the old text and has a name of the draft, for example `title`
+ * for `/local/title`. When another value is the old text too, it can be the id of the record or the
+ * text to compare with, so nobody can tell which one is the copy. Null when no place is certain.
+ */
+export function findPlaces(
+  actions: Actions,
+  id: string,
+  texts: readonly string[],
+  isOther: (path: Path) => boolean = () => false,
+): readonly Path[] | null {
+  const found = findTexts(actions, id, texts).found.filter(
+    ({ path, isNamed, isCommon, isSent }) => isSent && (isNamed || !isCommon) && !isOther(path),
+  );
+  return found.length > 0 && found.every(({ isNamed }) => isNamed) ? found.map(({ path }) => path) : null;
+}
+
+export const fillPlaces = (actions: Actions, places: readonly Path[], value: Json): Actions =>
+  places.reduce((next, path) => setAt(next, path, value) as Actions, actions);
+
+/** Put the last value of each draft in the action when no later draw can show its places. */
+export const fillCopies = (actions: Actions, unclear: readonly Unclear[]): Actions =>
+  unclear.reduce((next, { places, value }) => fillPlaces(next, places ?? [], value), actions);
 
 // ---------------------------------------------------------------- the guards of a surface
 
@@ -377,10 +404,12 @@ export interface Unclear {
   readonly isOwn: boolean;
   /** The value of the draft at the time of the press. */
   readonly value: Json;
-  /** What a copy still shows, from `draftText`. */
-  readonly texts: readonly string[];
-  /** The action holds the older value. `maybe`: it holds an empty or an "on" value, and many are that. */
-  readonly older: 'no' | 'maybe' | 'yes';
+  /** The action still sends the older value, as far as anybody can tell. */
+  readonly isOlder: boolean;
+  /** The certain places of the older value in the action, or null. */
+  readonly places: readonly Path[] | null;
+  /** This value is a choice of another control, and the event is an edit. It can be another record. */
+  readonly isChoice: boolean;
   /** An older press took this value away, and the person gave no new one before this press. */
   readonly isGone: boolean;
 }
@@ -398,6 +427,9 @@ export type Verdict =
 
 const NOTHING: Verdict = { refused: null, actions: null, holds: [], unclear: [] };
 
+/** The controls that can show another record. */
+const CHOICES = new Set(['list', 'select', 'tabs']);
+
 export interface PressRequest {
   /** This event is the release of a press that started with `begin`. */
   readonly held?: boolean | undefined;
@@ -411,12 +443,15 @@ export interface PressRequest {
   readonly press?: Press | undefined;
   /** What the control itself shows at the time of the press. Its own events send this. */
   readonly shown?: Json | undefined;
+  /** The person gives the control a value, and the host gets a message about it. */
+  readonly isEdit?: boolean | undefined;
   /** This press waited for a draw. */
   readonly older?: OlderPress | undefined;
 }
 
 /** What a press was at its own time. */
 export interface OlderPress {
+  readonly isEdit: boolean;
   readonly actions: Actions;
   readonly unclear: readonly Unclear[];
   /** The drafts that show another value since then. */
@@ -639,7 +674,7 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
 
   /** Put the newest value of each draft in the actions, because that is what the person sees. */
   const bringUpToDate = (key: string, event: string, slot: Slot, request: PressRequest): Verdict => {
-    const { shown, older, immediate = false } = request;
+    const { shown, older, immediate = false, isEdit = false } = request;
     if (!slot.actions) {
       return NOTHING;
     }
@@ -655,17 +690,23 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
       const newest = newestOf(draft);
       const then = older?.unclear.find((item) => item.id === id);
       const isOwn = id === own;
-      if (!isSure || (event === 'commit' && !isOwn)) {
+      if (!isSure || (isEdit && !isOwn && isChoice(draft))) {
         const wanted = then ? draftText(then.value) : newest?.storedText;
-        if (draft && newest && drawnOf(draft).storedText !== wanted) open.add(id);
+        // An edit goes on waiting when the control shows the older value of the host again.
+        const isOpen = newest !== undefined || (isEdit && then !== undefined);
+        if (draft && isOpen && drawnOf(draft).storedText !== wanted) open.add(id);
         continue;
       }
       holds.add(id);
+      const before = then ? then.value : older && valueAt(older.actions, path);
+      // The control shows the older value of the host again, but the answer to the person can still come.
+      const isOpen =
+        isEdit && older && draft && !newest && !drafts.isPassed(draft, draftText(before));
       let value: Json | undefined = newest?.stored;
       if (isOwn && shown !== undefined) {
         value = shown;
-      } else if (older?.changed.has(id)) {
-        value = then ? then.value : valueAt(older.actions, path);
+      } else if (older?.changed.has(id) || isOpen) {
+        value = before;
       } else if (!newest) {
         value = valueAt(old, path);
       }
@@ -690,11 +731,35 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
     /** The draft moved while this action was here, so the action shows if it holds a copy. */
     const isAnswered = (id: string): boolean =>
       holds.has(id) || (!open.has(id) && (drafts.withId(id)?.movedIn ?? -1) > slot.since);
+    /** The same for an older press. Later draws can also show its value in another way. */
+    const isOver = ({ id, isOwn, isGone, value, isChoice: isOtherRecord }: Unclear, by: OlderPress): boolean => {
+      const draft = drafts.withId(id);
+      if (isAnswered(id) || by.isElsewhere || !draft) {
+        return isAnswered(id) || (by.isElsewhere && isOtherRecord);
+      }
+      // The host shows another value for good, so an edit takes that one. Only its own text stays.
+      const text = draftText(value);
+      const isPassed = by.isEdit && !isOwn && drafts.isPassed(draft, text);
+      return isPassed || (!isGone && isDrawn(draft, text, old));
+    };
     const unclear = older
-      ? older.unclear.filter(({ id, isOwn }) => !isAnswered(id) && (isOwn || !older.isElsewhere))
-      : listUnclear(old, event, own, isAnswered);
+      ? older.unclear.filter((item) => !isOver(item, older))
+      : listUnclear(old, event, own, slot.copies, isAnswered).map((item) =>
+          isEdit && !item.isOwn && isChoice(drafts.withId(item.id)) ? { ...item, places: null, isChoice: true } : item,
+        );
     return { refused: null, actions, holds: Array.from(holds), unclear };
   };
+
+  const isChoice = (draft: Draft | undefined): boolean =>
+    draft !== undefined && CHOICES.has(guards.get(draft.key)?.type ?? '');
+
+  /** The host draws this text of the draft now. So an action with a copy of it shows it too. */
+  const isDrawn = (draft: Draft, text: string, actions: Actions): boolean =>
+    drawnOf(draft).storedText === text || (draft.isUnbound && isStored(actions, draft.id, text));
+
+  /** The control never shows this value, but the action does. */
+  const isStored = (actions: Actions, id: string, text: string): boolean =>
+    text !== NO_TEXT && findTexts(actions, id, [text]).found.length > 0;
 
   /** These actions take a value away that the person gave after the last press on them. */
   const hasNewValue = (actions: Actions): boolean =>
@@ -705,6 +770,7 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
     actions: Actions,
     event: string,
     own: string | undefined,
+    copies: ReadonlyMap<string, Copy>,
     isAnswered: (id: string) => boolean,
   ): Unclear[] => {
     const unclear = new Map<string, Unclear>();
@@ -726,20 +792,28 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
       if (isLate && !isTaken && !(isOwn && event === 'commit')) {
         continue;
       }
-      const isStored =
-        isUnbound &&
-        newest.storedText !== NO_TEXT &&
-        mayCopy(actions, id, [newest.storedText], false);
-      if (isStored || !mayCopy(actions, id, textsOf(drawn), true)) {
+      const texts = textsOf(drawn);
+      const { found, hasObject } = findTexts(actions, id, texts);
+      // The resolver leaves out a value that the local state does not hold yet. So an object can miss it.
+      const canHold = found.length > 0 || (hasObject && texts.includes(NO_TEXT));
+      if (!canHold || (isUnbound && isStored(actions, id, newest.storedText))) {
         continue;
       }
-      const isShown = mayCopy(actions, id, [drawn.storedText, drawn.rawText], false);
+      const copyAt = (path: Path) => copies.get(JSON.stringify(path));
+      const isOther = (path: Path): boolean => {
+        const copy = copyAt(path);
+        return copy !== undefined && copy.isSure && copy.id !== id;
+      };
       unclear.set(id, {
         id,
         isOwn,
         value: newest.stored,
-        texts: textsOf(drawn),
-        older: !isShown ? 'no' : isFlag(drawn.storedText) ? 'maybe' : 'yes',
+        isOlder: found.some(
+          ({ path, isNamed, isCommon }) =>
+            !isOther(path) && (isNamed || !isCommon || copyAt(path)?.id === id),
+        ),
+        places: findPlaces(actions, id, texts, isOther),
+        isChoice: false,
         isGone,
       });
     }

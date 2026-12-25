@@ -46,6 +46,7 @@ import {
 import {
   FORGET_MS,
   LATE_MS,
+  NO_TEXT,
   createDrafts,
   draftText,
   drawnOf,
@@ -55,7 +56,7 @@ import {
 } from './drafts.js';
 import {
   createPressGuards,
-  fillOwnCopy,
+  fillCopies,
   type Actions,
   type Press,
   type Refusal,
@@ -217,8 +218,8 @@ interface DispatchOptions {
   readonly sent: readonly string[];
   /** The drafts know the value of this event already, because it waited. */
   readonly isKnown?: boolean;
-  /** The host has a newer value of this control, so the older one must not go to its place. */
-  readonly isOutdated?: boolean;
+  /** The host has a newer value at these places, so an older one must not go there. */
+  readonly outdated?: ReadonlySet<string>;
 }
 
 /** An event that the guards accepted. */
@@ -231,6 +232,11 @@ interface AcceptedEvent {
 
 /** A press that goes out after a later draw. */
 interface WaitingPress extends AcceptedEvent {
+  /**
+   * The person gave the control a value. The control shows it already, so the host always gets it:
+   * the commit of a text, or a choice that sends a message.
+   */
+  readonly isEdit: boolean;
   readonly started: Press;
   readonly since: number;
   readonly actions: Actions;
@@ -243,10 +249,10 @@ interface WaitingPress extends AcceptedEvent {
   readonly changed: Set<string>;
   /** What the host drew in the control at the time of the press. */
   readonly drawn: ReturnType<typeof drawnOf> | undefined;
-  /** A commit: the host drew its own other value in the control since then, so of another record. */
+  /** An edit: the host drew its own other value in the control since then, so of another record. */
   isElsewhere: boolean;
-  /** A commit: the host got a newer value of its control in the meantime. */
-  isOutdated: boolean;
+  /** An edit: the places that got a newer value in the meantime. */
+  readonly outdated: Set<string>;
 }
 
 type FieldControl = HTMLInputElement | HTMLTextAreaElement;
@@ -485,14 +491,14 @@ function elementsByName<T extends Element>(container: Element): Map<string, T> {
   return found;
 }
 
-/** The result of a press without its write to this place. */
-function withoutWrite({ events, back }: ReturnType<typeof press>, place: string) {
+/** The result of a press without its writes to these places. */
+function withoutWrites({ events, back }: ReturnType<typeof press>, places: ReadonlySet<string>) {
+  const isKept = ({ path }: { readonly path: string }) =>
+    !Array.from(places).some((place) => place === path || place.startsWith(`${path}/`));
   return {
-    back: back.filter(({ path }) => path !== place),
+    back: back.filter(isKept),
     events: events
-      .map((event) =>
-        event.kind === 'local' ? { ...event, ops: event.ops.filter(({ path }) => path !== place) } : event,
-      )
+      .map((event) => (event.kind === 'local' ? { ...event, ops: event.ops.filter(isKept) } : event))
       .filter((event) => event.kind !== 'local' || event.ops.length > 0),
   };
 }
@@ -849,6 +855,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     const immediate = lookUp(IMMEDIATE_EVENTS, rec.type)?.includes(eventName) ?? false;
     const isValue = isValueEvent(rec, eventName);
     const isCommit = eventName === 'commit';
+    const isMessage = rec.on?.[eventName]?.some((action) => !('set' in action)) === true;
+    const isChoice = isValue && !isCommit && !immediate;
+    const isEdit = isCommit || (isChoice && isMessage);
     // The new value of a `change` is in the event. A copy of the draft beside it is the old value.
     const shown = isCommit || eventName === 'submit' ? value : undefined;
     const verdict = guards.check(rec.key, eventName, {
@@ -858,20 +867,22 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       immediate,
       press: started,
       shown,
+      isEdit,
     });
     if (verdict.refused) {
       reportRefusal(rec, eventName, verdict.refused);
       return 'refused';
     }
-    const { actions, holds, unclear } = verdict;
+    const { actions, holds } = verdict;
+    // The event of a choice holds the new value of its control.
+    const unclear = verdict.unclear.filter(({ isOwn }) => !(isOwn && isChoice));
     if (actions && isIncomplete(rec, actions)) {
       return 'refused';
     }
     if (isValue && !isCommit) {
-      // A choice goes out at once, because the event itself holds the new value. It must not send and
-      // empty a text that the host did not show yet.
-      const isTooEarly = ({ id, isOwn }: Unclear) => !isOwn && takesDraft(actions ?? [], id);
-      if (!immediate && unclear.some(isTooEarly)) {
+      // The control shows a choice at once. So a choice must not send and empty a text that the host
+      // did not show yet.
+      if (isChoice && unclear.some(({ id }) => takesDraft(actions ?? [], id))) {
         reportLateText(rec, unclear);
         return 'refused';
       }
@@ -880,25 +891,32 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     if (!actions) {
       return 'none';
     }
-    const event = { rec, eventName, value, onAccept };
-    const canWait = isCommit || !(immediate || isValue);
-    if (canWait && (unclear.length > 0 || waiting.some((press) => !isOverdue(press)))) {
+    const canWait = isEdit || !(immediate || isValue);
+    const isInFront = (press: WaitingPress) => !isOverdue(press) || (isEdit && press.isEdit);
+    if (canWait && (unclear.length > 0 || waiting.some(isInFront))) {
       const own = drafts.get(rec.key);
+      if (isChoice) onAccept?.();
       return waitForDraw({
-        ...event,
+        rec,
+        eventName,
+        value,
+        onAccept: isChoice ? undefined : onAccept,
+        isEdit,
         started: started ?? guards.hold(rec.key, eventName, detail),
         since: performance.now(),
         actions,
         holds,
         unclear,
         shown,
-        changed: new Set(),
+        // The other values of the action are the ones from before the choice.
+        changed: new Set(isChoice && own ? [own.id] : []),
         drawn: own && drawnOf(own),
         isElsewhere: false,
-        isOutdated: false,
+        outdated: new Set(),
       });
     }
-    return dispatch(event, actions, { sent: holds });
+    if (isMessage) sendEdits(Array.from(waiting));
+    return dispatch({ rec, eventName, value, onAccept }, fillCopies(actions, unclear), { sent: holds });
   };
 
   /**
@@ -920,7 +938,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   const dispatch = (
     { rec, eventName, value, onAccept }: AcceptedEvent,
     actions: Actions,
-    { sent, isKnown = false, isOutdated = false }: DispatchOptions,
+    { sent, isKnown = false, outdated }: DispatchOptions,
   ): SendResult => {
     const actionId = options.actionIdFactory ? options.actionIdFactory() : defaultActionId();
     const time = options.timeFactory ? options.timeFactory() : new Date().toISOString();
@@ -932,7 +950,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       pageData as Record<string, Json>,
     );
     const { problem } = result;
-    const { events, back } = isOutdated && place !== undefined ? withoutWrite(result, place) : result;
+    const { events, back } = outdated ? withoutWrites(result, outdated) : result;
     if (problem) {
       emitDiagnostic({ code: 'press_problem', nodeKey: rec.key, detail: problem });
     }
@@ -940,8 +958,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     if (isAccepted) {
       onAccept?.();
       const isValue = isValueEvent(rec, eventName);
-      if (isValue && back.some(({ path }) => path === place)) {
-        for (const press of waiting) if (press.rec === rec) press.isOutdated = true;
+      if (isValue && !isKnown && place !== undefined && back.some(({ path }) => path === place)) {
+        for (const press of waiting) if (press.rec === rec) press.outdated.add(place);
       }
       const writes = drafts.give({ key: rec.key, isValue, isKnown, value, back, ...(!isValue && { sent }) });
       showWrites(writes, rec, sent);
@@ -973,6 +991,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       const isOther = rec?.field ? draftText(readField(rec.field.control)) !== draftText(value) : isChange;
       if (by === 'press' && isOther) {
         guards.replaced(key);
+        keepForWaiting(key, by);
         dropWaiting(({ holds, unclear }) => id !== undefined && [...holds, ...unclear.map((draft) => draft.id)].includes(id));
       }
       if (!rec?.field || !isOther) {
@@ -990,22 +1009,25 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
    * An action can hold a copy of a draft, and only a draw can show which of its values that is. So
    * the first press after a text in a new field waits when the host draws late, for example ten
    * times in a second while an answer streams in. It then goes out with the text that the person
-   * saw at the time of the press. A later press never overtakes it.
+   * saw at the time of the press. A later message never overtakes it.
    */
   const waiting: WaitingPress[] = [];
   let waitTimer: ReturnType<typeof setTimeout> | null = null;
 
-  /** The commit of an edit waits longer, because its text is lost without it. It holds up no other press. */
+  /**
+   * An edit waits longer, because its value is lost without it. It holds up no press after this time,
+   * but it holds up each later edit: an older edit after a newer one can take a newer value back.
+   */
   const isOverdue = ({ since }: WaitingPress): boolean => performance.now() - since >= LATE_MS;
 
   const waitForDraw = (next: WaitingPress): SendResult => {
-    const { rec, eventName, value, actions, holds, unclear } = next;
+    const { rec, eventName, value, actions, holds, unclear, isEdit } = next;
     const isTaken = (id: string | undefined) =>
       id !== undefined && waiting.some((older) => takesDraft(older.actions, id));
-    if (eventName === 'commit') {
+    if (isEdit) {
       // An older press takes this text away, so there is no edit to save.
-      if (isTaken(drafts.get(rec.key)?.id)) return 'sent';
-      drafts.give({ key: rec.key, isValue: true, value, back: [] });
+      if (eventName === 'commit' && isTaken(drafts.get(rec.key)?.id)) return 'sent';
+      drafts.give({ key: rec.key, isValue: true, isHeld: true, value, back: [] });
     } else if ([...holds, ...unclear.map(({ id }) => id)].some((id) => isTaken(id) && takesDraft(actions, id))) {
       // The same message goes out with the older press.
       reportRefusal(rec, eventName, 'action_cooldown');
@@ -1041,21 +1063,38 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   const stopWaitingFor = (press: WaitingPress) => {
     const at = waiting.indexOf(press);
     if (at !== -1) waiting.splice(at, 1);
+    if (press.isEdit) drafts.release(press.rec.key, press.value);
   };
 
   /** This press goes out now, with its own value and with the values from its own time. */
   const sendOut = (next: WaitingPress, actions: Actions, holds: readonly string[]) => {
     if (!isIncomplete(next.rec, actions)) {
       const sent = holds.filter((id) => !next.changed.has(id));
-      dispatch(next, actions, { sent, isKnown: true, isOutdated: next.isOutdated });
+      dispatch(next, actions, { sent, isKnown: true, outdated: next.outdated });
     }
   };
 
-  /** An edit that is over must reach the host, also when no later draw can bring it up to date. */
-  const sendCommit = (next: WaitingPress, actions: Actions, unclear: readonly Unclear[]) => {
-    const filled = fillOwnCopy(actions, unclear);
-    if (filled) sendOut(next, filled, []);
-    else reportLateText(next.rec, unclear);
+  /**
+   * An edit that is over must reach the host, also when no later draw can bring it up to date. The
+   * host hears when the message has no certain place for the edit, or when it still holds an older
+   * value of another control. An older choice can be the record of the edit, so that one is right.
+   */
+  const sendEdit = (next: WaitingPress, actions: Actions, unclear: readonly Unclear[]) => {
+    const open = unclear.filter(({ places }) => places === null);
+    const isLost = open.some(({ isOwn }) => isOwn);
+    if (!isLost) sendOut(next, fillCopies(actions, unclear), []);
+    if (isLost || open.some(({ isOlder, isChoice }) => isOlder && !isChoice)) reportLateText(next.rec, open);
+  };
+
+  /** No message overtakes the edits before it when each of their values has a certain place. */
+  const sendEdits = (older: readonly WaitingPress[]) => {
+    for (const edit of older) {
+      if (!waiting.includes(edit)) continue;
+      const isReady = edit.unclear.every(({ places, isOwn, isOlder }) => places || !(isOwn || isOlder));
+      if (!edit.isEdit || !isReady) return;
+      stopWaitingFor(edit);
+      sendEdit(edit, edit.actions, edit.unclear);
+    }
   };
 
   /** An old text must not go out in the place of the new one. The new one stays in its field. */
@@ -1076,10 +1115,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
   /** False when this press must wait for one more draw. */
   const resume = (next: WaitingPress): boolean => {
-    const { rec, eventName, started, shown } = next;
-    const isCommit = eventName === 'commit';
+    const { rec, eventName, started, shown, isEdit } = next;
     const props = asRecord(rec.node.props);
-    if (isCommit && showsOther(next)) next.isElsewhere = true;
+    if (isEdit && showsOther(next)) next.isElsewhere = true;
+    const older = waiting.slice(0, waiting.indexOf(next));
+    if (isEdit && older.some((press) => press.isEdit)) return false;
     const verdict =
       records.get(rec.key) === rec
         ? guards.check(rec.key, eventName, {
@@ -1087,6 +1127,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
             press: started,
             immediate: true,
             shown,
+            isEdit,
             older: next,
           })
         : null;
@@ -1094,57 +1135,77 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     if (!verdict || verdict.refused || !verdict.actions || isLockedNow) {
       stopWaitingFor(next);
       // The person finished this edit before the control changed. So it goes to the old record.
-      if (isCommit) sendCommit(next, next.actions, next.unclear);
+      if (isEdit) sendEdit(next, next.actions, next.unclear);
       else reportRefusal(rec, eventName, verdict?.refused ?? 'action_swapped');
       return true;
     }
     const { actions, holds, unclear } = verdict;
-    const isEditOpen = isCommit && unclear.some(({ isOwn }) => isOwn);
+    // An edit waits longer for its own text and for a value that it would take back.
+    const isEditOpen =
+      isEdit &&
+      unclear.some(({ id, isOwn, isOlder, value }) => {
+        const draft = drafts.withId(id);
+        return (isOwn || isOlder) && draft !== undefined && !drafts.isPassed(draft, draftText(value));
+      });
     const age = performance.now() - next.since;
-    if (unclear.length > 0 && age < (isEditOpen ? FORGET_MS : LATE_MS)) {
+    if (unclear.length > 0 && !next.isElsewhere && age < (isEditOpen ? FORGET_MS : LATE_MS)) {
       return false;
     }
     // The host did not draw in time. A host that never draws must not swallow the press. But this
     // press must not send an older value than the one that the person saw, or take a text away.
     stopWaitingFor(next);
-    const isWrong = ({ id, older }: Unclear) => {
-      // A host that drew the old value again gave its answer with it.
-      const isAnswer = older !== 'yes' || drafts.withId(id)?.isLate === true;
-      return takesDraft(actions, id) || (next.changed.has(id) ? older !== 'no' : !isAnswer);
+    const isWrong = ({ id, isOlder }: Unclear) => {
+      const draft = drafts.withId(id);
+      // The host kept its own text all the time, for example because the new one is too long.
+      const isKept = draft?.isLate === true && drawnOf(draft).storedText !== NO_TEXT && !next.changed.has(id);
+      return takesDraft(actions, id) || (isOlder && !isKept);
     };
-    if (isCommit) sendCommit(next, actions, unclear);
-    else if (unclear.some(isWrong)) reportLateText(rec, unclear);
+    if (!isEdit && unclear.some(isWrong)) {
+      reportLateText(rec, unclear);
+      return true;
+    }
+    sendEdits(older);
+    if (isEdit) sendEdit(next, actions, unclear);
     else sendOut(next, actions, holds);
     return true;
   };
 
-  /** This control shows another value now. A waiting press keeps the one from its own time. */
-  const keepForWaiting = (key: string) => {
+  /**
+   * This control shows another value now. A waiting press keeps the one from its own time. But an edit
+   * takes a value that the host draws: an older one in its message would take that one back.
+   */
+  const keepForWaiting = (key: string, by: Author) => {
     const id = drafts.get(key)?.id;
     if (id === undefined) return;
-    for (const { changed } of waiting) changed.add(id);
+    for (const { changed, isEdit } of waiting) {
+      if (!isEdit || by !== 'host') changed.add(id);
+    }
   };
 
   /**
    * The person changes `rec` now. A waiting press that empties this draft would also take the new
-   * value away, so that one does not go out.
+   * value away, so that one does not go out. An edit of another control goes out without this write.
    */
   const beforeChange = (rec: NodeRecord) => {
     guards.changed(rec.key);
-    keepForWaiting(rec.key);
+    keepForWaiting(rec.key, 'person');
     const id = drafts.get(rec.key)?.id;
     if (id === undefined) return;
     for (const press of Array.from(waiting)) {
       if (!takesDraft(press.actions, id)) continue;
+      if (press.isEdit && press.rec !== rec) {
+        press.outdated.add(id);
+        continue;
+      }
       stopWaitingFor(press);
-      if (press.eventName !== 'commit') reportRefusal(press.rec, press.eventName, 'action_swapped');
+      if (!press.isEdit) reportRefusal(press.rec, press.eventName, 'action_swapped');
     }
   };
 
   /** A value that these presses send is gone. The person saw it, so they must not send the new one. */
   const dropWaiting = (isGone: (press: WaitingPress) => boolean) => {
     for (const press of Array.from(waiting)) {
-      if (press.eventName === 'commit' || !isGone(press)) continue;
+      if (press.isEdit || !isGone(press)) continue;
       stopWaitingFor(press);
       reportRefusal(press.rec, press.eventName, 'action_swapped');
     }
@@ -2235,7 +2296,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     field.known = control.value;
     field.commit = null;
     if (by === 'host') {
-      keepForWaiting(rec.key);
+      keepForWaiting(rec.key, by);
       if (drafts.end(rec.key)) guards.replaced(rec.key);
     }
   };
@@ -4443,7 +4504,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     }
     guards.settle(present);
     for (const key of lost) {
-      keepForWaiting(key);
+      keepForWaiting(key, 'host');
       guards.replaced(key);
     }
   };
@@ -4562,7 +4623,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   const cleanUp = () => {
     stopWaiting();
     for (const press of waiting.splice(0)) {
-      if (press.eventName === 'commit') sendCommit(press, press.actions, press.unclear);
+      if (press.isEdit) sendEdit(press, press.actions, press.unclear);
     }
     drafts.destroy();
     const focus = readFocus();

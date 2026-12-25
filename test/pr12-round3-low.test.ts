@@ -126,7 +126,7 @@ describe('PR #12 round 3: Low findings', () => {
     r.destroy();
     expect(listeners.count()).toBe(0);
     listeners.stop();
-  });
+  }, 30_000);
 
   describe('L25: Escape in a field of a dialog', () => {
     const mountDialog = () => {

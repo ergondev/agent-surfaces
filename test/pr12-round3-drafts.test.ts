@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { Json } from '../src/runtime/core.js';
 import type { Action, Resolved } from '../src/runtime/surface.js';
-import { fillOwnCopy } from '../src/web/guard.js';
+import { fillPlaces, findPlaces } from '../src/web/guard.js';
 import { mountSurface } from '../src/web/index.js';
 import {
   byKey,
@@ -454,9 +454,11 @@ describe('PR #12 round 3: drafts, late hosts and swaps', () => {
     }
 
     it('takes its text at each place with a name of the draft, and at no other place', () => {
-      const own = { id: '/title/r1', isOwn: true, value: 'New', texts: ['"Old', '"'], older: 'yes', isGone: false } as const;
-      const fill = (payload: Json, optimistic: { op: string; path: Json[]; value?: Json }[] = []) =>
-        fillOwnCopy([{ type: 'rename', payload, optimistic }], [own]);
+      const fill = (payload: Json, optimistic: { op: string; path: Json[]; value?: Json }[] = []) => {
+        const actions = [{ type: 'rename', payload, optimistic }];
+        const places = findPlaces(actions, '/title/r1', ['"Old', '"']);
+        return places && fillPlaces(actions, places, 'New');
+      };
       const write = (value: string) => [{ op: 'replace', path: ['server', 'title'], value }];
       expect(fill({ id: 'r1', note: '', title: 'Old' }, write('Old'))).toEqual([
         { type: 'rename', payload: { id: 'r1', note: '', title: 'New' }, optimistic: write('New') },

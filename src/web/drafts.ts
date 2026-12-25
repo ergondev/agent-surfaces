@@ -97,6 +97,8 @@ interface Value {
   readonly by: Author;
   /** The time when the person, the press or the host gave it. */
   readonly at: number;
+  /** The time when the host heard about it. An event can wait for a draw first. */
+  readonly sentAt: number;
 }
 
 interface Drawn extends Value {
@@ -142,6 +144,8 @@ export interface Draft {
   turn: number;
   /** The host saves the value now, so its old value on the screen is not the answer. */
   isSaving: boolean;
+  /** The event with the newest value waits for a draw. So the host does not know the value yet. */
+  isUnsent: boolean;
 }
 
 /** What the host draws in a control now. */
@@ -172,6 +176,8 @@ export interface Drafts {
    * holds the controls whose place it wrote, by their key.
    */
   give(event: GivenEvent): Map<string, Write>;
+  /** An event that waited is over. If its value is still the newest one, the host gets its time now. */
+  release(key: string, value: Json): void;
   /** The newest value of a control, while the host still draws an older one. */
   newest(key: string): { readonly value: Json } | null;
   /** The answer to the newest value is still on its way. */
@@ -188,6 +194,12 @@ export interface Drafts {
   all(): readonly Draft[];
   /** The host draws now, inside the event that gave the newest value. So nothing else moved by chance. */
   isInEvent(draft: Draft): boolean;
+  /**
+   * The host will not show this text of the control any more. It works in the order of the events, so
+   * it went past a value when it draws a later one of any control. It can also draw the newest value
+   * of this control, or a new one of its own, for the whole time.
+   */
+  isPassed(draft: Draft, storedText: string): boolean;
   destroy(): void;
 }
 
@@ -205,6 +217,8 @@ export interface GivenEvent {
   readonly isValue: boolean;
   /** The control had this value already when the event started to wait for a draw. */
   readonly isKnown?: boolean;
+  /** The event starts to wait now. */
+  readonly isHeld?: boolean;
   readonly value: Json;
   readonly back: readonly Back[];
   /** The ids of the drafts that went out with this press. */
@@ -348,6 +362,8 @@ export function createDrafts(onExpire: () => void): Drafts {
   let isAgain = false;
   let turn = 0;
   let answerSteps = 0;
+  /** The host answered all events that it heard until this time. */
+  let answeredAt = -Infinity;
   let expiryTimer: ReturnType<typeof setTimeout> | null = null;
 
   const now = (): number => performance.now();
@@ -361,7 +377,8 @@ export function createDrafts(onExpire: () => void): Drafts {
 
   const read = (place: Place | null, value: Json, by: Author): Value => {
     const stored = place ? (get({ value }, [...place.from]) ?? null) : value;
-    return { value, text: draftText(value), stored, storedText: draftText(stored), by, at: now() };
+    const at = now();
+    return { value, text: draftText(value), stored, storedText: draftText(stored), by, at, sentAt: at };
   };
 
   /** The value of a control when its place gets `stored`. Null when it does not follow from that. */
@@ -379,8 +396,17 @@ export function createDrafts(onExpire: () => void): Drafts {
     else turn += 1;
   };
 
+  /** The host hears about the newest value now. */
+  const startTime = (draft: Draft) => {
+    draft.givenAt = now();
+    draft.isStale = draft.isLate = draft.isOver = draft.isUnsent = false;
+    draft.turn = turn;
+    if (answerSteps === 0) queueMicrotask(nextStep);
+    answerSteps = ANSWER_STEPS;
+  };
+
   /** False when the control has this value already. */
-  const add = (draft: Draft, value: Value): boolean => {
+  const add = (draft: Draft, value: Value, isHeld = false): boolean => {
     if ((newestOf(draft) ?? drawnOf(draft)).text === value.text) {
       return false;
     }
@@ -389,12 +415,13 @@ export function createDrafts(onExpire: () => void): Drafts {
     while (draft.given.length > 1 && (draft.given.length > MAX_VALUES || size > MAX_SIZE)) {
       size -= draft.given.shift()!.text.length;
     }
-    draft.givenAt = now();
-    draft.isReached = draft.isSent = draft.isStale = draft.isLate = draft.isOver = false;
-    draft.turn = turn;
+    draft.isReached = draft.isSent = false;
     draft.isSaving = false; // Only a draw after this value can tell that the host saves it.
-    if (answerSteps === 0) queueMicrotask(nextStep);
-    answerSteps = ANSWER_STEPS;
+    startTime(draft);
+    if (isHeld) {
+      draft.isUnsent = true;
+      draft.turn = -1;
+    }
     return true;
   };
 
@@ -429,11 +456,14 @@ export function createDrafts(onExpire: () => void): Drafts {
         draft.givenAt = now();
         draft.isStale = draft.isLate = false;
         if (!isText) draft.isOver = false;
-        return { ...originOf(given[index]!), isEcho: exact !== -1 };
+        const answered = given[index]!;
+        // Only the local state has one order. The data can come from more than one place.
+        if (draft.place) answeredAt = Math.max(answeredAt, answered.sentAt);
+        return { ...originOf(answered), isEcho: exact !== -1 };
       }
     }
     if (!isAgain) draft.isStale = true;
-    if (isSaving) {
+    if (isSaving || draft.isUnsent) {
       return ofHost;
     }
     // A draw inside the event answers it, whatever it shows. An old value means that the host refused
@@ -467,7 +497,7 @@ export function createDrafts(onExpire: () => void): Drafts {
       expiryTimer = null;
     }
     const waiting = Array.from(drafts.values()).filter(
-      (draft) => isWaiting(draft) && draft.isStale && !draft.isSaving,
+      (draft) => isWaiting(draft) && draft.isStale && !draft.isSaving && !draft.isUnsent,
     );
     if (waiting.length === 0) {
       return;
@@ -502,7 +532,8 @@ export function createDrafts(onExpire: () => void): Drafts {
           key, id, place: nextPlace, isUnbound: shown.isMissing, isSaving: shown.isSaving,
           moves: [{ ...next, rawText, draw, isEcho: false, canBeUnset: true }], movedIn: -1,
           given: [], waited: [], givenAt: 0,
-          isReached: false, isSent: false, isStale: false, isLate: false, isOver: false, turn: -1,
+          isReached: false, isSent: false, isStale: false, isLate: false, isOver: false,
+          isUnsent: false, turn: -1,
         });
         return false;
       }
@@ -532,11 +563,11 @@ export function createDrafts(onExpire: () => void): Drafts {
       watchExpiry();
     },
 
-    give({ key, isValue, isKnown = false, value, back, sent = [] }) {
+    give({ key, isValue, isKnown = false, isHeld = false, value, back, sent = [] }) {
       const writes = new Map<string, Write>();
       const sender = drafts.get(key);
       const own = sender && isValue ? read(sender.place, value, 'person') : null;
-      if (sender && own && !isKnown) add(sender, own);
+      if (sender && own && !isKnown) add(sender, own, isHeld);
       for (const draft of drafts.values()) {
         if (sent.includes(draft.id)) draft.isSent = true;
         const stored = draft.place ? writtenAt(draft.place.path, back) : undefined;
@@ -555,6 +586,14 @@ export function createDrafts(onExpire: () => void): Drafts {
         writes.set(draft.key, { value: next.value, by, isChange });
       }
       return writes;
+    },
+
+    release(key, value) {
+      const draft = drafts.get(key);
+      const newest = newestOf(draft);
+      if (!draft?.isUnsent || newest?.text !== draftText(value)) return;
+      draft.given[draft.given.length - 1] = { ...newest, sentAt: now() };
+      startTime(draft);
     },
 
     newest(key) {
@@ -578,6 +617,13 @@ export function createDrafts(onExpire: () => void): Drafts {
     get: (key) => drafts.get(key),
     all: () => Array.from(drafts.values()),
     isInEvent,
+    isPassed(draft, storedText) {
+      const value = findLast(draft.given, (item) => item.storedText === storedText);
+      if (!value || (draft.isUnsent && value === lastOf(draft.given))) return !value;
+      const drawn = drawnOf(draft);
+      const isNew = drawn.by === 'host' && drawn.at > draft.givenAt;
+      return answeredAt > value.sentAt || (draft.isLate && (draft.isReached || isNew));
+    },
 
     destroy() {
       if (expiryTimer !== null) clearTimeout(expiryTimer);

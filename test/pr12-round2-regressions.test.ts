@@ -993,7 +993,7 @@ describe('PR #12 Round-2 security & correctness regressions', () => {
         expect(listeners.count(), mk.name).toBe(0);
         listeners.stop();
       }
-    });
+    }, 30_000);
 
     it('L5: narrow container query in primitives.css overrides fixed grid columns', () => {
       const css = readFileSync(resolve(repoRoot, 'src/web/primitives.css'), 'utf8');

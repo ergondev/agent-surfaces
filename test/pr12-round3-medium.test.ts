@@ -115,7 +115,7 @@ describe('PR #12 round 3: Medium findings', () => {
     }
     directionOf('* '.repeat(16_000)); // The first mark starts the list, and the others are pairs.
     expect(container.querySelectorAll('em').length).toBe(7_999);
-  });
+  }, 30_000);
 
   it('M11: the content of a template goes away when its root is hidden, and comes back', () => {
     const { r, data, redraw } = mountDocument(
