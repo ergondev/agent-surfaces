@@ -14,7 +14,6 @@
   height: 42rem;
   overflow: hidden;
   border-radius: var(--as-radius-lg);
-  background: var(--as-bg-elevated);
 }
 [data-tall] > .thread {
   height: 50rem;
@@ -75,11 +74,10 @@
 .bubble {
   max-width: min(39em, 88%);
   padding: var(--as-space-2) var(--as-space-3);
-  border: 1px dashed var(--as-border-control);
   border-radius: var(--as-radius-lg);
+  background: var(--as-bg-elevated);
 }
 .msg[data-state='committed'] > .bubble {
-  border-color: transparent;
   background: var(--as-accent-subtle);
 }
 .msg-line {
@@ -147,9 +145,6 @@
 .reply .as-markdown {
   color: var(--as-text-primary);
 }
-.part > .as-card {
-  background: var(--as-bg-surface);
-}
 
 /* ---------------------------------------------------------------- the composer, and the tray above it */
 
@@ -163,15 +158,11 @@
   inset: auto var(--as-space-3) var(--as-space-3);
   max-width: 51em;
   margin-inline: auto;
-  overflow: hidden;
+}
+.composer {
   border-radius: var(--as-radius-lg);
   background: var(--as-bg-surface);
   box-shadow: 0 0 0 1px var(--as-border-control);
-}
-.dock-box:focus-within {
-  box-shadow: 0 0 0 2px var(--as-border-focus);
-}
-.composer {
   display: flex;
   align-items: flex-end;
   gap: var(--as-space-2);
@@ -216,8 +207,16 @@
   outline-color: var(--as-action-contrast);
 }
 
+.composer:focus-within {
+  box-shadow: 0 0 0 2px var(--as-border-focus);
+}
+
+/* No edge: a soft level holds what waits, and the composer below it is the only control with a line. */
 .tray {
-  padding: var(--as-space-2) var(--as-space-2) 0 var(--as-space-4);
+  margin-inline: var(--as-space-2);
+  padding: var(--as-space-2) var(--as-space-2) var(--as-space-1) var(--as-space-3);
+  border-radius: var(--as-radius-lg) var(--as-radius-lg) 0 0;
+  background: var(--as-bg-elevated);
 }
 .tray-head {
   color: var(--as-text-muted);

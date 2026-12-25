@@ -46,7 +46,7 @@ function detailOf(message: UserMessage, place: number | null): string {
 const word = (message: UserMessage): string =>
   message.state === 'committed' ? `${MESSAGE_STATES.committed.word} ${message.turn ?? ''}` : MESSAGE_STATES[message.state].word;
 
-/** A message in the transcript column. An outline waits, and a filled bubble has its final place. Both have the same size. */
+/** A message in the transcript column. A grey bubble waits, and a bubble in the accent colour has its final place. Both have the same size. */
 export function bubble(message: UserMessage, place: number | null, actions: ThreadActions): HTMLElement {
   const { shape, tone } = MESSAGE_STATES[message.state],
     detail = detailOf(message, place);
