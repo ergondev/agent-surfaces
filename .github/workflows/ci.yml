@@ -27,6 +27,7 @@ jobs:
         with:
           fetch-depth: 1
           filter: blob:none
+          persist-credentials: false
 
       - name: Classify changed files
         id: filter
@@ -59,7 +60,7 @@ jobs:
             }
           fi
 
-          if ! changed_files="$(git diff --name-only "${base_sha}" HEAD)"; then
+          if ! changed_files="$(git diff --no-renames --name-only "${base_sha}" HEAD)"; then
             echo "ts=true" >> "${GITHUB_OUTPUT}"
             echo "rust=true" >> "${GITHUB_OUTPUT}"
             exit 0
