@@ -1,5 +1,5 @@
 // The simulated agent behind a thread window. It writes a reply word by word, and it reads messages with the rules in delivery.ts.
-import { activeReply, deliver, emptyThread, pendingOf, type DeliveryEvent, type DeliveryState, type Thread, type Way } from './delivery.js';
+import { activeReply, deliver, emptyThread, pendingOf, type DeliveryEvent, type DeliveryState, type Thread, type UserMessage, type Way } from './delivery.js';
 
 /** What a person writes, and what the agent answers. */
 const TALK: readonly (readonly [string, string])[] = [
@@ -11,6 +11,12 @@ const TALK: readonly (readonly [string, string])[] = [
   ['Tell Jonas when it is ready.', 'I wrote to Jonas, with a link to the test run.'],
   ['Show me the numbers from before the repair, too.', 'Before the repair, 31 of 50 files arrived on a slow network. Now it is 50 of 50.'],
   ['Add a test with an empty file.', 'The test is there. An empty file now gives a clear reason and no retry.'],
+  ['Does it work on a slow phone too?', 'Yes. A phone needs more time, and no file starts again.'],
+  ['Keep the old address of the upload page.', 'The old address still works. It opens the new page.'],
+  ['How long does the server keep an open upload?', 'It keeps an open upload for seven days. The help page says so too.'],
+  ['Write one line for the release notes.', 'The release notes have a new line: "An upload continues after a lost connection."'],
+  ['Ask Mira to read the help page.', 'I asked Mira, and sent a link to the two changed parts.'],
+  ['Remove the test files when you are done.', 'The test files are gone, and the storage is as full as before.'],
 ];
 /** The text that a new message of each state starts with, so each state shows its own words. */
 const STARTS: Readonly<Record<DeliveryState, number>> = { steering_waiting: 0, queued: 1, sending: 2, steering: 3, committed: 4, failed: 5 };
@@ -58,7 +64,6 @@ export class Simulation {
   sent = 0;
   private script: string[] = [];
   private said = 0;
-  private readonly added = new Map<DeliveryState, number>();
   private timer = 0;
   private reading = false;
   private readonly waits = new Set<number>();
@@ -79,7 +84,6 @@ export class Simulation {
     this.thread = this.opening.reduce(deliver, this.start);
     this.script = REST.split(/(?<=\s)/);
     this.sent = this.said = 0;
-    this.added.clear();
     this.playing = false;
     this.timer = window.setInterval(() => this.playing && this.write(), 90);
     this.changed(null);
@@ -119,9 +123,16 @@ export class Simulation {
   /** A message from the composer. It travels like a real one, also when the time of the agent stands still. */
   send(text?: string): void {
     const id = `m${++this.sent}`;
-    this.act({ type: 'send', id, text: text ?? TALK[this.sent % TALK.length]?.[0] ?? '', way: this.way });
+    this.act({ type: 'send', id, text: text ?? this.words(this.sent), way: this.way });
     this.travel(id, this.failNext);
     this.failNext = false;
+  }
+
+  /** Words that no message has yet, or words that do not wait now. Two rows with the same words would look like one message in two places. */
+  private words(from: number): string {
+    const talk = TALK.map((_, i) => TALK[(from + i) % TALK.length]?.[0] ?? ''),
+      unused = (messages: readonly UserMessage[]): string | undefined => talk.find((text) => messages.every((message) => message.text !== text));
+    return unused(Object.values(this.thread.messages)) ?? unused(pendingOf(this.thread)) ?? talk[0] ?? '';
   }
 
   /** Follow-ups as fast as a person can press the key. */
@@ -137,12 +148,9 @@ export class Simulation {
     }
     if (!activeReply(this.thread)) this.act({ type: 'begin' });
     if (what === 'committed') this.endReply();
-    const times = this.added.get(what) ?? 0,
-      text = TALK[(STARTS[what] + times * 3) % TALK.length]?.[0] ?? '';
-    this.added.set(what, times + 1);
     const free = what === 'sending' || what === 'failed',
       id = `m${++this.sent}`;
-    this.act({ type: 'place', id, text, state: what, ...(free ? { way: this.way } : {}), ...(what === 'failed' ? { error: LOST } : {}) });
+    this.act({ type: 'place', id, text: this.words(STARTS[what]), state: what, ...(free ? { way: this.way } : {}), ...(what === 'failed' ? { error: LOST } : {}) });
     if (this.playing && what === 'sending') this.travel(id, false);
   }
 

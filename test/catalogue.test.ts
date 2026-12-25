@@ -254,6 +254,18 @@ describe('the buttons of the delivery page', () => {
     sim.stop();
   });
 
+  it('never shows the same words twice among the messages that wait', () => {
+    for (const start of ['normal', 'all']) {
+      const sim = new Simulation(() => undefined, preset(start));
+      for (const what of ['queued', 'steering_waiting', 'sending', 'steering', 'failed', 'queued'] as const) sim.add(what);
+      for (let i = 0; i < 3; i++) sim.send();
+      const texts = pendingOf(sim.thread).map((message) => message.text);
+      expect(texts).toHaveLength(start === 'all' ? 14 : 11);
+      expect(texts.filter((text, i) => texts.indexOf(text) !== i), start).toEqual([]);
+      sim.stop();
+    }
+  });
+
   it('moves the next message one state further with each press, until the agent has read it', () => {
     const sim = new Simulation(() => undefined, preset('queued')),
       state = (): string | undefined => sim.thread.messages['p-queued']?.state,
