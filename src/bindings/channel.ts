@@ -9,7 +9,7 @@ import type {
   SurfaceSourceRefV1,
   SurfaceSubscribeOptionsV1,
 } from '../contracts/binding.v1.js';
-import { isValidFrame, normalizeMutationOutcome } from '../runtime/core.js';
+import { isValidFrame, isValidMutationResult } from '../runtime/core.js';
 
 const DEFAULT_MUTATE_TIMEOUT_MS = 30_000;
 const MAX_MUTATE_TIMEOUT_MS = 300_000;
@@ -87,7 +87,9 @@ function isWindowLike(target: unknown): boolean {
   if (typeof globalThis !== 'undefined' && target === globalThis) return true;
   if ('window' in obj && obj['window'] === target) return true;
   if ('location' in obj && 'frames' in obj) return true;
-  // MessagePort has `close()` and `start()`; a bare EventTarget without `close` may be a window mock.
+  // Worker targets have `terminate()` and never take a targetOrigin argument.
+  if (typeof obj['terminate'] === 'function') return false;
+  // MessagePort has `close()` and `start()`; a bare EventTarget without `close`/`start`/`terminate` may be a window mock.
   if (typeof obj['close'] !== 'function' && typeof obj['start'] !== 'function' && 'dispatchEvent' in obj) {
     return true;
   }
@@ -246,28 +248,14 @@ export function createChannelBinding(options: ChannelBindingOptions): ChannelBin
       if (!entry) return;
       pendingMutations.delete(message.requestId);
       if (entry.timer !== undefined) clearTimeout(entry.timer);
-      const raw = message.result as unknown as Record<string, unknown> | null | undefined;
-      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
+      const raw = message.result as unknown;
+      if (!isValidMutationResult(raw)) {
         entry.resolve({
           ok: false,
           outcome: 'unknown',
           error: {
             code: 'INVALID_RESPONSE',
-            message: 'Channel mutation result was not an object',
-            retryable: true,
-          },
-        });
-        return;
-      }
-      const rawOutcome = raw['outcome'];
-      const outcome = normalizeMutationOutcome(rawOutcome);
-      if (rawOutcome !== outcome) {
-        entry.resolve({
-          ok: false,
-          outcome: 'unknown',
-          error: {
-            code: 'INVALID_RESPONSE',
-            message: 'Channel mutation result had missing or invalid outcome',
+            message: 'Channel mutation result was malformed or had invalid fields',
             retryable: true,
           },
         });

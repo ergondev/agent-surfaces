@@ -26,6 +26,24 @@ export interface ConformanceOptions {
   readonly getEffectCount?: (actionId: string) => number | Promise<number>;
 }
 
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => {
+      reject(new Error(`Timed out waiting for ${label} after ${timeoutMs}ms`));
+    }, timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 function waitForFrame(
   binding: SurfaceDataBindingV1,
   ref: SurfaceSourceRefV1,
@@ -102,7 +120,7 @@ export async function runBindingConformance(
   const actionId = `conformance-${Date.now()}`;
   const mutation = makeMutation(actionId);
   try {
-    const first = await binding.mutate(mutation, ref);
+    const first = await withTimeout(binding.mutate(mutation, ref), timeoutMs, 'first mutate');
     const validOutcomes = new Set(['applied', 'accepted', 'rejected', 'unknown']);
     if (!validOutcomes.has(first.outcome)) {
       checks.push({
@@ -120,7 +138,7 @@ export async function runBindingConformance(
       checks.push({ name: 'mutation-outcome', passed: true });
     }
 
-    const second = await binding.mutate(mutation, ref);
+    const second = await withTimeout(binding.mutate(mutation, ref), timeoutMs, 'duplicate mutate');
     let effectCountError: string | undefined;
     if (getEffectCount) {
       const effects = await getEffectCount(actionId);

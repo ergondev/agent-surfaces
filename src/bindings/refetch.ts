@@ -89,7 +89,14 @@ export function createRefetchBinding(options: RefetchBindingOptions): SurfaceDat
         } catch (err) {
           if (closed) return;
           if (err instanceof Error && err.name === 'AbortError' && closed) return;
-          const classified = classifyReadError ? classifyReadError(err) : null;
+          let classified: ReturnType<NonNullable<RefetchBindingOptions['classifyReadError']>> = null;
+          if (classifyReadError) {
+            try {
+              classified = classifyReadError(err);
+            } catch {
+              classified = null;
+            }
+          }
           if (classified) {
             const errorFrame: SurfaceFrameV1 =
               classified.clear !== undefined

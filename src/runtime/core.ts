@@ -117,6 +117,22 @@ function isValidOp(v: unknown): v is Op {
   return true;
 }
 
+export function isValidAt(v: unknown): v is At {
+  return isObj(v) && typeof v['epoch'] === 'string' && v['epoch'].length > 0 && isWhole(v['seq']);
+}
+
+export function isValidMutationResult(v: unknown): v is MutationResult {
+  if (!isObj(v)) return false;
+  if (typeof v['outcome'] !== 'string' || !VALID_OUTCOMES.has(v['outcome'])) return false;
+  if (v['at'] !== undefined && v['at'] !== null && !isValidAt(v['at'])) return false;
+  if (v['revision'] !== undefined && v['revision'] !== null && typeof v['revision'] !== 'string') return false;
+  if (v['error'] !== undefined && v['error'] !== null && !isValidErr(v['error'])) return false;
+  if (v['readYourWrites'] !== undefined && v['readYourWrites'] !== null && typeof v['readYourWrites'] !== 'boolean') {
+    return false;
+  }
+  return true;
+}
+
 export function isValidFrame(v: unknown): v is Frame {
   if (!isObj(v) || typeof v['type'] !== 'string') return false;
   switch (v['type']) {
@@ -141,6 +157,7 @@ export function isValidFrame(v: unknown): v is Frame {
         typeof v['epoch'] === 'string' &&
         isWhole(v['seq']) &&
         has(v, 'value') &&
+        !exceedsDepth(v['value'], MAX_VALUE_DEPTH) &&
         (v['cursor'] === undefined || v['cursor'] === null || typeof v['cursor'] === 'string') &&
         (v['settles'] === undefined ||
           v['settles'] === null ||
@@ -196,6 +213,13 @@ export function parsePointer(p: string): string[] | null {
   const parts = p.slice(1).split('/');
   if (parts.length > MAX_POINTER_DEPTH) return null;
   const out = parts.map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+  return out.some((s) => UNSAFE.has(s)) ? null : out;
+}
+/** Parses an internal JSON pointer constructed by the resolver without the wire depth cap. */
+export function parseInternalPointer(p: string): string[] | null {
+  if (p === '') return [];
+  if (p[0] !== '/') return null;
+  const out = p.slice(1).split('/').map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
   return out.some((s) => UNSAFE.has(s)) ? null : out;
 }
 export function get(doc: Json | undefined, path: string[]): Json | undefined {
@@ -262,7 +286,6 @@ export function applyOps(doc: Json, ops: readonly Op[], overlay = false): { ok: 
         return { ok: false };
       }
       value = edit(value, p, 0, op, overlay);
-      if (exceedsDepth(value, MAX_VALUE_DEPTH)) return { ok: false };
     }
     return { ok: true, value };
   } catch (e) {
@@ -384,6 +407,32 @@ const newSource = (ref: SourceRef): SourceState => ({
 });
 const LOST_PLACE = { epoch: null, seq: 0, cursor: null },
   NOTHING: Own = { edits: [], dropped: [] };
+
+const cleanErr = (e: Err): Err => {
+  const out: Err = { code: e.code, message: e.message };
+  if (e.retryable != null) out.retryable = e.retryable;
+  if (e.details != null) out.details = e.details;
+  return out;
+};
+const cleanRef = (ref: SourceRef): SourceRef =>
+  ref.params != null ? { source: ref.source, params: ref.params } : { source: ref.source };
+const cleanMutation = (m: Mutation): Mutation => {
+  const out: Mutation = { surfaceId: m.surfaceId, type: m.type, actionId: m.actionId };
+  if (has(m, 'payload') && m.payload !== undefined) out.payload = m.payload;
+  if (m.target != null) out.target = m.target;
+  if (m.expect != null) {
+    out.expect =
+      m.expect.own != null
+        ? { path: m.expect.path, revision: m.expect.revision, own: m.expect.own }
+        : { path: m.expect.path, revision: m.expect.revision };
+  }
+  if (m.epoch != null) out.epoch = m.epoch;
+  if (m.cancel != null && m.cancel.length > 0) out.cancel = m.cancel;
+  if (m.timestamp != null) out.timestamp = m.timestamp;
+  if (m.source != null) out.source = m.source;
+  if (m.metadata != null) out.metadata = m.metadata;
+  return out;
+};
 
 export function reduce(before: State, event: Event): { state: State; effects: Effect[] } {
   let state = before;
@@ -549,9 +598,9 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
   const stale = (p: Pending, position: At | undefined, epoch?: string) => p.epoch !== (epoch ?? null) && position?.epoch !== epoch;
   const requeue = (id: string) => write(id, { status: 'queued', at: undefined, after: undefined, revision: undefined }); // the same actionId
   /** A filter, a sort or a page changed: a new query, but the last value stays on screen. */
-  const query = (alias: string, params?: { [k: string]: Json }) => {
+  const query = (alias: string, params?: { [k: string]: Json } | null) => {
     source(alias, {
-      ref: { source: state.sources[alias]!.ref.source, ...(params ? { params } : {}) },
+      ref: { source: state.sources[alias]!.ref.source, ...(params != null ? { params } : {}) },
       link: 'connecting',
       error: null,
       ...LOST_PLACE,
@@ -572,7 +621,7 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
         effects.push({ kind: 'close', alias });
       }
       for (const alias of Object.keys(event.sources).sort()) {
-        const ref = event.sources[alias]!,
+        const ref = cleanRef(event.sources[alias]!),
           s = at(alias);
         if (!s) {
           state = { ...state, sources: { ...state.sources, [alias]: newSource(ref) } };
@@ -611,7 +660,7 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
       }
       if (f.type === 'error') {
         source(alias, {
-          error: f.error,
+          error: cleanErr(f.error),
           done: f.fatal,
           fatal: f.fatal,
           ...(f.clear ? { has: false, value: null, fresh: true, ...LOST_PLACE } : {}),
@@ -666,7 +715,7 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
         else if (listed) {
           // R1
           learn(p, listed.revision ?? undefined);
-          if (listed.error) finish(actionId, 'rejected', { error: listed.error });
+          if (listed.error) finish(actionId, 'rejected', { error: cleanErr(listed.error) });
           else finish(actionId, 'confirmed');
         } else if (p.status !== 'waiting') continue;
         else if (p.at && p.at.epoch === now.epoch && p.at.seq <= now.seq)
@@ -683,7 +732,7 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
     }
     case 'mutate': {
       // R12: the only event that creates an action
-      const m = event.mutation,
+      const m = cleanMutation(event.mutation),
         s = at(m.target);
       if (find(m.actionId) || (s && ownOf(s.ref.source).edits.some((x) => x.id === m.actionId))) return end(); // a double press
       state = { ...state, pending: [...state.pending, { mutation: m, ops: event.optimistic ?? [], status: 'queued', tries: 0 }] };
@@ -696,7 +745,8 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
       if (!p || (p.status !== 'sending' && p.status !== 'unknown')) return end(); // a frame already ended it
       const alias = p.mutation.target!,
         s = on(p),
-        outcome = normalizeMutationOutcome(r?.outcome),
+        valid = isValidMutationResult(r),
+        outcome = valid ? r.outcome : 'unknown',
         applied = outcome === 'applied';
       if (outcome === 'unknown') {
         write(id, { status: 'unknown' });
@@ -706,13 +756,13 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
       }
       if (outcome === 'rejected') {
         finish(id, 'rejected', {
-          error: r.error ?? { code: 'REJECTED', message: '' },
+          error: r.error != null ? cleanErr(r.error) : { code: 'REJECTED', message: '' },
           ...(r.current !== undefined ? { current: r.current } : {}),
         });
         return end();
       }
       learn(p, r.revision ?? undefined);
-      const position = applied ? r.at : undefined;
+      const position = applied ? (r.at ?? undefined) : undefined;
       if (!s) finish(id, applied ? 'sent' : 'queued');
       else if (position && position.epoch === s.epoch && position.seq <= s.seq)
         finish(id, 'confirmed'); // R2

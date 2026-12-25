@@ -2,7 +2,7 @@
 // Structure comes from the document only. Data is never read as structure, so data cannot add an action, a message or a value from an event.
 // What this version does not know fails closed: a hidden node, a control that is not available, a source that is not open.
 import { isSafeSurfaceUrl } from '../core/contracts.js';
-import { applyOps, canonical, get, isObj, parsePointer, type Json, type Op, type SourceRef } from './core.js';
+import { canonical, get, isObj, parseInternalPointer, parsePointer, type Json, type Op, type SourceRef } from './core.js';
 type Obj = { [k: string]: Json };
 export type Density = 'line' | 'card' | 'full';
 export interface Each {
@@ -172,11 +172,49 @@ const part = (id: string) => id.replace(/[%/:#[\]]/g, (x) => `%${x.charCodeAt(0)
 const aliasOk = (a: string) => a !== 'local' && a !== 'links' && a[0] !== '@' && !UNSAFE.has(a);
 const starts = (p: string[], head: string[]) => head.length <= p.length && head.every((s, i) => p[i] === s);
 const only = (o: Obj, keys: string[]) => Object.keys(o).every((k) => keys.includes(k));
+const hasUnsafeUrlScheme = (s: string): boolean => {
+  const m = s.replace(/[\x00-\x20\x7f]+/g, '').match(/^([a-zA-Z][a-zA-Z0-9+.-]*):/);
+  return m !== null && !['http', 'https', 'mailto'].includes(m[1]!.toLowerCase());
+};
 const put = <T>(doc: T, at: string, value: Json): T => {
   if (at === '') return value as T;
-  const r = applyOps(doc as Json, [{ op: 'replace', path: at, value }]);
-  if (!r.ok) throw new Error(`no place ${at}`);
-  return r.value as T;
+  const p = parseInternalPointer(at);
+  if (!p) throw new Error(`no place ${at}`);
+  const cloneAt = (node: Json, i: number): Json => {
+    if (i === p.length) return value;
+    const k = p[i]!;
+    if (Array.isArray(node)) {
+      const idx = Number(k);
+      if (!Number.isInteger(idx) || idx < 0 || idx >= node.length) throw new Error(`no place ${at}`);
+      const copy = node.slice();
+      copy[idx] = cloneAt(node[idx]!, i + 1);
+      return copy;
+    }
+    if (isObj(node) && has(node, k)) return { ...node, [k]: cloneAt(node[k]!, i + 1) };
+    throw new Error(`no place ${at}`);
+  };
+  return cloneAt(doc as Json, 0) as T;
+};
+const setLocalAt = (doc: Json, p: string[], value: Json): Json => {
+  if (p.length === 0) return value;
+  const cloneAt = (node: Json, i: number): Json => {
+    if (i === p.length) return value;
+    const k = p[i]!;
+    if (Array.isArray(node)) {
+      const idx = k === '-' ? node.length : Number(k);
+      if (!Number.isInteger(idx) || idx < 0 || idx > node.length) return node;
+      const copy = node.slice();
+      if (i === p.length - 1) copy.splice(idx, 0, value);
+      else if (idx < node.length) copy[idx] = cloneAt(node[idx]!, i + 1);
+      return copy;
+    }
+    if (isObj(node)) {
+      if (i === p.length - 1) return { ...node, [k]: value };
+      if (has(node, k)) return { ...node, [k]: cloneAt(node[k]!, i + 1) };
+    }
+    return node;
+  };
+  return cloneAt(doc, 0);
 };
 /** False, 0, an empty text, and a list or an object with nothing filled in it are not filled. */
 const filled = (v: Json | undefined): boolean =>
@@ -362,7 +400,10 @@ export function resolve(
         return r.value ?? null;
       }
       if (r.value === undefined || r.value === null) return other();
-      if (r.path && out.origins && env.writes.length) out.origins.push({ at: parsePointer(at)!, path: r.path });
+      if (r.path && out.origins && env.writes.length) {
+        const parsedAt = parseInternalPointer(at);
+        if (parsedAt) out.origins.push({ at: parsedAt, path: r.path });
+      }
       return r.value;
     }
     if (f === '$count' || f === '$keys') {
@@ -430,7 +471,7 @@ export function resolve(
       const rest = from.slice(1);
       next = put(next, h.at, get(inner, rest) ?? null);
       for (const i of innerHoles) {
-        const at = parsePointer(i.at)!;
+        const at = parseInternalPointer(i.at)!;
         if (starts(at, rest)) holes.push({ at: h.at + ptr(at.slice(rest.length)), from: i.from });
         else if (starts(rest, at)) holes.push({ at: h.at, from: i.from + ptr(rest.slice(at.length)) });
       }
@@ -631,6 +672,15 @@ export function resolve(
         props = safeProps;
       }
     }
+    if (known) {
+      const hrefMsgIdx = texts.findIndex((t) => t.at === '/props/href');
+      if (hrefMsgIdx >= 0 && hasUnsafeUrlScheme(texts[hrefMsgIdx]!.key)) {
+        say('unsafe_url', id);
+        const { href: _bad, ...safeProps } = props;
+        props = safeProps;
+        texts.splice(hrefMsgIdx, 1);
+      }
+    }
     if (known && n.type === 'overlay' && has(props, 'open')) {
       // it opens only from a state that a person changed
       const raw = isObj(n.props) ? n.props['open'] : undefined,
@@ -759,7 +809,9 @@ export function resolve(
         state,
         on,
         blocked,
-        texts: texts.map((x) => ({ at: parsePointer(x.at)!, key: x.key, args: x.args })).filter((x) => x.at[0] === 'props'),
+        texts: texts
+          .map((x) => ({ at: parseInternalPointer(x.at) ?? [], key: x.key, args: x.args }))
+          .filter((x) => x.at[0] === 'props'),
         writes,
         slot: { children: r.children, free: true },
       };
@@ -854,16 +906,18 @@ export function press(
     problem: string | null = null;
   for (const a of actions) {
     let x = close(a, []);
-    for (const h of a.holes ?? []) x = put(x, h.at, get(event, parsePointer(h.from)!) ?? null);
+    for (const h of a.holes ?? []) x = put(x, h.at, get(event, parseInternalPointer(h.from)!) ?? null);
     if ('set' in x) {
       const ops: Op[] = [],
         add = (op: Op) => {
           ops.push(op);
-          const r = applyOps(now, [op]);
-          if (r.ok) now = r.value;
+          if (op.op === 'add') {
+            const target = parseInternalPointer(op.path);
+            if (target) now = setLocalAt(now, target, op.value);
+          }
         };
       for (const s of x.set) {
-        const p = parsePointer(s.path)!,
+        const p = parseInternalPointer(s.path)!,
           was = get(now, p);
         for (let i = 1; i < p.length; i++) if (!isObj(get(now, p.slice(0, i)))) add({ op: 'add', path: ptr(p.slice(0, i)), value: {} });
         add({ op: 'add', path: s.path, value: s.value });
@@ -893,7 +947,7 @@ export function press(
 /** Puts a draft back when the host refuses the write. It never changes a place that the person changed again. */
 export const putBack = (local: Json, back: Back[]): Op[] =>
   [...back].reverse().flatMap((b): Op[] => {
-    const now = get(local, parsePointer(b.path)!);
+    const now = get(local, parseInternalPointer(b.path)!);
     return now === undefined || canonical(now) !== canonical(b.set)
       ? []
       : [has(b, 'was') ? { op: 'replace', path: b.path, value: b.was! } : { op: 'remove', path: b.path }];

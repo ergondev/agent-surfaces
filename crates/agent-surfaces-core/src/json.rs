@@ -21,6 +21,13 @@ pub fn parse(p: &str) -> Option<Path> {
     let out: Path = parts.into_iter().map(|s| s.replace("~1", "/").replace("~0", "~")).collect();
     if out.iter().any(|s| unsafe_name(s)) { None } else { Some(out) }
 }
+/// Parses an internal JSON pointer built by the resolver without enforcing the wire depth cap.
+pub fn parse_internal(p: &str) -> Path {
+    if p.is_empty() {
+        return vec![];
+    }
+    p.strip_prefix('/').map(|rest| rest.split('/').map(|s| s.replace("~1", "/").replace("~0", "~")).collect()).unwrap_or_default()
+}
 pub fn exceeds_depth(value: &Value, max_depth: usize) -> bool {
     let mut stack: Vec<(&Value, usize)> = vec![(value, 0)];
     while let Some((node, depth)) = stack.pop() {

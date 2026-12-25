@@ -139,7 +139,7 @@ pub struct Mutation {
     pub expect: Option<Expect>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub epoch: Option<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, deserialize_with = "null_as_default", skip_serializing_if = "Vec::is_empty")]
     pub cancel: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub timestamp: Option<String>,
@@ -416,9 +416,6 @@ fn apply(doc: &Value, ops: &[Op], overlay: bool) -> Option<Value> {
             return None;
         }
         edit(&mut v, &p, op, overlay)?;
-        if exceeds_depth(&v, MAX_VALUE_DEPTH) {
-            return None;
-        }
     }
     Some(v)
 }
@@ -710,7 +707,25 @@ impl Step<'_> {
                 }
                 return;
             }
-            Frame::Snapshot { epoch, seq, value, cursor, settles } => (epoch, seq, cursor, settles, Ok(value)),
+            Frame::Snapshot { epoch, seq, value, cursor, settles } => {
+                if exceeds_depth(&value, MAX_VALUE_DEPTH) {
+                    s.error = Some(Err {
+                        code: "INVALID_FRAME".into(),
+                        message: "Snapshot value exceeds maximum depth".into(),
+                        retryable: Some(false),
+                        details: None,
+                    });
+                    s.done = true;
+                    s.fatal = true;
+                    for id in self.ids(alias) {
+                        if self.find(&id).expect("write").status == Status::Waiting {
+                            self.finish(&id, Outcome::Unconfirmed, None, None);
+                        }
+                    }
+                    return;
+                }
+                (epoch, seq, cursor, settles, Ok(value))
+            }
             Frame::Delta { epoch, base, seq, ops, cursor, settles } => (epoch, seq, cursor, settles, Err((base, ops))),
         };
         let (first, snapshot, same) = (s.fresh, body.is_ok(), s.epoch.as_ref() == Some(&epoch));

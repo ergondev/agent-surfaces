@@ -10,7 +10,19 @@ import type {
   SurfaceSubscribeOptionsV1,
 } from '../contracts/binding.v1.js';
 import type { SurfaceDispatchErrorV1 } from '../core/contracts.js';
-import { isValidFrame, normalizeMutationOutcome } from '../runtime/core.js';
+import { isValidFrame, isValidMutationResult } from '../runtime/core.js';
+
+class SseEventTooLargeError extends Error {
+  constructor(maxEventBytes: number) {
+    super(`SSE event exceeded maximum size of ${maxEventBytes} bytes`);
+    this.name = 'SseEventTooLargeError';
+  }
+}
+
+const textEncoder = new TextEncoder();
+function utf8ByteLength(s: string): number {
+  return textEncoder.encode(s).byteLength;
+}
 
 export const DEFAULT_MUTATE_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_EVENT_BYTES = 1_048_576; // 1 MiB
@@ -55,7 +67,8 @@ function isRetryableStatus(status: number): boolean {
 }
 
 function clampRetryAfterMs(ms: number): number {
-  if (!Number.isFinite(ms) || ms < 0) return 0;
+  if (Number.isNaN(ms) || ms < 0) return 0;
+  if (!Number.isFinite(ms)) return MAX_RETRY_AFTER_MS;
   return Math.min(MAX_RETRY_AFTER_MS, Math.round(ms));
 }
 
@@ -195,9 +208,9 @@ export async function* parseSseStream(
     if (line.startsWith('data:')) {
       const raw = line.slice(5);
       const piece = raw.startsWith(' ') ? raw.slice(1) : raw;
-      eventBytes += piece.length + 1;
+      eventBytes += utf8ByteLength(piece) + 1;
       if (eventBytes > maxEventBytes) {
-        throw new Error(`SSE event exceeded maximum size of ${maxEventBytes} bytes`);
+        throw new SseEventTooLargeError(maxEventBytes);
       }
       dataLines.push(piece);
     }
@@ -245,8 +258,8 @@ export async function* parseSseStream(
       if (start < chunk.length) {
         const tail = chunk.slice(start);
         buffer += tail;
-        if (buffer.length + eventBytes > maxEventBytes) {
-          throw new Error(`SSE event exceeded maximum size of ${maxEventBytes} bytes`);
+        if (utf8ByteLength(buffer) + eventBytes > maxEventBytes) {
+          throw new SseEventTooLargeError(maxEventBytes);
         }
       }
     }
@@ -354,7 +367,11 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
               controller.abort();
               return;
             }
-            emit(parsed);
+            const frame: SurfaceFrameV1 =
+              parsed.type === 'lost' && parsed.retryAfterMs != null
+                ? { type: 'lost', retryAfterMs: clampRetryAfterMs(parsed.retryAfterMs) }
+                : parsed;
+            emit(frame);
             if (ended) {
               controller.abort();
               return;
@@ -368,6 +385,15 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
         } catch (err) {
           if (closed || ended) return;
           if (err instanceof Error && err.name === 'AbortError' && closed) return;
+          if (err instanceof SseEventTooLargeError) {
+            emit({
+              type: 'error',
+              error: makeError('EVENT_TOO_LARGE', err.message, false),
+              fatal: true,
+            });
+            controller.abort();
+            return;
+          }
           emit({ type: 'lost' });
         }
       })();
@@ -387,80 +413,87 @@ export function createHttpSseBinding(options: HttpSseBindingOptions): SurfaceDat
     ): Promise<SurfaceMutationResultV1> {
       const controller = new AbortController();
       let timeoutId: ReturnType<typeof setTimeout> | undefined;
-      if (mutateTimeoutMs > 0) {
-        timeoutId = setTimeout(() => controller.abort(), Math.min(mutateTimeoutMs, MAX_RETRY_AFTER_MS));
-      }
 
-      try {
-        const headers = await resolveHeaders(options.headers, controller.signal);
-        const body: Record<string, unknown> = { mutation };
-        if (on !== undefined) body['on'] = on;
+      const requestPromise = (async (): Promise<SurfaceMutationResultV1> => {
+        try {
+          const headers = await resolveHeaders(options.headers, controller.signal);
+          const body: Record<string, unknown> = { mutation };
+          if (on !== undefined) body['on'] = on;
 
-        const response = await fetchFn(mutateUrl, {
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            ...headers,
-          },
-          body: JSON.stringify(body),
-          signal: controller.signal,
-          redirect: redirectMode,
-        });
+          const response = await fetchFn(mutateUrl, {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              ...headers,
+            },
+            body: JSON.stringify(body),
+            signal: controller.signal,
+            redirect: redirectMode,
+          });
 
-        if (!response.ok) {
-          // 409 for an in-flight duplicate actionId and retryable HTTP errors become `unknown`.
-          if (response.status === 409 || isRetryableStatus(response.status)) {
+          if (!response.ok) {
+            // 409 for an in-flight duplicate actionId and retryable HTTP errors become `unknown`.
+            if (response.status === 409 || isRetryableStatus(response.status)) {
+              const error = await readErrorBody(response);
+              return {
+                ok: false,
+                outcome: 'unknown',
+                error,
+                actionId: mutation.actionId,
+              };
+            }
             const error = await readErrorBody(response);
             return {
               ok: false,
-              outcome: 'unknown',
+              outcome: 'rejected',
               error,
               actionId: mutation.actionId,
             };
           }
-          const error = await readErrorBody(response);
-          return {
-            ok: false,
-            outcome: 'rejected',
-            error,
-            actionId: mutation.actionId,
-          };
-        }
 
-        const parsed = (await response.json()) as unknown;
-        if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) {
+          const parsed = (await response.json()) as unknown;
+          if (!isValidMutationResult(parsed)) {
+            return {
+              ok: false,
+              outcome: 'unknown',
+              error: makeError('INVALID_RESPONSE', 'Mutate response was malformed or had invalid fields', true),
+              actionId: mutation.actionId,
+            };
+          }
+          return parsed as unknown as SurfaceMutationResultV1;
+        } catch (err) {
+          const isTimeout = err instanceof Error && err.name === 'AbortError';
           return {
             ok: false,
             outcome: 'unknown',
-            error: makeError('INVALID_RESPONSE', 'Mutate response was not a JSON object', true),
+            error: makeError(
+              isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+              isTimeout ? 'Mutation request timed out' : 'Mutation request failed',
+              true,
+            ),
             actionId: mutation.actionId,
           };
         }
-        const obj = parsed as Record<string, unknown>;
-        const rawOutcome = obj['outcome'];
-        const outcome = normalizeMutationOutcome(rawOutcome);
-        if (rawOutcome !== outcome) {
-          return {
-            ok: false,
-            outcome: 'unknown',
-            error: makeError('INVALID_RESPONSE', 'Mutate response had missing or invalid outcome', true),
-            actionId: mutation.actionId,
-          };
+      })();
+
+      try {
+        if (mutateTimeoutMs > 0) {
+          const clampedMs = Math.min(mutateTimeoutMs, MAX_RETRY_AFTER_MS);
+          const timeoutPromise = new Promise<SurfaceMutationResultV1>((resolve) => {
+            timeoutId = setTimeout(() => {
+              controller.abort();
+              resolve({
+                ok: false,
+                outcome: 'unknown',
+                error: makeError('TIMEOUT', 'Mutation request timed out', true),
+                actionId: mutation.actionId,
+              });
+            }, clampedMs);
+          });
+          return await Promise.race([requestPromise, timeoutPromise]);
         }
-        return obj as unknown as SurfaceMutationResultV1;
-      } catch (err) {
-        const isTimeout = err instanceof Error && err.name === 'AbortError';
-        return {
-          ok: false,
-          outcome: 'unknown',
-          error: makeError(
-            isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
-            isTimeout ? 'Mutation request timed out' : 'Mutation request failed',
-            true,
-          ),
-          actionId: mutation.actionId,
-        };
+        return await requestPromise;
       } finally {
         if (timeoutId !== undefined) clearTimeout(timeoutId);
       }

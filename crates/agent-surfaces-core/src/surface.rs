@@ -55,8 +55,24 @@ fn is_true(v: Option<&Value>) -> bool {
 fn is_host(a: &Value) -> bool {
     a.get("type").is_some()
 }
+fn has_unsafe_url_scheme(s: &str) -> bool {
+    let cleaned: String = s.chars().filter(|c| !matches!(*c, '\x00'..='\x20' | '\x7f')).collect();
+    let Some((scheme, _)) = cleaned.split_once(':') else { return false };
+    if scheme.is_empty() {
+        return false;
+    }
+    let mut chars = scheme.chars();
+    let valid_first = chars.next().is_some_and(|c| c.is_ascii_alphabetic());
+    let valid_rest = chars.all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'));
+    if !valid_first || !valid_rest {
+        return false;
+    }
+    !matches!(scheme.to_ascii_lowercase().as_str(), "http" | "https" | "mailto")
+}
 fn put(doc: &mut Value, at: &str, v: Value) {
-    *get_mut(doc, &parse(at).expect("place")).expect("place") = v;
+    if let Some(slot) = get_mut(doc, &parse_internal(at)) {
+        *slot = v;
+    }
 }
 /// False, 0, an empty text, and a list or an object with nothing filled in it are not filled.
 fn filled(v: &Value) -> bool {
@@ -228,7 +244,7 @@ fn finish(mut x: Value, page: &Value) -> (Option<Value>, Option<&'static str>) {
 fn compose(a: &Value, inner: &Value, inner_holes: &[Hole]) -> Value {
     let (mut next, mut holes) = (a.clone(), vec![]);
     for h in holes_of(a) {
-        let from = parse(&h.from).unwrap();
+        let from = parse_internal(&h.from);
         if from.first().map(String::as_str) != Some("value") {
             holes.push(h);
             continue;
@@ -236,7 +252,7 @@ fn compose(a: &Value, inner: &Value, inner_holes: &[Hole]) -> Value {
         let rest = &from[1..];
         put(&mut next, &h.at, get(inner, rest).cloned().unwrap_or(Value::Null));
         for i in inner_holes {
-            let at = parse(&i.at).unwrap();
+            let at = parse_internal(&i.at);
             if starts(&at, rest) {
                 holes.push(Hole { at: format!("{}{}", h.at, ptr(&at[rest.len()..])), from: i.from.clone() });
             } else if starts(rest, &at) {
@@ -422,7 +438,7 @@ impl<'a> Resolver<'a> {
                     && !self.env.writes.is_empty()
                     && let Some(origins) = &mut out.origins
                 {
-                    origins.push((parse(at).unwrap(), p));
+                    origins.push((parse_internal(at), p));
                 }
                 Some(got.clone())
             }
@@ -624,12 +640,7 @@ impl<'a> Resolver<'a> {
             self.say("quiet_event", id);
             return Some(vec![]);
         }
-        if !self
-            .o
-            .get("actions")
-            .and_then(Value::as_array)
-            .is_some_and(|allowed| allowed.iter().any(|x| x.as_str() == Some(kind)))
-        {
+        if !self.o.get("actions").and_then(Value::as_array).is_some_and(|allowed| allowed.iter().any(|x| x.as_str() == Some(kind))) {
             return self.refuse("action_not_allowed", id);
         }
         let (mut x, mut target) = (json!({ "type": kind }), None::<String>);
@@ -811,6 +822,16 @@ impl<'a> Resolver<'a> {
             }
         }
         let (mut texts, origins) = (out.texts.unwrap(), out.origins.unwrap());
+        if known
+            && let Some(pos) = texts.iter().position(|t| t.at == "/props/href")
+            && has_unsafe_url_scheme(&texts[pos].key)
+        {
+            self.say("unsafe_url", id);
+            if let Some(obj) = props.as_object_mut() {
+                obj.remove("href");
+            }
+            texts.remove(pos);
+        }
         if !known {
             let label = ["label", "title"].iter().find_map(|k| props.get(*k).filter(|x| !x.is_null()).cloned()).unwrap_or(json!(kind));
             props = json!({ "label": label });
@@ -985,7 +1006,11 @@ impl<'a> Resolver<'a> {
                 state.extend(kept.clone());
             }
             let names: Obj = on.keys().map(|e| (e.clone(), json!(true))).collect();
-            let texts = texts.into_iter().map(|t| (parse(&t.at).unwrap(), t.key, t.args)).filter(|t| t.0[0] == "props").collect();
+            let texts = texts
+                .into_iter()
+                .map(|t| (parse_internal(&t.at), t.key, t.args))
+                .filter(|t| t.0.first().map(String::as_str) == Some("props"))
+                .collect();
             let inner = Env {
                 nodes: t["nodes"].as_object(),
                 data: Rc::new(json!({ "props": props, "on": names, "state": state })),
@@ -1122,12 +1147,12 @@ pub fn press(actions: &[Value], event: &Value, surface: &Value, page: &Value) ->
     for a in actions {
         let mut x = close(a.clone(), &[]);
         for h in holes_of(a) {
-            put(&mut x, &h.at, get(event, &parse(&h.from).unwrap()).cloned().unwrap_or(Value::Null));
+            put(&mut x, &h.at, get(event, &parse_internal(&h.from)).cloned().unwrap_or(Value::Null));
         }
         if let Some(Value::Array(set)) = x.get("set") {
             let mut ops = vec![];
             for s in set {
-                let (p, v) = (parse(text(s, "path").unwrap()).unwrap(), &s["value"]);
+                let (p, v) = (parse_internal(text(s, "path").unwrap()), &s["value"]);
                 let was = get(&now, &p).cloned();
                 for i in 1..p.len() {
                     if !get(&now, &p[..i]).is_some_and(Value::is_object) {
@@ -1173,7 +1198,7 @@ pub fn press(actions: &[Value], event: &Value, surface: &Value, page: &Value) ->
 pub fn put_back(local: &Value, back: &[Value]) -> Value {
     back.iter()
         .rev()
-        .filter(|b| get(local, &parse(text(b, "path").unwrap()).unwrap()).is_some_and(|now| canonical(now) == canonical(&b["set"])))
+        .filter(|b| get(local, &parse_internal(text(b, "path").unwrap())).is_some_and(|now| canonical(now) == canonical(&b["set"])))
         .map(|b| match b.get("was") {
             Some(w) => json!({ "op": "replace", "path": b["path"], "value": w }),
             None => json!({ "op": "remove", "path": b["path"] }),
