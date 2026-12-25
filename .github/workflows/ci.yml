@@ -19,7 +19,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      code: ${{ steps.filter.outputs.code }}
+      ts: ${{ steps.filter.outputs.ts }}
+      rust: ${{ steps.filter.outputs.rust }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -45,45 +46,57 @@ jobs:
           fi
 
           if [[ -z "${base_sha}" ]]; then
-            echo "code=true" >> "${GITHUB_OUTPUT}"
+            echo "ts=true" >> "${GITHUB_OUTPUT}"
+            echo "rust=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
           if ! git cat-file -e "${base_sha}^{commit}" 2>/dev/null; then
             git fetch --no-tags --filter=blob:none --depth=1 origin "${base_sha}" || {
-              echo "code=true" >> "${GITHUB_OUTPUT}"
+              echo "ts=true" >> "${GITHUB_OUTPUT}"
+              echo "rust=true" >> "${GITHUB_OUTPUT}"
               exit 0
             }
           fi
 
           if ! changed_files="$(git diff --name-only "${base_sha}" HEAD)"; then
-            echo "code=true" >> "${GITHUB_OUTPUT}"
+            echo "ts=true" >> "${GITHUB_OUTPUT}"
+            echo "rust=true" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
           if [[ -z "${changed_files}" ]]; then
-            echo "code=false" >> "${GITHUB_OUTPUT}"
+            echo "ts=false" >> "${GITHUB_OUTPUT}"
+            echo "rust=false" >> "${GITHUB_OUTPUT}"
             exit 0
           fi
 
-          code_changed="false"
+          ts_changed="false"
+          rust_changed="false"
           while IFS= read -r file; do
             [[ -z "${file}" ]] && continue
             case "${file}" in
               *.md|docs/*|LICENSE|favicon.svg|.gitignore)
                 ;;
+              crates/*|Cargo.toml|Cargo.lock)
+                rust_changed="true"
+                ;;
+              vectors/*|.github/workflows/*)
+                ts_changed="true"
+                rust_changed="true"
+                ;;
               *)
-                code_changed="true"
-                break
+                ts_changed="true"
                 ;;
             esac
           done <<< "${changed_files}"
 
-          echo "code=${code_changed}" >> "${GITHUB_OUTPUT}"
+          echo "ts=${ts_changed}" >> "${GITHUB_OUTPUT}"
+          echo "rust=${rust_changed}" >> "${GITHUB_OUTPUT}"
 
   verify:
-    name: Typecheck, build, and test
+    name: Typecheck, build, and test (TypeScript)
     needs: changes
-    if: needs.changes.outputs.code == 'true'
+    if: needs.changes.outputs.ts == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -111,14 +124,34 @@ jobs:
       - name: Build package
         run: pnpm build
 
-      - name: Run unit tests
+      - name: Run unit and vector tests
         run: pnpm test
+
+  verify-rust:
+    name: Test Rust crate (agent-surfaces-core)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Install Rust stable toolchain
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - name: Run agent-surfaces-core tests
+        run: cargo test --package agent-surfaces-core --locked
 
   ci-gate:
     name: CI gate
     needs:
       - changes
       - verify
+      - verify-rust
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -128,6 +161,7 @@ jobs:
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
           VERIFY_RESULT: ${{ needs.verify.result }}
+          RUST_RESULT: ${{ needs.verify-rust.result }}
         run: |
           set -euo pipefail
           if [[ "${CHANGES_RESULT}" != "success" ]]; then
@@ -138,4 +172,8 @@ jobs:
             echo "verify job did not succeed or skip (${VERIFY_RESULT})" >&2
             exit 1
           fi
-          echo "CI gate passed (changes=${CHANGES_RESULT}, verify=${VERIFY_RESULT})."
+          if [[ "${RUST_RESULT}" != "success" && "${RUST_RESULT}" != "skipped" ]]; then
+            echo "verify-rust job did not succeed or skip (${RUST_RESULT})" >&2
+            exit 1
+          fi
+          echo "CI gate passed (changes=${CHANGES_RESULT}, verify=${VERIFY_RESULT}, verify-rust=${RUST_RESULT})."
