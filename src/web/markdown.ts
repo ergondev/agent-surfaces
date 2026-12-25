@@ -1,5 +1,12 @@
 import type { SurfaceImagePolicyOptions } from '../core/contracts.js';
-import { resolveSafeLinkUrl, resolveSafeMediaUrl, revealBidiControls } from './security.js';
+import { findTextDirection, isolateText, type TextDirection } from './bidi.js';
+import { getTargetElement, hasTag } from './dom.js';
+import {
+  resolveSafeLinkUrl,
+  resolveSafeMediaUrl,
+  revealBidiControls,
+  setAttrIfChanged,
+} from './security.js';
 
 export interface MarkdownRenderOptions {
   readonly imagePolicy?: SurfaceImagePolicyOptions | undefined;
@@ -160,7 +167,11 @@ function appendInline(
               } else {
                 const blocked = doc.createElement('span');
                 blocked.className = 'as-media-blocked';
-                blocked.textContent = label ? `[Image blocked: ${label}]` : '[Image blocked]';
+                // These words are not from the author, so they do not decide the direction of the block.
+                blocked.setAttribute('dir', 'ltr');
+                blocked.textContent = label
+                  ? `[Image blocked: ${isolateText(label, 'ltr')}]`
+                  : '[Image blocked]';
                 parent.appendChild(blocked);
                 options.onDiagnostic?.('blocked_image', rawUrl);
               }
@@ -173,12 +184,6 @@ function appendInline(
                 a.setAttribute('href', safeHref);
                 a.setAttribute('rel', 'noopener noreferrer');
                 a.textContent = safeLabel;
-                if (options.onOpenLink) {
-                  a.addEventListener('click', (ev) => {
-                    ev.preventDefault();
-                    options.onOpenLink?.(safeHref);
-                  });
-                }
                 parent.appendChild(a);
               } else {
                 const span = doc.createElement('span');
@@ -262,8 +267,108 @@ function isBlockStart(line: string): boolean {
   );
 }
 
+/** The first letter decides, as in a browser. A part that has its own direction does not count. */
+function findDirection(node: Node): TextDirection | null {
+  if (node.nodeType === 3) {
+    return findTextDirection(node.nodeValue ?? '');
+  }
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    const direction = (child as Element).hasAttribute?.('dir') ? null : findDirection(child);
+    if (direction) {
+      return direction;
+    }
+  }
+  return null;
+}
+
+/**
+ * Give a filled block the direction of its own text.
+ *
+ * `dir="auto"` shows the same, but a browser keeps it up to date. It reads the text of the block
+ * again for each child that arrives, and again for each child when the block moves. A block with
+ * thousands of children and no letter (`* * * ...`) then costs quadratic time and freezes the tab.
+ * Each new text gives a new block here, so one look is enough.
+ */
+function finishBlock<T extends HTMLElement>(block: T): T {
+  block.setAttribute('dir', findDirection(block) ?? 'ltr');
+  return block;
+}
+
+/** What a press on a link of a container does now. */
+const linkOpeners = new WeakMap<Element, (href: string) => void>();
+
+/** One listener for each container. A link that stays the same through many texts needs no new one. */
+function openLink(ev: Event): void {
+  const container = ev.currentTarget as Element;
+  const link = getTargetElement(ev.target)?.closest('a[href]') ?? null;
+  const href = container.contains(link) ? link?.getAttribute('href') : null;
+  const open = linkOpeners.get(container);
+  if (href && open) {
+    ev.preventDefault();
+    open(href);
+  }
+}
+
+/** The same kind of part. A link to another place is another link, because it can have the focus. */
+const isSamePart = (old: Node, next: Node): boolean =>
+  old.nodeName === next.nodeName &&
+  (!hasTag(old, 'a') || (old as Element).getAttribute('href') === (next as Element).getAttribute('href'));
+
+/** Give `old` the content of `next`. A selection stays in a text that only grows. */
+function patchPart(old: Node, next: Node): void {
+  if (old.nodeType === 3) {
+    const text = old as Text;
+    const { data } = next as Text;
+    if (data.startsWith(text.data)) text.appendData(data.slice(text.data.length));
+    else text.data = data;
+    return;
+  }
+  const from = old as Element;
+  const to = next as Element;
+  for (const { name } of Array.from(from.attributes)) {
+    if (!to.hasAttribute(name)) from.removeAttribute(name);
+  }
+  for (const { name, value } of Array.from(to.attributes)) setAttrIfChanged(from, name, value);
+  patchChildren(from, to);
+}
+
+/**
+ * Give `parent` the children of `next`. The parts that stay the same are the same elements, so a
+ * link keeps the focus and a selection stays, also while the text grows.
+ */
+function patchChildren(parent: Node, next: Node): void {
+  let first = parent.firstChild;
+  while (first && next.firstChild && first.isEqualNode(next.firstChild)) {
+    next.removeChild(next.firstChild);
+    first = first.nextSibling;
+  }
+  /** The first of the equal children at the end, or null. */
+  let end: ChildNode | null = null;
+  while (first && first !== end && next.lastChild) {
+    const last: ChildNode = end ? end.previousSibling! : parent.lastChild!;
+    if (!last.isEqualNode(next.lastChild)) break;
+    next.removeChild(next.lastChild);
+    end = last;
+  }
+  for (let child = next.firstChild; child; child = next.firstChild) {
+    next.removeChild(child);
+    const old: ChildNode | null = first === end ? null : first;
+    first = old ? old.nextSibling : first;
+    if (!old) parent.insertBefore(child, end);
+    else if (isSamePart(old, child)) patchPart(old, child);
+    else parent.replaceChild(child, old);
+  }
+  while (first && first !== end) {
+    const gone = first;
+    first = gone.nextSibling;
+    parent.removeChild(gone);
+  }
+}
+
 /**
  * Render safe Markdown blocks into `container` using pure DOM APIs (zero `innerHTML`).
+ *
+ * The new document is ready before the container changes, and only the parts that differ change.
  */
 export function renderSafeMarkdown(
   doc: Document,
@@ -271,10 +376,30 @@ export function renderSafeMarkdown(
   source: string,
   options: MarkdownRenderOptions,
 ): void {
-  while (container.firstChild) {
-    container.removeChild(container.firstChild);
+  const content = doc.createDocumentFragment();
+  appendBlocks(doc, content, source, options);
+  if (options.onOpenLink) {
+    linkOpeners.set(container, options.onOpenLink);
+    container.addEventListener('click', openLink); // The same listener is there only one time.
+  } else {
+    linkOpeners.delete(container);
   }
 
+  // The container can follow its content with `dir="auto"`, but not while the content moves in.
+  const direction = container.getAttribute('dir');
+  container.removeAttribute('dir');
+  patchChildren(container, content);
+  if (direction !== null) {
+    container.setAttribute('dir', direction);
+  }
+}
+
+function appendBlocks(
+  doc: Document,
+  container: DocumentFragment,
+  source: string,
+  options: MarkdownRenderOptions,
+): void {
   const lines = source.replace(/\r\n/g, '\n').split('\n');
   let i = 0;
 
@@ -320,9 +445,8 @@ export function renderSafeMarkdown(
       const level = Math.min(4, Math.max(2, (headingMatch[1] ?? '').length));
       const h = doc.createElement(`h${level}`);
       h.className = 'as-text as-text-heading';
-      h.setAttribute('dir', 'auto');
       appendInline(doc, h, headingMatch[2] ?? '', options);
-      container.appendChild(h);
+      container.appendChild(finishBlock(h));
       i++;
       continue;
     }
@@ -331,14 +455,13 @@ export function renderSafeMarkdown(
     if (line.startsWith('> ')) {
       const bq = doc.createElement('blockquote');
       bq.className = 'as-md-quote';
-      bq.setAttribute('dir', 'auto');
       const qLines: string[] = [];
       while (i < lines.length && (lines[i] ?? '').startsWith('> ')) {
         qLines.push((lines[i] ?? '').slice(2));
         i++;
       }
       appendInline(doc, bq, qLines.join(' '), options);
-      container.appendChild(bq);
+      container.appendChild(finishBlock(bq));
       continue;
     }
 
@@ -348,9 +471,8 @@ export function renderSafeMarkdown(
       ul.className = 'as-md-list';
       while (i < lines.length && UL_RE.test(lines[i] ?? '')) {
         const li = doc.createElement('li');
-        li.setAttribute('dir', 'auto');
         appendInline(doc, li, (lines[i] ?? '').replace(UL_RE, ''), options);
-        ul.appendChild(li);
+        ul.appendChild(finishBlock(li));
         i++;
       }
       container.appendChild(ul);
@@ -363,9 +485,8 @@ export function renderSafeMarkdown(
       ol.className = 'as-md-list';
       while (i < lines.length && OL_RE.test(lines[i] ?? '')) {
         const li = doc.createElement('li');
-        li.setAttribute('dir', 'auto');
         appendInline(doc, li, (lines[i] ?? '').replace(OL_RE, ''), options);
-        ol.appendChild(li);
+        ol.appendChild(finishBlock(li));
         i++;
       }
       container.appendChild(ol);
@@ -384,8 +505,7 @@ export function renderSafeMarkdown(
     }
     const p = doc.createElement('p');
     p.className = 'as-text as-text-body';
-    p.setAttribute('dir', 'auto');
     appendInline(doc, p, pLines.join(' '), options);
-    container.appendChild(p);
+    container.appendChild(finishBlock(p));
   }
 }

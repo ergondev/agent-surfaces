@@ -17,9 +17,17 @@ export function revealBidiControls(input: string): string {
   });
 }
 
+const WEB_SCHEME_RE = /^https?:/i;
+const WEB_URL_WITH_HOST_RE = /^https?:\/\/[^/?#]/i;
+
 /**
- * Validate a link href using `isSafeSurfaceUrl` (`http:`, `https:`, `mailto:`).
- * Rejects `javascript:`, `data:`, `blob:`, `file:`, userinfo (`user@host`), control chars, and backslashes.
+ * Validate a link href using `isSafeSurfaceUrl` (`http:`, `https:`, `mailto:`) and return the
+ * parsed, absolute URL. Rejects `javascript:`, `data:`, `blob:`, `file:`, userinfo (`user@host`),
+ * control chars, and backslashes.
+ *
+ * Also rejects web URLs with no `//host` part, such as `https:/settings` or `https:settings`.
+ * A standalone parser reads `settings` as the host, but a browser resolves the same text against
+ * the page that shows the link, so it opens a path of the host application.
  */
 export function resolveSafeLinkUrl(href: unknown): string | null {
   if (typeof href !== 'string') {
@@ -29,27 +37,36 @@ export function resolveSafeLinkUrl(href: unknown): string | null {
   if (!trimmed || !isSafeSurfaceUrl(trimmed)) {
     return null;
   }
+  const isWebUrl = WEB_SCHEME_RE.test(trimmed);
+  if (isWebUrl && !WEB_URL_WITH_HOST_RE.test(trimmed)) {
+    return null;
+  }
   try {
     const parsed = new URL(trimmed);
-    if (
-      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
-      (parsed.username.length > 0 || parsed.password.length > 0)
-    ) {
+    if (isWebUrl && (parsed.username.length > 0 || parsed.password.length > 0)) {
       return null;
     }
+    return parsed.href;
   } catch {
     return null;
   }
-  return trimmed;
 }
 
 const URL_SCHEME_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+/** Schemes that carry active, inline or local content. They are never an asset ID. */
+const CONTENT_SCHEME_RE = /^(?:javascript|vbscript|data|blob|file|filesystem|about|view-source):/i;
 
 /**
  * Validate and resolve an image/media asset reference against the host image policy.
  * External URLs are blocked by default unless permitted via `SurfaceImagePolicyOptions`.
- * Non-URL asset IDs (e.g. `asset_123`) are forwarded to `policy.resolveAssetUrl` or
- * `policy.resolveImageUrl` when provided, and blocked if no resolver allows them.
+ *
+ * Anything that is not a web URL is an opaque asset ID and goes to the host:
+ * - IDs with a colon (e.g. `asset:screen-1`) go to `policy.resolveAssetUrl`.
+ * - IDs without a colon (e.g. `asset_123`) go to `policy.resolveAssetUrl`, or to
+ *   `policy.resolveImageUrl` when no asset resolver exists.
+ *
+ * The URL that the host returns must itself be a safe `http:` or `https:` URL. An ID that no
+ * resolver maps to such a URL is blocked.
  */
 export function resolveSafeMediaUrl(
   asset: unknown,
@@ -64,21 +81,20 @@ export function resolveSafeMediaUrl(
   if (!trimmed || /[\u0000-\u001f\u007f]/.test(trimmed) || trimmed.includes('\\')) {
     return null;
   }
-  const direct = resolveSafeImageUrl(trimmed, policy);
-  if (direct) {
-    return direct;
+  if (WEB_SCHEME_RE.test(trimmed)) {
+    return resolveSafeImageUrl(trimmed, policy);
   }
-  // If it is not a URL with a scheme (i.e. an opaque AssetRefV1 ID), allow the host resolver to map it
-  if (!URL_SCHEME_RE.test(trimmed) && policy) {
-    const resolver = policy.resolveAssetUrl ?? policy.resolveImageUrl;
-    if (resolver) {
-      const resolved = resolver(trimmed);
-      if (typeof resolved === 'string') {
-        return resolveSafeImageUrl(resolved, { resolveImageUrl: () => true });
-      }
-    }
+  if (!policy || CONTENT_SCHEME_RE.test(trimmed)) {
+    return null;
   }
-  return null;
+  const resolver = URL_SCHEME_RE.test(trimmed)
+    ? policy.resolveAssetUrl
+    : (policy.resolveAssetUrl ?? policy.resolveImageUrl);
+  const resolved = resolver?.call(policy, trimmed);
+  if (typeof resolved !== 'string') {
+    return null;
+  }
+  return resolveSafeImageUrl(resolved, { resolveImageUrl: () => true });
 }
 
 /**

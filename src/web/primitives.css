@@ -5,17 +5,25 @@
  * sentence case, strict anti-overflow (min-width: 0, overflow-x: clip).
  */
 
+/* The frame of the surface. Nothing inside can leave it, and its layers never mix with the host. */
 .as-surface {
   container-type: inline-size;
   container-name: as-surface;
   box-sizing: border-box;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
   width: 100%;
   max-width: 100%;
   min-width: 0;
-  overflow-x: clip;
+  overflow: clip;
   overflow-wrap: anywhere;
   word-break: break-word;
-  background-color: var(--as-bg-surface);
+  /* The colour behind the content. A part that stays in view covers the rest with it. */
+  --as-ground: var(--as-bg-surface);
+  background-color: var(--as-ground);
   color: var(--as-text-primary);
   font-family: var(--as-font-sans);
   font-size: var(--as-font-size-sm);
@@ -52,7 +60,14 @@
   z-index: 10;
 }
 
+/* A part with its own colour keeps that one. */
+:where(.as-surface [data-as-stick]) {
+  background-color: var(--as-ground);
+}
+
 .as-surface-root {
+  grid-area: 2 / 1;
+  align-self: start;
   display: flex;
   flex-direction: column;
   gap: var(--as-space-3);
@@ -64,6 +79,7 @@
 }
 
 .as-incomplete-banner {
+  grid-area: 1 / 1;
   display: flex;
   align-items: center;
   gap: var(--as-space-2);
@@ -119,7 +135,30 @@
 .as-stack[data-as-align="baseline"] { align-items: baseline; }
 
 .as-stack[data-as-wrap="true"] { flex-wrap: wrap; }
-.as-stack[data-as-scroll="true"] { overflow-x: auto; }
+
+/* The scroll area cuts everything outside of it, so there is room for the ring of the focus. */
+.as-stack[data-as-scroll="true"] {
+  overflow-x: auto;
+  padding: calc(var(--as-focus-width) + var(--as-focus-distance));
+}
+
+.as-stack[data-as-scroll="true"] > * {
+  flex-shrink: 0;
+}
+
+/* A part that fills the line has no width of its own here. The next one shows at the edge. */
+.as-stack[data-as-scroll="true"]
+  > :is(.as-stack, .as-grid, .as-list, .as-card, .as-group, .as-tabs, .as-disclosure, .as-markdown,
+    .as-code, .as-table-wrap, .as-progress, .as-field, .as-slider) {
+  width: min(280px, 85%);
+}
+
+.as-stack[data-as-scroll="true"] > .as-divider {
+  align-self: stretch;
+  width: 1px;
+  height: auto;
+  margin: 0;
+}
 
 .as-grid {
   display: grid;
@@ -150,6 +189,20 @@
   overflow-x: clip;
 }
 
+.as-surface [data-as-selectable="true"] {
+  cursor: pointer;
+  border-radius: var(--as-radius-sm);
+}
+
+/* A row that opens has the colour on its own line, and not on the rows inside it. */
+.as-list > [aria-selected="true"]:not(.as-disclosure),
+.as-list > [data-as-active="true"]:not(.as-disclosure),
+.as-disclosure[aria-selected="true"] > .as-disclosure-summary,
+.as-disclosure[data-as-active="true"] > .as-disclosure-summary {
+  --as-ground: var(--as-accent-subtle);
+  background-color: var(--as-ground);
+}
+
 .as-card {
   display: flex;
   flex-direction: column;
@@ -159,15 +212,32 @@
   min-width: 0;
   overflow-x: clip;
   overflow-wrap: anywhere;
-  background-color: var(--as-bg-elevated);
+  --as-ground: var(--as-bg-elevated);
+  background-color: var(--as-ground);
   color: var(--as-text-primary);
   border-radius: var(--as-radius-lg);
   padding: var(--as-space-4);
 }
 
 .as-card[data-as-selected="true"] {
-  background-color: var(--as-accent-subtle);
+  --as-ground: var(--as-accent-subtle);
 }
+
+/* The tone of a card, of a table row and of a button is a small mark at the start edge. */
+.as-card[data-as-tone]:not([data-as-tone="neutral"]),
+.as-table tr[data-as-tone]:not([data-as-tone="neutral"]) > :first-child,
+.as-button[data-as-kind="danger"] {
+  border-inline-start: 3px solid var(--as-tone-danger);
+}
+
+.as-card[data-as-tone="info"],
+.as-table tr[data-as-tone="info"] > :first-child { border-inline-start-color: var(--as-tone-info); }
+.as-card[data-as-tone="progress"],
+.as-table tr[data-as-tone="progress"] > :first-child { border-inline-start-color: var(--as-tone-progress); }
+.as-card[data-as-tone="success"],
+.as-table tr[data-as-tone="success"] > :first-child { border-inline-start-color: var(--as-tone-success); }
+.as-card[data-as-tone="warning"],
+.as-table tr[data-as-tone="warning"] > :first-child { border-inline-start-color: var(--as-tone-warning); }
 
 .as-group {
   display: flex;
@@ -247,8 +317,11 @@
   overflow-x: clip;
 }
 
-.as-disclosure-summary {
+.as-disclosure-summary[role="button"] {
   cursor: pointer;
+}
+
+.as-disclosure-summary {
   min-height: var(--as-size-target);
   display: flex;
   align-items: center;
@@ -264,35 +337,82 @@
 }
 
 .as-overlay {
-  position: relative;
   max-width: 100%;
   min-width: 0;
+}
+
+/* The layer shares one grid cell with the content. So the frame grows with a panel that is taller
+ * than the content, and a panel never covers anything of the host. The renderer sets the margin of
+ * a menu, a popover and a hint, and puts them beside their anchor. */
+.as-overlay-layer {
+  grid-area: 2 / 1;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  max-width: 100%;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.as-overlay-layer[data-as-modal] {
+  align-content: stretch;
+  pointer-events: auto;
+}
+
+/* The veil below the topmost dialog */
+.as-overlay-layer[data-as-modal]::before {
+  content: '';
+  grid-area: 1 / 1;
+  z-index: var(--as-dialog-order, 0);
+  background-color: var(--as-bg-surface);
+  opacity: 0.72;
 }
 
 .as-overlay-panel {
-  position: absolute;
-  inset-block-start: calc(100% + var(--as-space-1));
-  inset-inline-start: 0;
-  z-index: 40;
-  background-color: var(--as-bg-surface);
-  color: var(--as-text-primary);
-  border-radius: var(--as-radius-lg);
-  padding: var(--as-space-3);
-  max-width: 100%;
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: left;
+  box-sizing: border-box;
+  width: max-content;
+  /* As far from the edge of the frame as the content */
+  max-width: calc(100% - 2 * var(--as-space-3));
   min-width: 0;
   overflow-x: clip;
+  overflow-wrap: anywhere;
+  padding: var(--as-space-3);
+  --as-ground: var(--as-bg-surface);
+  background-color: var(--as-ground);
+  color: var(--as-text-primary);
+  /* In a dark theme nobody sees the shadow. */
+  border: 1px solid var(--as-border-hairline);
+  border-radius: var(--as-radius-lg);
   box-shadow: var(--as-shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.24));
+  pointer-events: auto;
 }
 
-.as-overlay[data-as-overlay-kind="dialog"] > .as-overlay-panel {
-  position: fixed;
-  inset-block-start: 50%;
-  inset-inline-start: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 60;
-  width: min(560px, calc(100vw - var(--as-space-6)));
+/* A dialog stays in view while the page scrolls, but only inside the frame. */
+.as-overlay-panel[data-as-overlay-kind="dialog"] {
+  position: sticky;
+  inset-block: var(--as-space-3);
+  justify-self: center;
+  width: min(560px, 100% - 2 * var(--as-space-3));
   max-height: calc(100vh - var(--as-space-6));
+  margin: var(--as-space-3);
   overflow-y: auto;
+}
+
+.as-overlay-panel[data-as-overlay-kind="dialog"][data-as-size="wide"] {
+  width: min(880px, 100% - 2 * var(--as-space-3));
+}
+
+.as-overlay-panel[data-as-overlay-kind="dialog"][data-as-size="full"] {
+  width: calc(100% - 2 * var(--as-space-3));
+}
+
+.as-overlay-panel[data-as-overlay-kind="hint"] {
+  padding: var(--as-space-1) var(--as-space-2);
+  font-size: var(--as-font-size-xs);
 }
 
 .as-divider {
@@ -391,6 +511,56 @@
   min-width: 0;
 }
 
+/* The parts around a scroll area cut its ring, so the ring is inside. */
+[data-as-scroll-stop]:focus-visible {
+  outline-offset: calc(-1 * var(--as-focus-width));
+}
+
+/* The renderer sets the number of lines that are visible. The rest scrolls. */
+.as-code-pre[data-as-lines] {
+  max-height: calc(var(--as-code-lines) * var(--as-line-height-normal) * 1em);
+  overflow-y: auto;
+}
+
+.as-code-pre[data-as-wrap="false"] {
+  overflow-x: auto;
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+/* A line of a diff has its own sign, so the colour of the mark is never the only difference. */
+.as-diff-line {
+  display: block;
+  padding-inline-start: var(--as-space-2);
+  border-inline-start: 3px solid transparent;
+}
+
+.as-diff-line[data-as-diff="added"] {
+  background-color: var(--as-bg-elevated);
+  border-inline-start-color: var(--as-tone-success);
+}
+
+.as-diff-line[data-as-diff="removed"] {
+  background-color: var(--as-bg-elevated);
+  border-inline-start-color: var(--as-tone-danger);
+}
+
+.as-diff-line[data-as-diff="header"] {
+  color: var(--as-text-muted);
+}
+
+.as-diff-word {
+  background-color: transparent;
+  color: inherit;
+  font-weight: var(--as-font-weight-semibold);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+.as-diff-line[data-as-diff="added"] .as-diff-word { text-decoration-color: var(--as-tone-success); }
+.as-diff-line[data-as-diff="removed"] .as-diff-word { text-decoration-color: var(--as-tone-danger); }
+
 .as-code-lang {
   font-family: var(--as-font-mono);
   font-size: var(--as-font-size-xs);
@@ -427,11 +597,27 @@
   border-radius: var(--as-radius-md);
 }
 
+.as-image-picture[data-as-interactive="true"] {
+  cursor: pointer;
+}
+
+/* The frame cuts everything outside of it, so the ring is inside. */
+.as-image-picture:focus-visible {
+  outline-offset: calc(-1 * var(--as-focus-width));
+}
+
 .as-image-region {
   position: absolute;
   pointer-events: none;
   border: 2px solid var(--as-accent);
   border-radius: var(--as-radius-xs);
+}
+
+.as-image-region[data-as-region-kind="point"] {
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--as-radius-pill);
 }
 
 .as-image-marks {
@@ -454,6 +640,16 @@
   cursor: pointer;
 }
 
+/* One corner of a pin is on its point. At least half of the picture is free on this side. */
+.as-image-mark[data-as-place-kind="region:point"] {
+  width: max-content;
+  max-width: 50%;
+  transform: translate(var(--as-mark-x, 0), var(--as-mark-y, 0));
+}
+
+.as-image-mark[data-as-to-left] { --as-mark-x: -100%; }
+.as-image-mark[data-as-to-top] { --as-mark-y: -100%; }
+
 .as-image-mark[data-as-mark-state="dashed"] {
   border-style: dashed;
 }
@@ -470,6 +666,15 @@
   height: auto;
   border-radius: var(--as-radius-md);
 }
+
+.as-image-frame[data-as-ratio="true"] > .as-image-picture,
+.as-image-frame[data-as-ratio="true"] > .as-image-picture > .as-image-el {
+  width: 100%;
+  height: 100%;
+}
+
+.as-image-el[data-as-fit="contain"] { object-fit: contain; }
+.as-image-el[data-as-fit="cover"] { width: 100%; object-fit: cover; }
 
 .as-media-blocked {
   display: inline-flex;
@@ -568,6 +773,15 @@
   overflow-wrap: anywhere;
 }
 
+/* What a status or an actor needs now, beside the main word */
+.as-status-attention,
+.as-avatar-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  color: var(--as-text-secondary);
+}
+
 .as-status-mark {
   display: inline-flex;
   align-items: center;
@@ -609,6 +823,11 @@
   object-fit: cover;
 }
 
+/* A link does not change the order of the text or of the link beside it. */
+.as-link-wrap {
+  unicode-bidi: isolate;
+}
+
 .as-link {
   color: var(--as-action);
   text-decoration: underline;
@@ -634,12 +853,18 @@
 
 .as-progress-track {
   position: relative;
+  direction: ltr;
   display: flex;
   width: 100%;
   height: 6px;
   background-color: var(--as-bg-subtle);
   border-radius: var(--as-radius-pill);
   overflow: hidden;
+}
+
+/* The bar and the mark of its limit start at the side where the text starts. */
+.as-progress-track:dir(rtl) {
+  transform: scaleX(-1);
 }
 
 .as-progress-limit {
@@ -678,7 +903,10 @@
   transition: width var(--as-motion-normal) ease;
 }
 
+/* These words of the renderer go from left to right, also in a page that starts at the right. */
 .as-progress-label {
+  direction: ltr;
+  text-align: match-parent;
   font-size: var(--as-font-size-xs);
   color: var(--as-text-secondary);
   font-variant-numeric: tabular-nums;
@@ -691,31 +919,93 @@
   color: var(--as-accent);
 }
 
+/* The rows scroll in this area. The headings stay at its top, and the first column at its side. */
 .as-table-wrap {
+  --as-first-column: min(320px, 40cqi);
   width: 100%;
   max-width: 100%;
+  max-height: calc(100vh - var(--as-space-6));
   min-width: 0;
-  overflow-x: auto;
+  overflow: auto;
+  /* A cell that gets the focus does not stop behind the cells that stay. */
+  scroll-padding-block-start: calc(var(--as-size-target) + var(--as-space-2));
+  scroll-padding-inline-start: var(--as-first-column);
 }
 
+/* Each cell has its own lines, because a line between two cells does not stay with them. */
 .as-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--as-font-size-xs);
   color: var(--as-text-primary);
 }
 
 .as-table th,
 .as-table td {
+  max-width: 320px;
   text-align: start;
   padding: var(--as-space-2);
   border-bottom: 1px solid var(--as-border-hairline);
-  overflow-wrap: anywhere;
+}
+
+/* A column is as wide as its longest word or wider, so a table with many columns scrolls. */
+.as-table :is(th, td),
+.as-table :is(th, td) * {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.as-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background-color: var(--as-ground);
+}
+
+.as-table tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  max-width: var(--as-first-column);
+  background-color: var(--as-ground);
+}
+
+.as-table thead tr > :first-child {
+  z-index: 3;
+}
+
+/* The area cuts the ring of a cell at its edge, so the ring is inside. */
+.as-table :is(th, td):focus-visible {
+  outline-offset: calc(-1 * var(--as-focus-width));
 }
 
 .as-table [data-as-align="end"] {
   text-align: end;
   font-variant-numeric: tabular-nums;
+}
+
+/* The arrow tells the order. A screen reader gets it from `aria-sort`, so its text is empty there. */
+.as-table-sortable {
+  cursor: pointer;
+}
+
+.as-table-sortable::after {
+  content: '\a0\2195\fe0e';
+  content: '\a0\2195\fe0e' / '';
+  color: var(--as-text-muted);
+}
+
+.as-table-sortable[aria-sort="ascending"]::after {
+  content: '\a0\2191';
+  content: '\a0\2191' / '';
+  color: inherit;
+}
+
+.as-table-sortable[aria-sort="descending"]::after {
+  content: '\a0\2193';
+  content: '\a0\2193' / '';
+  color: inherit;
 }
 
 .as-time {
@@ -782,6 +1072,60 @@
   text-align: start;
 }
 
+/* A button that is on, and the item that is open now. The line at the edge needs no colour. */
+.as-button[aria-pressed="true"],
+.as-button[aria-current="true"] {
+  font-weight: var(--as-font-weight-semibold);
+}
+
+.as-button:is([aria-pressed="true"], [aria-current="true"]):not([data-as-kind="primary"]) {
+  background-color: var(--as-accent-subtle);
+}
+
+.as-button[aria-pressed="true"] {
+  box-shadow: inset 0 -3px 0 currentColor;
+}
+
+.as-button[aria-current="true"] {
+  border-inline-start: 3px solid currentColor;
+}
+
+/* The page behind a full colour can have the colour of the line, so this line is inside. */
+.as-button[data-as-kind="primary"]:is([aria-pressed="true"], [aria-current="true"]) {
+  border-inline-start: 0;
+  box-shadow: none;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: center calc(100% - var(--as-space-1));
+  background-size: calc(100% - 2 * var(--as-space-3)) 2px;
+  background-repeat: no-repeat;
+}
+
+/* The host works on the last press. The open ring takes the place of the icon. */
+.as-button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.as-button[aria-busy="true"]::before {
+  content: '';
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: var(--as-radius-pill);
+  animation: as-turn calc(4 * var(--as-motion-normal)) linear infinite;
+}
+
+.as-button[aria-busy="true"] > .as-button-icon {
+  display: none;
+}
+
+@keyframes as-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
 .as-button:disabled {
   background-color: var(--as-bg-subtle);
   color: var(--as-text-secondary);
@@ -841,6 +1185,7 @@
 }
 
 .as-toggle {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: var(--as-space-2);
@@ -848,6 +1193,63 @@
   cursor: pointer;
   color: var(--as-text-primary);
   font-size: var(--as-font-size-sm);
+}
+
+/* The picture of a switch. The native control lies over it, and gets the press and the focus. In
+ * forced colours only the native control shows, because the browser draws that one well. */
+.as-toggle-track {
+  display: none;
+}
+
+@media not (forced-colors: active) {
+  .as-toggle[data-as-toggle-style="switch"] > .as-toggle-input {
+    position: absolute;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+
+  .as-toggle[data-as-toggle-style="switch"] > .as-toggle-track {
+    display: grid;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 36px;
+    height: 20px;
+    padding: 2px;
+    border: 1px solid var(--as-border-control);
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-bg-elevated);
+  }
+
+  .as-toggle-track::before {
+    content: '';
+    justify-self: start;
+    height: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-border-control);
+  }
+
+  .as-toggle-input:checked + .as-toggle-track {
+    border-color: var(--as-accent);
+    background-color: var(--as-accent);
+  }
+
+  .as-toggle-input:checked + .as-toggle-track::before {
+    justify-self: end;
+    background-color: var(--as-accent-contrast);
+  }
+
+  .as-toggle-input:disabled + .as-toggle-track {
+    opacity: 0.6;
+  }
+
+  .as-toggle-input:focus-visible + .as-toggle-track {
+    outline: var(--as-focus-width) solid var(--as-border-focus);
+    outline-offset: var(--as-focus-distance);
+  }
 }
 
 .as-select {
@@ -870,8 +1272,25 @@
   font-size: var(--as-font-size-sm);
 }
 
+.as-select[data-as-view="list"] {
+  flex-direction: column;
+}
+
+.as-select[data-as-view="cards"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+}
+
 .as-select-option {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: var(--as-font-size-sm);
+  text-align: start;
   border: 0;
   background-color: var(--as-bg-elevated);
   color: var(--as-text-primary);
@@ -884,6 +1303,25 @@
 .as-select-option[data-as-selected="true"] {
   background-color: var(--as-accent-subtle);
   font-weight: var(--as-font-weight-semibold);
+}
+
+.as-select-option-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.as-select-option-description {
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-regular);
+}
+
+.as-select-option-image {
+  flex-shrink: 0;
+  width: var(--as-space-8);
+  height: var(--as-space-8);
+  object-fit: cover;
+  border-radius: var(--as-radius-xs);
 }
 
 .as-slider {
@@ -944,6 +1382,32 @@
   }
 }
 
+/* Paper does not scroll, so it shows all of the content. */
+@media print {
+  .as-table-wrap,
+  .as-code-pre[data-as-lines],
+  .as-overlay-panel[data-as-overlay-kind="dialog"] {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .as-code-pre[data-as-wrap="false"] {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .as-stack[data-as-scroll="true"] {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .as-table :is(th, td),
+  .as-table :is(th, td) * {
+    overflow-wrap: anywhere;
+  }
+}
+
 /* Forced colors & reduced motion */
 @media (forced-colors: active) {
   .as-surface :focus-visible {
@@ -952,9 +1416,44 @@
   }
 
   .as-card,
+  .as-overlay-panel,
   .as-field-input,
   .as-select-native {
     border: 1px solid CanvasText;
+  }
+
+  /* Not on the element with the focus. Its ring must look different from this mark. */
+  .as-list > [aria-selected="true"]:not(.as-disclosure, :focus-visible),
+  .as-list > [data-as-active="true"]:not(.as-disclosure, :focus-visible),
+  .as-disclosure[aria-selected="true"] > .as-disclosure-summary:not(:focus-visible),
+  .as-disclosure[data-as-active="true"] > .as-disclosure-summary:not(:focus-visible),
+  .as-select-option[data-as-selected="true"]:not(:focus-visible),
+  .as-button:is([aria-pressed="true"], [aria-current="true"]):not(:focus-visible),
+  .as-card[data-as-selected="true"]:not(:focus-visible),
+  .as-tab[aria-selected="true"]:not(:focus-visible),
+  .as-image-mark[data-as-selected="true"]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* The parts of a bar have no text and no line, only their colour. */
+  .as-progress-track {
+    outline: 1px solid CanvasText;
+  }
+
+  .as-progress-fill,
+  .as-progress-failed,
+  .as-progress-limit {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+
+  .as-progress-failed {
+    background: repeating-linear-gradient(45deg, CanvasText 0 2px, Canvas 2px 4px);
+  }
+
+  .as-progress-limit {
+    background-color: CanvasText;
   }
 }
 
@@ -963,5 +1462,9 @@
   .as-progress-fill,
   .as-progress-failed {
     transition-duration: 0ms;
+  }
+
+  .as-button[aria-busy="true"]::before {
+    animation: none;
   }
 }

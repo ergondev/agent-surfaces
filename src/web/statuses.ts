@@ -101,7 +101,9 @@ export function resolveStatusMeta(
   overrideText?: unknown,
   overrideTone?: unknown,
 ): ResolvedStatusMeta {
-  const rawValue = typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value);
+  // An object from the data has no status text, and it can hold a `toString` that is not a function.
+  const hasText = typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean';
+  const rawValue = hasText ? String(value) : '';
   const group =
     typeof kind === 'string' && Object.prototype.hasOwnProperty.call(KNOWN_STATUSES, kind)
       ? KNOWN_STATUSES[kind]
@@ -120,8 +122,8 @@ export function resolveStatusMeta(
     };
   }
 
-  // If caller explicitly supplied custom text & tone (trial extension), respect tone while preserving text
-  if (typeof overrideText === 'string' && overrideText.length > 0 && kind === undefined) {
+  // A state that no list has brings its own text and tone. A value of a known kind can be such a state.
+  if (typeof overrideText === 'string' && overrideText.length > 0) {
     return {
       tone: normalizeTone(overrideTone),
       label: overrideText,
