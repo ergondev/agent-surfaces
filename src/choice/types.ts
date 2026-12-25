@@ -78,6 +78,7 @@ export interface ChoiceStateV1 {
   note?: string;
   committed?: boolean;
   committedOptionIds?: string[];
+  committedNote?: string;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

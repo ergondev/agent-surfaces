@@ -131,14 +131,94 @@ function statusOverridesToRecord(
   return record;
 }
 
+function sanitizeOverrideBases(
+  bases: Readonly<Record<string, unknown>> | undefined,
+): Map<string, string> {
+  const clean = new Map<string, string>();
+  if (!bases || typeof bases !== 'object') {
+    return clean;
+  }
+  for (const [key, value] of Object.entries(bases)) {
+    if (UNSAFE_KEYS.has(key)) {
+      continue;
+    }
+    if (typeof value === 'string' && value.trim().length > 0) {
+      clean.set(key, value);
+    }
+  }
+  return clean;
+}
+
+function stringMapToRecord(map: ReadonlyMap<string, string>): Record<string, string> {
+  const record: Record<string, string> = {};
+  for (const [key, value] of map.entries()) {
+    if (UNSAFE_KEYS.has(key)) {
+      continue;
+    }
+    record[key] = value;
+  }
+  return record;
+}
+
+interface PendingStatusChange {
+  readonly token: number;
+  readonly status: TriageStatusV1;
+  readonly baseStatus: string;
+}
+
+function buildEffectiveOverrides(
+  confirmedOverrides: ReadonlyMap<string, TriageStatusV1>,
+  pendingQueueByItem: ReadonlyMap<string, readonly PendingStatusChange[]>,
+): Record<string, TriageStatusV1> {
+  const record = statusOverridesToRecord(confirmedOverrides);
+  for (const [itemId, queue] of pendingQueueByItem.entries()) {
+    if (UNSAFE_KEYS.has(itemId) || queue.length === 0) {
+      continue;
+    }
+    const latest = queue[queue.length - 1];
+    if (latest) {
+      record[itemId] = latest.status;
+    }
+  }
+  return record;
+}
+
 function cloneState(state: {
   selectedIds: string[];
-  statusOverrides: Map<string, TriageStatusV1>;
+  confirmedOverrides: Map<string, TriageStatusV1>;
+  confirmedOverrideBases: Map<string, string>;
+  pendingQueueByItem: Map<string, PendingStatusChange[]>;
   collapsedGroups: string[];
 }): TriageListStateV1 {
+  const bases =
+    state.confirmedOverrideBases.size > 0
+      ? stringMapToRecord(state.confirmedOverrideBases)
+      : undefined;
   return {
     selectedIds: [...state.selectedIds],
-    statusOverrides: statusOverridesToRecord(state.statusOverrides),
+    statusOverrides: buildEffectiveOverrides(
+      state.confirmedOverrides,
+      state.pendingQueueByItem,
+    ),
+    ...(bases !== undefined ? { overrideBases: bases } : {}),
+    collapsedGroups: [...state.collapsedGroups],
+  };
+}
+
+function clonePersistedState(state: {
+  selectedIds: string[];
+  confirmedOverrides: Map<string, TriageStatusV1>;
+  confirmedOverrideBases: Map<string, string>;
+  collapsedGroups: string[];
+}): TriageListStateV1 {
+  const bases =
+    state.confirmedOverrideBases.size > 0
+      ? stringMapToRecord(state.confirmedOverrideBases)
+      : undefined;
+  return {
+    selectedIds: [...state.selectedIds],
+    statusOverrides: statusOverridesToRecord(state.confirmedOverrides),
+    ...(bases !== undefined ? { overrideBases: bases } : {}),
     collapsedGroups: [...state.collapsedGroups],
   };
 }
@@ -155,20 +235,26 @@ export function createTriageListController(
     normalizeTriageItem(item, normalizeOptions),
   );
   let itemIdSet = new Set(normalizedItems.map((item) => item.id));
-  let serverStatusById = new Map<string, TriageStatusV1>(
+  let serverStatusById = new Map<string, string>(
     normalizedItems.map((item) => [item.id, item.status]),
   );
 
   const state: {
     selectedIds: string[];
-    statusOverrides: Map<string, TriageStatusV1>;
+    confirmedOverrides: Map<string, TriageStatusV1>;
+    confirmedOverrideBases: Map<string, string>;
+    pendingQueueByItem: Map<string, PendingStatusChange[]>;
     collapsedGroups: string[];
   } = {
     selectedIds: [],
-    statusOverrides: new Map(),
+    confirmedOverrides: new Map(),
+    confirmedOverrideBases: new Map(),
+    pendingQueueByItem: new Map(),
     collapsedGroups: [],
   };
 
+  let nextPendingToken = 1;
+  let hasPersistedState = false;
   const listeners = new Set<(nextState: TriageListStateV1) => void>();
 
   function notify(): void {
@@ -178,36 +264,12 @@ export function createTriageListController(
     }
   }
 
-  function applyHydratedState(
-    loaded: Partial<TriageListStateV1> | null | undefined,
-  ): TriageListStateV1 {
-    if (!loaded || typeof loaded !== 'object') {
-      return cloneState(state);
-    }
-
-    if (Array.isArray(loaded.selectedIds)) {
-      state.selectedIds = dedupeStrings(loaded.selectedIds).filter((id) =>
-        itemIdSet.has(id),
-      );
-    }
-
-    if (loaded.statusOverrides && typeof loaded.statusOverrides === 'object') {
-      state.statusOverrides = sanitizeStatusOverrides(loaded.statusOverrides);
-    }
-
-    if (Array.isArray(loaded.collapsedGroups)) {
-      state.collapsedGroups = dedupeStrings(loaded.collapsedGroups);
-    }
-
-    notify();
-    return cloneState(state);
-  }
-
   function persistState(): Promise<void> | void {
     if (!store) {
       return;
     }
-    return store.saveState(surfaceId, cloneState(state));
+    hasPersistedState = true;
+    return store.saveState(surfaceId, clonePersistedState(state));
   }
 
   function persistStateFireAndForget(): void {
@@ -223,14 +285,87 @@ export function createTriageListController(
     }
   }
 
+  function applyHydratedState(
+    loaded: Partial<TriageListStateV1> | null | undefined,
+  ): TriageListStateV1 {
+    if (!loaded || typeof loaded !== 'object') {
+      return cloneState(state);
+    }
+
+    hasPersistedState = true;
+
+    if (Array.isArray(loaded.selectedIds)) {
+      state.selectedIds = dedupeStrings(loaded.selectedIds).filter((id) =>
+        itemIdSet.has(id),
+      );
+    }
+
+    let prunedOverrides = false;
+    if (loaded.statusOverrides && typeof loaded.statusOverrides === 'object') {
+      const loadedOverrides = sanitizeStatusOverrides(loaded.statusOverrides);
+      const loadedBases = sanitizeOverrideBases(loaded.overrideBases);
+      state.confirmedOverrides = new Map();
+      state.confirmedOverrideBases = new Map();
+
+      for (const [overrideItemId, overrideStatus] of loadedOverrides.entries()) {
+        if (!itemIdSet.has(overrideItemId)) {
+          prunedOverrides = true;
+          continue;
+        }
+        const currentServerStatus = serverStatusById.get(overrideItemId);
+        const recordedBase = loadedBases.get(overrideItemId);
+        if (
+          currentServerStatus === overrideStatus ||
+          (recordedBase !== undefined &&
+            currentServerStatus !== undefined &&
+            currentServerStatus !== recordedBase)
+        ) {
+          prunedOverrides = true;
+          continue;
+        }
+        state.confirmedOverrides.set(overrideItemId, overrideStatus);
+        if (recordedBase !== undefined) {
+          state.confirmedOverrideBases.set(overrideItemId, recordedBase);
+        }
+      }
+    }
+
+    if (Array.isArray(loaded.collapsedGroups)) {
+      state.collapsedGroups = dedupeStrings(loaded.collapsedGroups);
+    }
+
+    if (prunedOverrides) {
+      persistStateFireAndForget();
+    }
+
+    notify();
+    return cloneState(state);
+  }
+
+  function getEffectiveStatus(itemId: string, serverStatus: TriageStatusV1): TriageStatusV1 {
+    const queue = state.pendingQueueByItem.get(itemId);
+    if (queue && queue.length > 0) {
+      const latest = queue[queue.length - 1];
+      if (latest) {
+        return latest.status;
+      }
+    }
+    const confirmed = state.confirmedOverrides.get(itemId);
+    if (confirmed !== undefined) {
+      return confirmed;
+    }
+    return serverStatus;
+  }
+
   function toEffectiveItem(item: TriageItemV1): TriageItemV1 {
-    const override = state.statusOverrides.get(item.id);
-    if (override === undefined || override === item.status) {
+    const effectiveStatus = getEffectiveStatus(item.id, item.status);
+    if (effectiveStatus === item.status) {
       return item;
     }
+    const { raw_status: _droppedRawStatus, ...rest } = item;
     return {
-      ...item,
-      status: override,
+      ...rest,
+      status: effectiveStatus,
     };
   }
 
@@ -313,21 +448,33 @@ export function createTriageListController(
       serverStatusById = new Map(normalizedItems.map((item) => [item.id, item.status]));
       state.selectedIds = state.selectedIds.filter((id) => itemIdSet.has(id));
 
+      for (const pendingItemId of Array.from(state.pendingQueueByItem.keys())) {
+        if (!itemIdSet.has(pendingItemId)) {
+          state.pendingQueueByItem.delete(pendingItemId);
+        }
+      }
+
       let overridesChanged = false;
-      for (const overrideItemId of Array.from(state.statusOverrides.keys())) {
+      for (const overrideItemId of Array.from(state.confirmedOverrides.keys())) {
         if (!itemIdSet.has(overrideItemId)) {
-          state.statusOverrides.delete(overrideItemId);
+          state.confirmedOverrides.delete(overrideItemId);
+          state.confirmedOverrideBases.delete(overrideItemId);
           overridesChanged = true;
           continue;
         }
-        const overrideStatus = state.statusOverrides.get(overrideItemId);
+        const overrideStatus = state.confirmedOverrides.get(overrideItemId);
         const nextServerStatus = serverStatusById.get(overrideItemId);
         const prevServerStatus = previousServerStatuses.get(overrideItemId);
+        const recordedBase = state.confirmedOverrideBases.get(overrideItemId);
         if (
           nextServerStatus === overrideStatus ||
-          (prevServerStatus !== undefined && nextServerStatus !== prevServerStatus)
+          (prevServerStatus !== undefined && nextServerStatus !== prevServerStatus) ||
+          (recordedBase !== undefined &&
+            nextServerStatus !== undefined &&
+            nextServerStatus !== recordedBase)
         ) {
-          state.statusOverrides.delete(overrideItemId);
+          state.confirmedOverrides.delete(overrideItemId);
+          state.confirmedOverrideBases.delete(overrideItemId);
           overridesChanged = true;
         }
       }
@@ -414,25 +561,60 @@ export function createTriageListController(
         };
       }
 
-      const targetItem = normalizedItems.find((item) => item.id === itemId)!;
-      const hadPreviousOverride = state.statusOverrides.has(itemId);
-      const previousOverride = state.statusOverrides.get(itemId);
-      const revertedStatus = previousOverride ?? targetItem.status;
+      const baseStatus = serverStatusById.get(itemId)!;
+      const token = nextPendingToken;
+      nextPendingToken += 1;
 
-      const rollback = (): void => {
-        if (hadPreviousOverride && previousOverride !== undefined) {
-          state.statusOverrides.set(itemId, previousOverride);
-        } else {
-          state.statusOverrides.delete(itemId);
+      const pendingEntry: PendingStatusChange = { token, status, baseStatus };
+      const existingQueue = state.pendingQueueByItem.get(itemId);
+      if (existingQueue) {
+        existingQueue.push(pendingEntry);
+      } else {
+        state.pendingQueueByItem.set(itemId, [pendingEntry]);
+      }
+
+      const removePendingToken = (): void => {
+        const queue = state.pendingQueueByItem.get(itemId);
+        if (!queue) {
+          return;
         }
-        notify();
+        const nextQueue = queue.filter((entry) => entry.token !== token);
+        if (nextQueue.length === 0) {
+          state.pendingQueueByItem.delete(itemId);
+        } else {
+          state.pendingQueueByItem.set(itemId, nextQueue);
+        }
       };
 
-      state.statusOverrides.set(itemId, status);
+      const rollback = async (): Promise<TriageStatusV1> => {
+        removePendingToken();
+        const currentServerStatus = (serverStatusById.get(itemId) ?? baseStatus) as TriageStatusV1;
+        const revertedStatus = getEffectiveStatus(itemId, currentServerStatus);
+        if (hasPersistedState) {
+          try {
+            await persistState();
+          } catch (persistError) {
+            onPersistenceError?.(persistError);
+          }
+        }
+        notify();
+        return revertedStatus;
+      };
+
       notify();
 
       if (!adapter) {
+        removePendingToken();
+        const currentServerStatus = serverStatusById.get(itemId);
+        if (currentServerStatus === status) {
+          state.confirmedOverrides.delete(itemId);
+          state.confirmedOverrideBases.delete(itemId);
+        } else if (itemIdSet.has(itemId)) {
+          state.confirmedOverrides.set(itemId, status);
+          state.confirmedOverrideBases.set(itemId, baseStatus);
+        }
         await persistState();
+        notify();
         return;
       }
 
@@ -445,7 +627,7 @@ export function createTriageListController(
       try {
         result = await adapter.dispatch(action);
       } catch (error) {
-        rollback();
+        const revertedStatus = await rollback();
         const message =
           error instanceof Error
             ? error.message
@@ -461,7 +643,7 @@ export function createTriageListController(
       }
 
       if (result && !result.ok) {
-        rollback();
+        const revertedStatus = await rollback();
         onStatusRejection?.({
           itemId,
           attemptedStatus: status,
@@ -474,7 +656,19 @@ export function createTriageListController(
         return result;
       }
 
+      removePendingToken();
+      if (itemIdSet.has(itemId)) {
+        const currentServerStatus = serverStatusById.get(itemId);
+        if (currentServerStatus === status) {
+          state.confirmedOverrides.delete(itemId);
+          state.confirmedOverrideBases.delete(itemId);
+        } else if (currentServerStatus === baseStatus) {
+          state.confirmedOverrides.set(itemId, status);
+          state.confirmedOverrideBases.set(itemId, baseStatus);
+        }
+      }
       await persistState();
+      notify();
       return result;
     },
 

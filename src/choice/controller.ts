@@ -22,6 +22,13 @@ export interface ChoiceControllerOptions extends SurfaceImagePolicyOptions {
   readonly stateStore?: SurfaceStateStoreV1<ChoiceStateV1>;
   readonly initialState?: Partial<ChoiceStateV1>;
   readonly onStateChange?: ChoiceStateListener;
+  /**
+   * Optional timeout in milliseconds for `commitSelection` host dispatch calls.
+   * When set to a positive finite number, a never-settling host promise times out
+   * with `CONFIRMATION_TIMEOUT` and clears the in-flight lock so later confirmations
+   * are not permanently deadlocked.
+   */
+  readonly commitTimeoutMs?: number;
 }
 
 export interface ChoiceController {
@@ -52,7 +59,35 @@ function cloneState(state: ChoiceStateV1): ChoiceStateV1 {
     ...(state.committedOptionIds !== undefined
       ? { committedOptionIds: [...state.committedOptionIds] }
       : {}),
+    ...(state.committedNote !== undefined ? { committedNote: state.committedNote } : {}),
   };
+}
+
+function arraysEqual(
+  a: readonly string[] | undefined,
+  b: readonly string[] | undefined,
+): boolean {
+  if (a === b) {
+    return true;
+  }
+  if (!a || !b || a.length !== b.length) {
+    return false;
+  }
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i] !== b[i]) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function selectionAndNoteMatch(
+  optionIdsA: readonly string[] | undefined,
+  noteA: string | undefined,
+  optionIdsB: readonly string[] | undefined,
+  noteB: string | undefined,
+): boolean {
+  return arraysEqual(optionIdsA, optionIdsB) && noteA === noteB;
 }
 
 let actionIdCounter = 0;
@@ -101,12 +136,20 @@ function normalizeState(
     mode === 'single',
   );
   const comparedOptionIds = sanitizeOptionIds(raw?.comparedOptionIds, validIds, false);
+  const committedOptionIds =
+    raw?.committedOptionIds !== undefined
+      ? sanitizeOptionIds(raw.committedOptionIds, validIds, mode === 'single')
+      : undefined;
 
   return {
     selectedOptionIds,
     comparedOptionIds,
     ...(typeof raw?.note === 'string' ? { note: raw.note } : {}),
     ...(typeof raw?.committed === 'boolean' ? { committed: raw.committed } : {}),
+    ...(committedOptionIds !== undefined && committedOptionIds.length > 0
+      ? { committedOptionIds }
+      : {}),
+    ...(typeof raw?.committedNote === 'string' ? { committedNote: raw.committedNote } : {}),
   };
 }
 
@@ -126,7 +169,19 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
   const validOptionIds = new Set(optionById.keys());
 
   let state: ChoiceStateV1 = normalizeState(options.initialState, validOptionIds, selectionMode);
-  let inFlightCommit: Promise<SurfaceDispatchResultV1 | void> | null = null;
+  let noteVersion = 0;
+  let lastCommittedResult: SurfaceDispatchResultV1 | undefined;
+  let inFlightCommit: {
+    readonly optionIds: readonly string[];
+    readonly note: string | undefined;
+    readonly promise: Promise<SurfaceDispatchResultV1 | void>;
+  } | null = null;
+  const commitTimeoutMs =
+    typeof options.commitTimeoutMs === 'number' &&
+    Number.isFinite(options.commitTimeoutMs) &&
+    options.commitTimeoutMs > 0
+      ? options.commitTimeoutMs
+      : undefined;
   const imagePolicy: SurfaceImagePolicyOptions | undefined =
     options.allowedImageOrigins !== undefined || options.resolveImageUrl !== undefined
       ? {
@@ -246,17 +301,16 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
   }
 
   async function setNote(note: string): Promise<ChoiceStateV1> {
-    return persistAndNotify({
+    noteVersion += 1;
+    const nextState: ChoiceStateV1 = {
       ...state,
       note,
-    });
+      ...(state.committed && note !== state.committedNote ? { committed: false } : {}),
+    };
+    return persistAndNotify(nextState);
   }
 
   async function commitSelection(note?: string): Promise<SurfaceDispatchResultV1 | void> {
-    if (inFlightCommit) {
-      return inFlightCommit;
-    }
-
     const selectedOptions: ChoiceOptionV1[] = [];
     for (const id of state.selectedOptionIds) {
       const option = optionById.get(id);
@@ -279,6 +333,42 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
 
     const submittedOptionIds = selectedOptions.map((option) => option.id);
     const submittedNote = note !== undefined ? note : state.note;
+
+    if (inFlightCommit !== null) {
+      if (
+        selectionAndNoteMatch(
+          inFlightCommit.optionIds,
+          inFlightCommit.note,
+          submittedOptionIds,
+          submittedNote,
+        )
+      ) {
+        return inFlightCommit.promise;
+      }
+      return {
+        ok: false,
+        status: 'ignored',
+        error: {
+          code: 'CONFIRMATION_IN_FLIGHT',
+          message: 'A different selection confirmation is already in flight.',
+          retryable: true,
+        },
+      };
+    }
+
+    if (
+      state.committed === true &&
+      selectionAndNoteMatch(
+        state.committedOptionIds ?? state.selectedOptionIds,
+        state.committedNote,
+        submittedOptionIds,
+        submittedNote,
+      )
+    ) {
+      return lastCommittedResult ?? { ok: true, status: 'ok' };
+    }
+
+    const submittedNoteVersion = noteVersion;
     const actionId = generateChoiceActionId();
     const action: ChoiceActionV1 = {
       type: 'select_option',
@@ -290,37 +380,83 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
     };
 
     const run = (async (): Promise<SurfaceDispatchResultV1 | void> => {
-      const result = host ? await host.dispatch(action) : undefined;
+      let result: SurfaceDispatchResultV1 | void = undefined;
+      if (host) {
+        const timerGlobal = globalThis as {
+          readonly setTimeout?: (fn: () => void, ms: number) => unknown;
+          readonly clearTimeout?: (handle: unknown) => void;
+        };
+        if (commitTimeoutMs !== undefined && typeof timerGlobal.setTimeout === 'function') {
+          let timeoutHandle: unknown = undefined;
+          try {
+            result = await Promise.race([
+              Promise.resolve(host.dispatch(action)),
+              new Promise<SurfaceDispatchResultV1>((resolve) => {
+                timeoutHandle = timerGlobal.setTimeout!(() => {
+                  resolve({
+                    ok: false,
+                    status: 'error',
+                    error: {
+                      code: 'CONFIRMATION_TIMEOUT',
+                      message: `Choice confirmation timed out after ${commitTimeoutMs}ms.`,
+                      retryable: true,
+                    },
+                  });
+                }, commitTimeoutMs);
+              }),
+            ]);
+          } finally {
+            if (timeoutHandle !== undefined && typeof timerGlobal.clearTimeout === 'function') {
+              timerGlobal.clearTimeout(timeoutHandle);
+            }
+          }
+        } else {
+          result = await host.dispatch(action);
+        }
+      }
+
       if (result && !result.ok) {
         return result;
       }
 
-      const selectionStillMatches =
-        state.selectedOptionIds.length === submittedOptionIds.length &&
-        state.selectedOptionIds.every((id, index) => id === submittedOptionIds[index]);
+      const noteChangedInFlight = noteVersion !== submittedNoteVersion;
+      const nextDraftNote = noteChangedInFlight
+        ? state.note
+        : note !== undefined
+          ? note
+          : state.note;
 
-      const nextState: ChoiceStateV1 = selectionStillMatches
-        ? {
-            ...state,
-            selectedOptionIds: [...submittedOptionIds],
-            committed: true,
-            ...(submittedNote !== undefined ? { note: submittedNote } : {}),
-          }
-        : {
-            ...state,
-            committed: false,
-            committedOptionIds: [...submittedOptionIds],
-          };
+      const draftMatchesCommitted = selectionAndNoteMatch(
+        state.selectedOptionIds,
+        nextDraftNote,
+        submittedOptionIds,
+        submittedNote,
+      );
 
+      const nextState: ChoiceStateV1 = {
+        selectedOptionIds: [...state.selectedOptionIds],
+        comparedOptionIds: [...state.comparedOptionIds],
+        ...(nextDraftNote !== undefined ? { note: nextDraftNote } : {}),
+        committed: draftMatchesCommitted,
+        committedOptionIds: [...submittedOptionIds],
+        ...(submittedNote !== undefined ? { committedNote: submittedNote } : {}),
+      };
+
+      lastCommittedResult = result ?? { ok: true, status: 'ok' };
       await persistAndNotify(nextState);
       return result;
     })();
 
-    inFlightCommit = run;
+    const entry = {
+      optionIds: submittedOptionIds,
+      note: submittedNote,
+      promise: run,
+    };
+    inFlightCommit = entry;
     try {
       return await run;
     } finally {
-      if (inFlightCommit === run) {
+      if (inFlightCommit === entry) {
         inFlightCommit = null;
       }
     }

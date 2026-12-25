@@ -134,6 +134,7 @@ function renderOptionCard(
   mode: ChoiceSelectionMode,
   isSelected: boolean,
   isCompared: boolean,
+  isConfirmed: boolean,
   imagePolicy?: SurfaceImagePolicyOptions,
 ): string {
   const escapedId = escapeChoiceHtml(option.id);
@@ -143,6 +144,7 @@ function renderOptionCard(
     'as-choice-card',
     isSelected ? 'as-choice-card--selected' : '',
     isCompared ? 'as-choice-card--compared' : '',
+    isConfirmed ? 'as-choice-card--confirmed' : '',
     option.recommended ? 'as-choice-card--recommended' : '',
   ]
     .filter(Boolean)
@@ -150,6 +152,9 @@ function renderOptionCard(
 
   const recommendedBadge = option.recommended
     ? '<span class="as-chip as-choice-badge-recommended">Recommended</span>'
+    : '';
+  const confirmedBadge = isConfirmed
+    ? '<span class="as-chip as-choice-badge-confirmed">Confirmed</span>'
     : '';
 
   const agentHtml = option.agent ? renderAgentHeader(option.agent, imagePolicy) : '';
@@ -166,11 +171,11 @@ function renderOptionCard(
   const selectText = isSelected ? 'Selected' : mode === 'multiple' ? 'Toggle option' : 'Select';
   const compareText = isCompared ? 'Comparing' : 'Compare';
 
-  return `<article class="${cardClasses}" data-option-id="${escapedId}" data-selected="${String(isSelected)}" data-compared="${String(isCompared)}" data-recommended="${String(Boolean(option.recommended))}">
+  return `<article class="${cardClasses}" data-option-id="${escapedId}" data-selected="${String(isSelected)}" data-compared="${String(isCompared)}" data-confirmed="${String(isConfirmed)}" data-recommended="${String(Boolean(option.recommended))}">
   <header class="as-choice-card-header">
     <div class="as-choice-card-title-row">
       <h3 class="as-choice-card-title">${escapedLabel}</h3>
-      ${recommendedBadge}
+      ${confirmedBadge}${recommendedBadge}
     </div>
     ${agentHtml}
   </header>
@@ -223,6 +228,9 @@ export function renderChoiceSurfaceHtml(
   const selectedSet = new Set(state?.selectedOptionIds ?? []);
   const comparedSet = new Set(state?.comparedOptionIds ?? []);
   const committed = Boolean(state?.committed);
+  const committedSet = new Set(
+    state?.committedOptionIds ?? (committed ? (state?.selectedOptionIds ?? []) : []),
+  );
 
   const cardsHtml = spec.options
     .map((option) =>
@@ -231,6 +239,7 @@ export function renderChoiceSurfaceHtml(
         mode,
         selectedSet.has(option.id),
         comparedSet.has(option.id),
+        committedSet.has(option.id),
         options,
       ),
     )
@@ -238,6 +247,13 @@ export function renderChoiceSurfaceHtml(
 
   const comparedOptions = spec.options.filter((option) => comparedSet.has(option.id));
   const comparisonHtml = renderComparisonPanel(comparedOptions);
+  const confirmedOptions = spec.options.filter((option) => committedSet.has(option.id));
+  const confirmedSummaryHtml =
+    confirmedOptions.length > 0 && !committed
+      ? `<p class="as-choice-confirmed-summary">Confirmed: ${confirmedOptions
+          .map((option) => escapeChoiceHtml(option.label))
+          .join(', ')}</p>`
+      : '';
 
   const descriptionHtml = spec.description
     ? `<p class="as-choice-description">${escapeChoiceHtml(spec.description)}</p>`
@@ -267,6 +283,7 @@ export function renderChoiceSurfaceHtml(
     ${cardsHtml}
   </div>
   ${noteHtml}
+  ${confirmedSummaryHtml}
   <footer class="as-row as-choice-footer">
     <button type="button" class="as-choice-btn as-choice-btn--primary" data-choice-action="commit_selection"${commitDisabledAttr}>${commitText}</button>
     <button type="button" class="as-choice-btn as-choice-btn--ghost" data-choice-action="dismiss">Dismiss</button>

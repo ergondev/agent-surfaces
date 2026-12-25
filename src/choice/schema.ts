@@ -165,6 +165,16 @@ export const CHOICE_STATE_V1_JSON_SCHEMA = {
     committed: {
       type: 'boolean',
     },
+    committedOptionIds: {
+      type: 'array',
+      items: {
+        type: 'string',
+        minLength: 1,
+      },
+    },
+    committedNote: {
+      type: 'string',
+    },
   },
 } as const;
 
@@ -189,6 +199,7 @@ export const CHOICE_ACTION_V1_JSON_SCHEMA = {
           items: CHOICE_OPTION_V1_JSON_SCHEMA,
         },
         note: { type: 'string' },
+        actionId: { type: 'string', minLength: 1 },
       },
     },
     {

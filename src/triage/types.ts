@@ -113,6 +113,7 @@ export type TriageActionV1 =
 export interface TriageListStateV1 {
   readonly selectedIds: string[];
   readonly statusOverrides: Record<string, TriageStatusV1>;
+  readonly overrideBases?: Record<string, string>;
   readonly collapsedGroups?: string[];
 }
 
@@ -280,12 +281,18 @@ export function normalizeTriageItem(
       ? candidateStatus
       : undefined;
 
-  if (rawStatus !== undefined) {
+  if (!knownStatus) {
+    const diagnosticRawStatus =
+      rawStatus ??
+      (typeof candidateStatus === 'string' ? candidateStatus : String(candidateStatus));
     options?.onDiagnostic?.({
       code: 'UNKNOWN_STATUS',
       itemId: item.id,
-      rawStatus,
-      message: `Unknown triage status "${rawStatus}" for item "${item.id}"`,
+      rawStatus: diagnosticRawStatus,
+      message:
+        rawStatus !== undefined
+          ? `Unknown triage status "${rawStatus}" for item "${item.id}"`
+          : `Invalid or blank triage status (${diagnosticRawStatus}) for item "${item.id}"; falling back to "open"`,
     });
   }
 
@@ -313,8 +320,6 @@ export function normalizeTriageItem(
 
   if (rawStatus !== undefined) {
     normalized.raw_status = rawStatus;
-  } else if (typeof item.raw_status === 'string' && item.raw_status.trim().length > 0) {
-    normalized.raw_status = item.raw_status;
   }
 
   const externalRef = normalizeExternalRef(item);
