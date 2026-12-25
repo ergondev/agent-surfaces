@@ -1411,8 +1411,7 @@
 /* Forced colors & reduced motion */
 @media (forced-colors: active) {
   .as-surface :focus-visible {
-    outline: var(--as-focus-width) solid Highlight;
-    outline-offset: var(--as-focus-distance);
+    outline-color: Highlight;
   }
 
   .as-card,

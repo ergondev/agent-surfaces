@@ -16,6 +16,7 @@ import {
   hasTypedArgument,
   isolateText,
   type TextDirection,
+  type TextRange,
 } from './bidi.js';
 import { renderDiff } from './diff.js';
 import {
@@ -26,6 +27,7 @@ import {
   getFocusedElement,
   getTargetElement,
   hasTag,
+  holdsControl,
   isHtmlElementNode,
   isRendered,
   isRightToLeft,
@@ -60,7 +62,7 @@ import {
   type Unclear,
 } from './guard.js';
 import { createSvgIcon } from './icons.js';
-import { renderSafeMarkdown } from './markdown.js';
+import { readMarkdownText, renderSafeMarkdown } from './markdown.js';
 import { createOverlayStack, type DrawFocus, type Overlay } from './overlays.js';
 import {
   resolveSafeLinkUrl,
@@ -388,6 +390,10 @@ const FIELD_INPUT_TYPES: Readonly<Record<string, string>> = {
 /** The parts that scroll when their content is larger. */
 const SCROLL_AREAS =
   '.as-code-pre[data-as-lines], .as-code-pre[data-as-wrap="false"], .as-table-wrap, .as-stack[data-as-scroll="true"]';
+/** What an area gets while it is a stop of the Tab key. */
+const SCROLL_STOP_ATTRS = ['data-as-scroll-stop', 'tabindex', 'role', 'aria-label'];
+/** An area with the focus uses these keys and the arrow keys. There is nothing in it that Enter presses. */
+const SCROLL_KEYS = new Set([' ', 'Enter', 'Home', 'End', 'PageUp', 'PageDown']);
 /** `settleTree` marks each row of a tree, on every level. */
 const TREE_ROW_SELECTOR = '[data-as-tree-row="true"]';
 /** A row of a tree holds its child rows in another tree, or directly in the part that it opens. */
@@ -680,6 +686,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     { key, args }: Pick<Text, 'key' | 'args'>,
     use: TextUse,
     report: (code: WebRendererDiagnostic['code'], detail: string) => void,
+    ranges?: TextRange[],
   ): string => {
     const resolved = options.resolveMessage?.(key, args);
     if (typeof resolved === 'string' && resolved.length > 0) {
@@ -701,7 +708,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       const value = asString(values[name]);
       return use === 'marks' ? revealBidiControls(value) : value;
     };
-    return use === 'exact' ? fillMessage(template, read) : fillSentence(template, read, readPageDirection);
+    return use === 'exact'
+      ? fillMessage(template, read, ranges)
+      : fillSentence(template, read, readPageDirection);
   };
 
   const textIndex = new WeakMap<Resolved, ReadonlyMap<string, Text>>();
@@ -717,13 +726,17 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     return index.get(path);
   };
 
-  /** `owner` hears about a missing message. A row of a table has no record, so its table does. */
+  /**
+   * `owner` hears about a missing message. A row of a table has no record, so its table does.
+   * `ranges` gets the values of the message in an exact text.
+   */
   const resolveTextFromNode = (
     node: Resolved,
     path: string,
     rawValue: unknown,
     use: TextUse = 'words',
     owner: NodeRecord | undefined = records.get(node.key),
+    ranges?: TextRange[],
   ): string => {
     const hasText = typeof rawValue === 'string' && rawValue.length > 0;
     const { $msg, args } = asRecord(rawValue);
@@ -733,9 +746,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       const text = asString(rawValue);
       return use === 'marks' ? revealBidiControls(text) : text;
     }
-    return formatMessage(message, use, (code, detail) => {
+    const report = (code: WebRendererDiagnostic['code'], detail: string) => {
       if (owner) emitOnce(owner, `${node.key}${path}`, code, detail);
-    });
+    };
+    return formatMessage(message, use, report, ranges);
   };
 
   const nameOf = (node: Resolved, owner?: NodeRecord): string =>
@@ -1453,7 +1467,6 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     listen(rec, list, 'keydown', (ev) => {
       const row = rowAt(list, ev.target);
       if (!row || claimed.has(ev) || isComposing(ev) || isTextInputLike(ev.target)) return;
-      if (scrollsWith(getTargetElement(ev.target)!, ev.key)) return;
       if (onListKey(rec, row, ev)) {
         claimed.add(ev);
         ev.preventDefault();
@@ -1960,13 +1973,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   const sendSelection = () => {
     const rootNode = root.getRootNode() as Document | (ShadowRoot & { getSelection?: () => Selection | null });
     const selection = rootNode.getSelection?.() ?? doc.getSelection();
-    const range = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
-    if (!range || range.collapsed) return;
-    const around = getTargetElement(range.commonAncestorContainer)?.closest(
-      '[data-as-type="text"], [data-as-type="markdown"]',
-    );
-    const rec = around && root.contains(around) ? recordOf(around) : undefined;
-    if (!rec || !hasAction(rec, 'select')) return;
+    const selected = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+    if (!selected || selected.collapsed) return;
+    const [rec, range] = findSelected(selected) ?? [];
+    if (!rec || !range || !hasAction(rec, 'select')) return;
     const before = range.cloneRange();
     before.selectNodeContents(rec.el);
     before.setEnd(range.startContainer, range.startOffset);
@@ -1979,15 +1989,29 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     send(rec, 'select', { text, start, end: start + codePoints(text) });
   };
 
+  /**
+   * The text or the Markdown text that holds all of the selected letters. A person who presses three
+   * times on a text also selects the empty start of the next one.
+   */
+  const findSelected = (range: Range): readonly [NodeRecord, Range] | null => {
+    const letters = range.toString();
+    for (const place of [range.commonAncestorContainer, range.startContainer, range.endContainer]) {
+      const el = getTargetElement(place)?.closest('[data-as-type="text"], [data-as-type="markdown"]');
+      const rec = el && root.contains(el) ? recordOf(el) : undefined;
+      if (!rec) continue;
+      const part = doc.createRange();
+      part.selectNodeContents(rec.el);
+      if (rec.el.contains(range.startContainer)) part.setStart(range.startContainer, range.startOffset);
+      if (rec.el.contains(range.endContainer)) part.setEnd(range.endContainer, range.endOffset);
+      if (part.toString() === letters) return [rec, part];
+    }
+    return null;
+  };
+
   /** The text that a node shows, without the marks that the renderer put in it. */
-  const plainTextOf = ({ type, node, el }: NodeRecord): string => {
-    const read = (use: TextUse) => resolveTextFromNode(node, '/props/text', node.props.text, use);
-    const text = read('exact');
-    if (type === 'text') return text;
-    if (text === read('words')) return el.textContent ?? '';
-    const copy = doc.createElement('div');
-    renderSafeMarkdown(doc, copy, text, { imagePolicy: options.imagePolicy });
-    return copy.textContent ?? '';
+  const plainTextOf = ({ type, node }: NodeRecord): string => {
+    const text = resolveTextFromNode(node, '/props/text', node.props.text, 'exact');
+    return type === 'text' ? text : readMarkdownText(doc, text, { imagePolicy: options.imagePolicy });
   };
 
   /** The selection changed since the last time that it was sent. */
@@ -2048,7 +2072,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       const canScroll = area.scrollWidth > area.clientWidth || area.scrollHeight > area.clientHeight;
       const isStop =
         area.matches(SCROLL_AREAS) &&
-        (area === active || (canScroll && getFocusables(area, root).length === 0));
+        (area === active || (canScroll && !holdsControl(area, root, 'data-as-scroll-stop')));
       setAttrIfChanged(area, 'data-as-scroll-stop', isStop ? 'true' : null);
       setAttrIfChanged(area, 'tabindex', isStop ? '0' : null);
       if (place !== null) continue; // The panel of a tab has its role and its name from the tab.
@@ -2077,23 +2101,32 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     else doc.removeEventListener('keydown', onTabCapture, true);
   };
 
-  /** This area has the focus, and the browser can still scroll it with this arrow key. */
-  const scrollsWith = (area: Element, key: string): boolean => {
-    if (!area.hasAttribute('data-as-scroll-stop')) return false;
+  /**
+   * An area with the focus keeps the keys that scroll it. So Space never presses the card around it.
+   * An arrow key goes on to the next control when the area is at its end.
+   */
+  const isForScrollArea = (ev: KeyboardEvent): boolean => {
+    const area = getTargetElement(ev.target);
+    if (!area?.hasAttribute('data-as-scroll-stop') || ev.altKey || ev.ctrlKey || ev.metaKey) return false;
     const { scrollTop, scrollLeft, scrollWidth, scrollHeight, clientWidth, clientHeight } = area;
     const width = scrollWidth - clientWidth;
     // In a text from right to left, the start is 0 and the end is a negative number.
     const left = isRightToLeft(area) ? scrollLeft + width : scrollLeft;
-    if (key === 'ArrowUp') return scrollTop > 0;
-    if (key === 'ArrowDown') return scrollTop + clientHeight < scrollHeight - 1;
-    return key === 'ArrowLeft' ? left > 0 : key === 'ArrowRight' && left < width - 1;
+    const rests: Readonly<Record<string, number>> = {
+      ArrowUp: scrollTop,
+      ArrowDown: scrollHeight - clientHeight - scrollTop,
+      ArrowLeft: left,
+      ArrowRight: width - left,
+    };
+    // The sizes are whole numbers, but the place of the scroll bar can be a part of a pixel.
+    return SCROLL_KEYS.has(ev.key) || (lookUp(rests, ev.key) ?? 0) > 1;
   };
 
   // -------------------------------------------------------------- keys for the whole surface
 
   /** This control uses the arrow keys itself. A slider uses left and right for its value. */
   const keepsArrowKey = (target: Element, key: string): boolean => {
-    if (!hasTag(target, 'input')) return isTextInputLike(target) || scrollsWith(target, key);
+    if (!hasTag(target, 'input')) return isTextInputLike(target);
     const { type } = target as HTMLInputElement;
     return type === 'range'
       ? key === 'ArrowLeft' || key === 'ArrowRight'
@@ -2157,6 +2190,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
    * key would press the button that got the focus after the key went down.
    */
   const onKeyCapture = (ev: KeyboardEvent) => {
+    if (isForScrollArea(ev)) {
+      claimed.add(ev); // Only the browser uses this key.
+      return;
+    }
     if (isPressKey(ev) && !ev.repeat) {
       guards.down('key');
     } else if (isPressKey(ev) && (ev.key === 'Enter' ? !writesLines(ev.target) : isButtonLike(ev.target))) {
@@ -4085,13 +4122,16 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   };
 
   const drawMarkdown = (rec: NodeRecord, node: Resolved, props: Record<string, unknown>) => {
-    const text = resolveTextFromNode(node, '/props/text', props.text);
+    const values: TextRange[] = [];
+    const text = resolveTextFromNode(node, '/props/text', props.text, 'exact', rec, values);
     setName(rec, nameOf(node), 'group');
     setAttrIfChanged(rec.el, 'data-as-streaming', props.streaming === true ? 'true' : null);
-    const drawn = `${optionsRevision}:${text}`;
+    const drawn = `${optionsRevision}:${String(values)}:${text}`;
     if (rec.drawn === drawn) return;
     rec.drawn = drawn;
     renderSafeMarkdown(doc, rec.el, text, {
+      values,
+      pageDirection: values.length > 0 ? readPageDirection() : undefined,
       imagePolicy: options.imagePolicy,
       onOpenLink: options.onOpenLink ? (href) => options.onOpenLink?.(href, rec.key) : undefined,
       onDiagnostic: (code, detail) => emitDiagnostic({ code, nodeKey: rec.key, detail }),
@@ -4313,7 +4353,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     }
     rec ??= createRecord(node);
     if (rec.place !== place) {
-      for (const name of rec.place ? PLACE_ATTRS[rec.place] : []) rec.el.removeAttribute(name);
+      const isStop = rec.el.hasAttribute('data-as-scroll-stop');
+      const names = [...(rec.place ? PLACE_ATTRS[rec.place] : []), ...(isStop ? SCROLL_STOP_ATTRS : [])];
+      for (const name of names) rec.el.removeAttribute(name);
       rec.place = place;
     }
     drawNode(rec, node, seenKeys);

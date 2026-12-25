@@ -595,6 +595,110 @@ describe('PR #12 round 3: focus and keyboard', () => {
         r.destroy();
       });
 
+      const wide = node('code', 'code', { text: 'one two three', wrap: false });
+      const columns = [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }];
+
+      it.each([
+        ['a card', node('card', 'card', {}, { children: [wide], on: { press: sends('open') } })],
+        ['a list', list('rows', { selection: 'one' }, [stack([wide], 'row1'), text('row2')], { select: sends('pick') })],
+        ['a table', node('t', 'table', { columns }, { children: [stack([wide, text('x')], 'row1')], on: { press: sends('open') } })],
+        ['a menu', overlay('m', 'menu', true, [button('anchor'), wide, button('item')])],
+        ['a TV', stack([wide, button('b')]), 'tv'],
+      ] as const)('keeps the keys that scroll it, in %s', (_, tree, device: WebRendererOptions['device'] = 'default') => {
+        const { r, events } = mount(tree, { device });
+        const area = find(r, '.as-code-pre');
+        setSize(area, 300);
+        press('Tab');
+        area.focus();
+        for (const key of [' ', 'Enter', 'Home', 'End', 'PageDown', 'PageUp', 'ArrowRight', 'ArrowDown']) {
+          expect([key, press(key).defaultPrevented, document.activeElement === area]).toEqual([key, false, true]);
+        }
+        expect(press(' ', { repeat: true }).defaultPrevented).toBe(false);
+        area.scrollTop = area.scrollLeft = 200;
+        press('ArrowRight');
+        press('ArrowDown');
+        expect(events).toEqual([]);
+        r.destroy();
+      });
+
+      it('is no stop behind a dialog when it holds a control', () => {
+        const Tree = (ids: string[], open: boolean) => {
+          const rows = ids.map((id) => stack([text(`name ${id}`), button(`del${id}`)], `row${id}`));
+          const confirm = overlay('confirm', 'dialog', open, [text('Sure?'), button('yes'), button('no')]);
+          return stack([overlay('d', 'dialog', true, [text('Plan'), node('t', 'table', { columns }, { children: rows }), confirm, button('done')])]);
+        };
+        const { r } = mount(Tree(['1', '2'], false));
+        setSize(find(r, '.as-table-wrap'), 300);
+        focusOn(r, 'del1');
+        r.update(Tree(['1', '2'], true));
+        press('Tab');
+        expect(marksOf(find(r, '.as-table-wrap'))).toEqual([null, null, null]);
+        r.update(Tree(['2'], false));
+        expect(focusedKey()).toBe('del2');
+        r.destroy();
+      });
+
+      it('gets the focus back when a dialog above it closes', () => {
+        const Tree = (open: boolean) => stack([code, overlay('d', 'dialog', open, [text('t'), button('ok')])]);
+        const { r } = mount(Tree(false));
+        const area = find(r, '.as-code-pre');
+        setSize(area, 300);
+        press('Tab');
+        area.focus();
+        r.update(Tree(true));
+        expect([focusedKey(), browserTab()]).toEqual(['ok', 'ok']);
+        r.update(Tree(false));
+        expect(document.activeElement).toBe(area);
+        r.destroy();
+      });
+
+      it('loses its marks when it moves into a list', () => {
+        for (const part of [Table('part'), lanes('part', text('x'))]) {
+          const Tree = (isRow: boolean) =>
+            stack([isRow ? list('rows', { role: 'options', selection: 'one' }, [part, text('next')], { select: local }) : part, button('b')]);
+          const { r } = mount(Tree(false));
+          setSize(byKey(r, 'part'), 300);
+          focusOn(r, 'b');
+          press('Tab');
+          expect(byKey(r, 'part').getAttribute('role')).toBe('group');
+          r.update(Tree(true));
+          const read = (at: SurfaceWebRenderer) =>
+            ['role', 'aria-label', 'data-as-scroll-stop'].map((name) => byKey(at, 'part').getAttribute(name));
+          const fresh = mount(Tree(true));
+          expect(read(r)).toEqual(read(fresh.r));
+          fresh.r.destroy();
+          focusOn(r, 'part');
+          expect(walk('ArrowDown')).toEqual(['next']);
+          r.destroy();
+        }
+      });
+
+      it('stays a stop when a part in it scrolls too', () => {
+        const { r } = mount(stack([button('a'), lanes('lanes', stack([code, text('t')], 'lane')), button('z')]));
+        const parts = [byKey(r, 'lanes'), find(r, '.as-code-pre')];
+        for (const el of parts) setSize(el, 300);
+        focusOn(r, 'a');
+        for (let i = 0; i < 3; i++) {
+          press('Tab');
+          expect(parts.map((el) => el.getAttribute('tabindex'))).toEqual(['0', '0']);
+        }
+        r.destroy();
+      });
+
+      it('ends at a part of a pixel, on each side', () => {
+        for (const [direction, key, end] of [['ltr', 'ArrowRight', 199.6], ['rtl', 'ArrowLeft', -199.6]] as const) {
+          document.body.style.direction = direction;
+          const { r } = mount(stack([button('a'), lanes('lanes', text('x')), button('z')]), { device: 'tv' });
+          const area = byKey(r, 'lanes');
+          setSize(area, 300);
+          focusOn(r, 'a');
+          expect(walk('ArrowDown')).toEqual(['lanes']);
+          Object.defineProperty(area, 'scrollLeft', { configurable: true, value: end });
+          expect(walk(key)).toEqual(['z']);
+          r.destroy();
+        }
+      });
+
       it('keeps its stop in a new draw, and has none any more after the end of the surface', () => {
         const Tree = (label: string) => stack([node('t', 'text', { text: label }), lanes('lanes', text('x')), button('b')]);
         const { r } = mount(Tree('one'));
@@ -883,5 +987,7 @@ describe('PR #12 round 3: focus and keyboard', () => {
     const marked = before.slice(before.lastIndexOf('*/')).split('{')[0]!.split(/,\n/);
     expect(marked.length).toBeGreaterThan(4);
     for (const selector of marked) expect(selector).toContain(':focus-visible)');
+    // Some rings are inside, because the part around them cuts the outside. So only the colour changes.
+    expect(forced).toMatch(/\.as-surface :focus-visible \{\s*outline-color: Highlight;\s*\}/);
   });
 });

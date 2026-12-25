@@ -90,6 +90,8 @@ export function findPlainRange(
       i += 1;
     } else if (next === POP_ISOLATE) {
       at += 1;
+    } else if (shown) {
+      i += shown[0].length; // An equal mark, which the renderer added before it, has its place already.
     } else if (char === ' ' && next !== undefined && LINE_END_CHAR_RE.test(next)) {
       while (at < plain.length && LINE_END_CHAR_RE.test(plain[at]!)) at += 1;
       i += 1;
@@ -104,12 +106,28 @@ export function findPlainRange(
 
 export const hasTypedArgument = (template: string): boolean => TYPED_ARGUMENT_RE.test(template);
 
-/** Put the values in a message. `read` gives undefined for a value that is not there. */
+/** The place of the first character of a part of a text, and the place after its last one. */
+export type TextRange = readonly [start: number, end: number];
+
+/**
+ * Put the values in a message. `read` gives undefined for a value that is not there. `ranges` gets
+ * the place of each value in the result.
+ */
 export function fillMessage(
   template: string,
   read: (name: string) => string | undefined,
+  ranges?: TextRange[],
 ): string {
-  return template.replace(ARGUMENT_RE, (match, name: string) => read(name) ?? match);
+  let added = 0;
+  return template.replace(ARGUMENT_RE, (match, name: string, at: number) => {
+    const value = read(name);
+    if (value === undefined) {
+      return match;
+    }
+    ranges?.push([at + added, at + added + value.length]);
+    added += value.length - match.length;
+    return value;
+  });
 }
 
 /**

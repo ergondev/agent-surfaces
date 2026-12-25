@@ -657,8 +657,78 @@ describe('PR #12 round 3: content', () => {
       expect(textOf('.as-image .as-media-blocked')).toBe('Image blocked: <2068>Plan<202e><2069>');
       expect(textOf('.as-diagnostic-badge')).toBe('Unknown: <2068>x<202e><2069>');
       expect(textOf('option')).toBe('<2068>Ada<202e><2069>: can delete 120 files');
-      expect(textOf('.as-markdown')).toBe('[Image blocked: <2068>a<202e><2069>]');
+      expect(textOf('.as-markdown')).toBe('[Image blocked: a<202e>]');
+      expect(textOf('.as-markdown bdi')).toBe('a<202e>');
       r.destroy();
+    });
+
+    describe('in a Markdown message', () => {
+      const draw = (message: string, who = dan, options: Partial<WebRendererOptions> = {}) =>
+        mount(node('m', 'markdown', { text: { $msg: 'm', args: { who, n: 2 } } }), { messages: { m: message }, ...options });
+      const htmlOf = (message: string, who?: string) => {
+        const { r } = draw(message, who);
+        const { innerHTML } = find(r, '.as-markdown');
+        r.destroy();
+        return codes(innerHTML);
+      };
+      const paragraph = (dir: string, html: string) => `<p class="as-text as-text-body" dir="${dir}">${html}</p>`;
+
+      it('an address, a picture and code get exactly the value', () => {
+        for (const [word, url] of [[messages.he.slice(6, 9), 'https://docs.example.org/x'], ['See', `https://docs.example.org/${dan}`]] as const) {
+          const message = `${word} [doc]({who}) ![pic]({who}) \`{who}\``;
+          const { r, reports } = draw(message, url, { imagePolicy: { resolveImageUrl: () => true } });
+          const { href } = new URL(url);
+          expect([find(r, 'a').getAttribute('href'), find<HTMLImageElement>(r, 'img').src]).toEqual([href, href]);
+          expect([find(r, 'code').textContent, reports]).toEqual([url, []]);
+          r.destroy();
+        }
+      });
+
+      it.each([
+        ['## {who} report', 'h2', `${dan} report`],
+        ['- {who} changed 2 files\n- done', 'ul > li:first-child:not(:last-child)', `${dan} changed 2 files`],
+        ['1. {who} did it\n2. done', 'ol > li:first-child:not(:last-child)', `${dan} did it`],
+        ['> {who} said', 'blockquote', `${dan} said`],
+        ['```\n{who}\n```\nok', 'pre:first-child:not(:last-child)', dan],
+      ])('the first block of %j is the same as without a message', (message, selector, expected) => {
+        const { r } = draw(message);
+        expect(find(r, `.as-markdown > ${selector}`).textContent).toBe(expected);
+        r.destroy();
+      });
+
+      it('a value of the other direction is a part of its own', () => {
+        expect(htmlOf(messages.en)).toBe(paragraph('ltr', `<bdi>${dan}</bdi> deleted 2 files`));
+        expect(htmlOf(messages.he, 'Bob')).toBe(paragraph('rtl', `<bdi>Bob</bdi>${messages.he.slice(5).replace('{n}', '2')}`));
+        expect(htmlOf(messages.page)).toBe(paragraph('ltr', `<bdi>${dan}</bdi> (2)`));
+        expect(htmlOf('**{who}** deleted')).toBe(paragraph('ltr', `<strong><bdi>${dan}</bdi></strong> deleted`));
+        expect(htmlOf('Open [the plan of {who}](https://docs.example.org/)')).toContain(`>the plan of <bdi>${dan}</bdi></a>`);
+        // The value cannot end the part that it is in.
+        expect(htmlOf(messages.en, `\u2069${turn}a\u2067b`)).toBe(
+          paragraph('ltr', '<bdi><202e>a<2067>b<2069></bdi> deleted 2 files'),
+        );
+      });
+
+      it('and any other value is a part of the words around it', () => {
+        expect(htmlOf(messages.en, 'Bob')).toBe(paragraph('ltr', 'Bob deleted 2 files'));
+        expect(htmlOf(messages.only)).toBe(paragraph('rtl', dan));
+        expect(htmlOf(messages.he)).toBe(paragraph('rtl', messages.he.replace('{who}', dan).replace('{n}', '2')));
+        const { r } = draw(messages.en, 'Bob');
+        expect(find(r, 'p').childNodes.length).toBe(1);
+        r.destroy();
+      });
+
+      it('and an update gives the same as a new message', () => {
+        const Tree = (who: string) => node('m', 'markdown', { text: { $msg: 'm', args: { who, n: 2 } } });
+        const options = { messages: { m: '- {who} deleted **{who}**\n- {n} files of {who}' } };
+        const { r } = mount(Tree('Bob'), options);
+        for (const who of [dan, `Bob${turn}`, 'Bob', `${dan}\n\n# Bob`, '']) {
+          r.update(Tree(who));
+          const fresh = mount(Tree(who), options);
+          expect(find(r, '.as-markdown').innerHTML).toBe(find(fresh.r, '.as-markdown').innerHTML);
+          fresh.r.destroy();
+        }
+        r.destroy();
+      });
     });
 
     it('but a text that goes back to the host has no marks', () => {
@@ -675,11 +745,12 @@ describe('PR #12 round 3: content', () => {
           onAction: ({ payload }) => sent.push(payload),
         });
         const leaves = document.createTreeWalker(byKey(r, 't'), 4 /* NodeFilter.SHOW_TEXT */);
-        let leaf = leaves.nextNode() as Text;
-        while (part !== null && !leaf.data.includes(part)) leaf = leaves.nextNode() as Text;
+        const texts: Text[] = [];
+        while (leaves.nextNode()) texts.push(leaves.currentNode as Text);
+        const leaf = part === null ? texts[0]! : texts.find(({ data }) => data.includes(part))!;
+        const last = part === null ? texts[texts.length - 1]! : leaf;
         const start = part === null ? 0 : leaf.data.indexOf(part);
-        const end = part === null ? leaf.length : start + part.length;
-        document.getSelection()!.setBaseAndExtent(leaf, start, leaf, end);
+        document.getSelection()!.setBaseAndExtent(leaf, start, last, part === null ? last.length : start + part.length);
         document.dispatchEvent(new Event('selectionchange'));
         await wait(200);
         r.destroy();
@@ -709,6 +780,47 @@ describe('PR #12 round 3: content', () => {
       it('from a Markdown message', async () => {
         const words = { ...messages, en: '**{who}** deleted {n} files' };
         expect(await quote('markdown', by(dan), 'deleted', words)).toEqual([{ text: 'deleted', start: 3, end: 10 }]);
+      });
+
+      it.each([
+        ['Note: {who} end', `${dan}\n\nhello world`, 'world', 14],
+        ['# {who}\n\nHello {who}\n\nBye all', dan, 'Bye', 10],
+        ['# {who} title\n\n- item {who} x\n- item two', dan, 'item two', 17],
+        ['Note: {who}', `${dan}\n- one\n- two`, 'two', 11],
+      ])('from the Markdown message %j with the value %j', async (en, who, part, start) => {
+        const sent = await quote('markdown', by(who), part, { ...messages, en });
+        expect(sent).toEqual([{ text: part, start, end: start + part.length }]);
+      });
+
+      it('from a Markdown text with a blocked picture and with hidden characters', async () => {
+        const picture = { text: `See ![${dan}](https://bad.example/a.png) now` };
+        expect(await quote('markdown', picture, null)).toEqual([{ text: `See [Image blocked: ${dan}] now`, start: 0, end: 27 }]);
+        const code = { text: `Run \`a${turn}b\` now` };
+        expect(await quote('markdown', code, 'a[U+202E]b')).toEqual([{ text: `a${turn}b`, start: 4, end: 7 }]);
+        expect(await quote('markdown', code, 'now')).toEqual([{ text: 'now', start: 8, end: 11 }]);
+      });
+
+      it('also when the selection touches the element beside it, but not with text of that one', async () => {
+        const sent: unknown[] = [];
+        const { r } = mount(
+          node('root', 'stack', {}, {
+            children: [text('before'), node('a', 'text', { text: 'Hello all' }, { on: { select: sends('quote') } }), text('after')],
+          }),
+          { onAction: ({ payload }) => sent.push(payload) },
+        );
+        const [before, el, after] = ['before', 'a', 'after'].map((key) => byKey(r, key)) as [Element, Element, Element];
+        const select = async (...range: [Node, number, Node, number]) => {
+          document.getSelection()!.setBaseAndExtent(...range);
+          document.dispatchEvent(new Event('selectionchange'));
+          await wait(200);
+          return sent.splice(0);
+        };
+        // A press three times on a text ends at the start of the next one.
+        expect(await select(el.firstChild!, 0, after, 0)).toEqual([{ text: 'Hello all', start: 0, end: 9 }]);
+        expect(await select(before.firstChild!, 6, el.firstChild!, 5)).toEqual([{ text: 'Hello', start: 0, end: 5 }]);
+        expect(await select(el.firstChild!, 6, after.firstChild!, 1)).toEqual([]);
+        expect(await select(before.firstChild!, 5, el.firstChild!, 5)).toEqual([]);
+        r.destroy();
       });
     });
 

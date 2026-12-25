@@ -181,11 +181,22 @@ export function getFocusables(scope: Element, root: Element = scope): HTMLElemen
 }
 
 export function isFocusable(el: Element, root: Element): boolean {
+  return el.closest('[inert]') === null && isControl(el, root);
+}
+
+function isControl(el: Element, root: Element): boolean {
   const tabIndex = Number.parseInt(el.getAttribute('tabindex') ?? '', 10);
   if (tabIndex < 0 || (el as HTMLButtonElement).disabled === true) {
     return false;
   }
-  return el.closest('[inert], [aria-hidden="true"]') === null && isRendered(el, root);
+  return el.closest('[aria-hidden="true"]') === null && isRendered(el, root);
+}
+
+/** This part has a control, also while it is behind a dialog. An element with `except` is none. */
+export function holdsControl(part: Element, root: Element, except: string): boolean {
+  return Array.from(part.querySelectorAll(FOCUSABLE_SELECTOR)).some(
+    (el) => !el.hasAttribute(except) && isControl(el, root),
+  );
 }
 
 /** False when the element or a part of the surface around it is not on the screen. */

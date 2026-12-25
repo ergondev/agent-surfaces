@@ -1,5 +1,5 @@
 import type { SurfaceImagePolicyOptions } from '../core/contracts.js';
-import { findTextDirection, isolateText, type TextDirection } from './bidi.js';
+import { findTextDirection, isolateText, type TextDirection, type TextRange } from './bidi.js';
 import { getTargetElement, hasTag } from './dom.js';
 import {
   resolveSafeLinkUrl,
@@ -12,9 +12,86 @@ export interface MarkdownRenderOptions {
   readonly imagePolicy?: SurfaceImagePolicyOptions | undefined;
   readonly onOpenLink?: ((href: string) => void) | undefined;
   readonly onDiagnostic?: ((code: 'blocked_image' | 'unsafe_url', detail: string) => void) | undefined;
+  /** The parts of the source that are values of a message. No value moves the words beside it. */
+  readonly values?: readonly TextRange[] | undefined;
+  /** The direction of a block that has a value and no word beside it. */
+  readonly pageDirection?: TextDirection | undefined;
 }
 
 const MAX_INLINE_DEPTH = 6;
+
+/** A part of the source. */
+interface Part {
+  readonly text: string;
+  /** The value that each character is from, or a space. Empty when the source has no values. */
+  readonly mask: string;
+}
+
+interface Drawing {
+  readonly doc: Document;
+  readonly options: MarkdownRenderOptions;
+  /** The texts of the block that come from a value. The end of the block takes them out. */
+  readonly values: Set<Text>;
+  /** Only the text counts. So nothing marks a hidden character or a text of the other direction. */
+  readonly isPlain: boolean;
+}
+
+const slicePart = ({ text, mask }: Part, start: number, end?: number): Part => ({
+  text: text.slice(start, end),
+  mask: mask.slice(start, end),
+});
+
+const joinParts = (parts: readonly Part[]): Part => ({
+  text: parts.map(({ text }) => text).join(' '),
+  mask: parts.some(({ mask }) => mask) ? parts.map(({ mask }) => mask).join(' ') : '',
+});
+
+/** The lines of the source. The values are never a part of what makes a block or a link. */
+function splitLines(source: string, values: readonly TextRange[]): Part[] {
+  let mask = '';
+  values.forEach(([start, end], i) => {
+    // Two values can touch each other.
+    mask = mask.padEnd(start) + (i % 2 === 0 ? '0' : '1').repeat(end - start);
+  });
+  const all = { text: source, mask: mask && mask.padEnd(source.length) };
+  const lines: Part[] = [];
+  for (let start = 0; start <= source.length; ) {
+    const found = source.indexOf('\n', start);
+    const end = found === -1 ? source.length : found;
+    const isWindows = found > start && source[found - 1] === '\r';
+    lines.push(slicePart(all, start, isWindows ? end - 1 : end));
+    start = end + 1;
+  }
+  return lines;
+}
+
+/** Add a text. Each value in it is a node of its own until its block is ready. */
+function addText(drawing: Drawing, parent: Node, { text, mask }: Part, isShown = false): void {
+  for (let start = 0; start < text.length; ) {
+    let end = mask ? start + 1 : text.length;
+    while (end < text.length && mask[end] === mask[start]) end += 1;
+    const part = text.slice(start, end);
+    const node = drawing.doc.createTextNode(isShown ? showControls(drawing, part) : part);
+    if (mask && mask[start] !== ' ') drawing.values.add(node);
+    parent.appendChild(node);
+    start = end;
+  }
+}
+
+/** In a link and in code, a hidden character is visible, so it cannot hide what they do. */
+const showControls = ({ isPlain }: Drawing, text: string): string =>
+  isPlain ? text : revealBidiControls(text);
+
+/** An element for a text that could move the words around it. Null for any other text. */
+function isolate({ doc, isPlain }: Drawing, text: string, around: TextDirection): Element | null {
+  const isolated = isPlain ? text : isolateText(text, around);
+  if (isolated === text) {
+    return null;
+  }
+  const part = doc.createElement('bdi');
+  part.textContent = isolated.slice(1, -1); // The element does the work of the two outer marks.
+  return part;
+}
 
 /**
  * Precompute matching `(` -> `)` indices for URL spans (whitespace breaks a URL).
@@ -69,18 +146,14 @@ function findSingleStarClose(text: string, from: number): number {
  * in URLs, reveals bidi control characters, and emits diagnostics for blocked images and links.
  * Never uses `innerHTML`.
  */
-function appendInline(
-  doc: Document,
-  parent: HTMLElement,
-  text: string,
-  options: MarkdownRenderOptions,
-  depth = 0,
-): void {
+function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth = 0): void {
+  const { doc, options } = drawing;
+  const { text } = part;
   if (!text) {
     return;
   }
   if (depth >= MAX_INLINE_DEPTH) {
-    parent.appendChild(doc.createTextNode(text));
+    addText(drawing, parent, part);
     return;
   }
 
@@ -95,7 +168,7 @@ function appendInline(
 
   const flushPlain = (end: number) => {
     if (end > plainStart) {
-      parent.appendChild(doc.createTextNode(text.slice(plainStart, end)));
+      addText(drawing, parent, slicePart(part, plainStart, end));
     }
   };
 
@@ -115,7 +188,7 @@ function appendInline(
         const code = doc.createElement('code');
         code.className = 'as-md-inline-code';
         code.setAttribute('dir', 'ltr');
-        code.textContent = revealBidiControls(text.slice(pos + 1, close));
+        code.textContent = showControls(drawing, text.slice(pos + 1, close));
         parent.appendChild(code);
         pos = close + 1;
         plainStart = pos;
@@ -169,29 +242,24 @@ function appendInline(
                 blocked.className = 'as-media-blocked';
                 // These words are not from the author, so they do not decide the direction of the block.
                 blocked.setAttribute('dir', 'ltr');
-                blocked.textContent = label
-                  ? `[Image blocked: ${isolateText(label, 'ltr')}]`
-                  : '[Image blocked]';
+                const part = isolate(drawing, label, 'ltr');
+                if (part) blocked.append('[Image blocked: ', part, ']');
+                else blocked.textContent = label ? `[Image blocked: ${label}]` : '[Image blocked]';
                 parent.appendChild(blocked);
                 options.onDiagnostic?.('blocked_image', rawUrl);
               }
             } else {
               const safeHref = resolveSafeLinkUrl(rawUrl);
-              const safeLabel = revealBidiControls(label);
+              const link = doc.createElement(safeHref ? 'a' : 'span');
+              link.className = safeHref ? 'as-link' : 'as-link-blocked';
               if (safeHref) {
-                const a = doc.createElement('a');
-                a.className = 'as-link';
-                a.setAttribute('href', safeHref);
-                a.setAttribute('rel', 'noopener noreferrer');
-                a.textContent = safeLabel;
-                parent.appendChild(a);
+                link.setAttribute('href', safeHref);
+                link.setAttribute('rel', 'noopener noreferrer');
               } else {
-                const span = doc.createElement('span');
-                span.className = 'as-link-blocked';
-                span.textContent = safeLabel;
-                parent.appendChild(span);
                 options.onDiagnostic?.('unsafe_url', rawUrl);
               }
+              addText(drawing, link, slicePart(part, labelStart, closeBracket), true);
+              parent.appendChild(link);
             }
             pos = closeParen + 1;
             plainStart = pos;
@@ -214,7 +282,7 @@ function appendInline(
       if (close > pos + 2) {
         flushPlain(pos);
         const strong = doc.createElement('strong');
-        appendInline(doc, strong, text.slice(pos + 2, close), options, depth + 1);
+        appendInline(drawing, strong, slicePart(part, pos + 2, close), depth + 1);
         parent.appendChild(strong);
         pos = close + 2;
         plainStart = pos;
@@ -235,7 +303,7 @@ function appendInline(
       if (close > pos + 1) {
         flushPlain(pos);
         const em = doc.createElement('em');
-        appendInline(doc, em, text.slice(pos + 1, close), options, depth + 1);
+        appendInline(drawing, em, slicePart(part, pos + 1, close), depth + 1);
         parent.appendChild(em);
         pos = close + 1;
         plainStart = pos;
@@ -267,19 +335,24 @@ function isBlockStart(line: string): boolean {
   );
 }
 
-/** The first letter decides, as in a browser. A part that has its own direction does not count. */
-function findDirection(node: Node): TextDirection | null {
+/** The first result for a text that is no value. A part that has its own direction does not count. */
+function findInWords<T>(
+  node: Node,
+  values: ReadonlySet<Node>,
+  read: (text: string) => T | null,
+): T | null {
   if (node.nodeType === 3) {
-    return findTextDirection(node.nodeValue ?? '');
+    return values.has(node) ? null : read(node.nodeValue ?? '');
   }
   for (let child = node.firstChild; child; child = child.nextSibling) {
-    const direction = (child as Element).hasAttribute?.('dir') ? null : findDirection(child);
-    if (direction) {
-      return direction;
+    const found = (child as Element).hasAttribute?.('dir') ? null : findInWords(child, values, read);
+    if (found) {
+      return found;
     }
   }
   return null;
 }
+
 
 /**
  * Give a filled block the direction of its own text.
@@ -288,9 +361,25 @@ function findDirection(node: Node): TextDirection | null {
  * again for each child that arrives, and again for each child when the block moves. A block with
  * thousands of children and no letter (`* * * ...`) then costs quadratic time and freezes the tab.
  * Each new text gives a new block here, so one look is enough.
+ *
+ * The first letter decides, as in a browser. But when a block has values, only its words decide, and
+ * the page does when it has no words.
  */
-function finishBlock<T extends HTMLElement>(block: T): T {
-  block.setAttribute('dir', findDirection(block) ?? 'ltr');
+function finishBlock<T extends HTMLElement>(drawing: Drawing, block: T): T {
+  const { values, options } = drawing;
+  const hasValues = values.size > 0;
+  if (values.size === 1 && !findInWords(block, values, (text) => text.trim() || null)) {
+    values.clear(); // This value is all of the block, so there is nothing beside it.
+  }
+  const page = values.size > 0 ? options.pageDirection : null;
+  const direction = findInWords(block, values, findTextDirection) ?? page ?? 'ltr';
+  block.setAttribute('dir', direction);
+  for (const value of values) {
+    const part = isolate(drawing, value.data, direction);
+    if (part) value.replaceWith(part);
+  }
+  values.clear();
+  if (hasValues) block.normalize();
   return block;
 }
 
@@ -377,7 +466,7 @@ export function renderSafeMarkdown(
   options: MarkdownRenderOptions,
 ): void {
   const content = doc.createDocumentFragment();
-  appendBlocks(doc, content, source, options);
+  appendBlocks({ doc, options, values: new Set(), isPlain: false }, content, source);
   if (options.onOpenLink) {
     linkOpeners.set(container, options.onOpenLink);
     container.addEventListener('click', openLink); // The same listener is there only one time.
@@ -394,14 +483,25 @@ export function renderSafeMarkdown(
   }
 }
 
-function appendBlocks(
+/** The text that a person sees for this source, block after block and with no mark of the renderer. */
+export function readMarkdownText(
   doc: Document,
-  container: DocumentFragment,
   source: string,
   options: MarkdownRenderOptions,
-): void {
-  const lines = source.replace(/\r\n/g, '\n').split('\n');
+): string {
+  const content = doc.createDocumentFragment();
+  appendBlocks({ doc, options, values: new Set(), isPlain: true }, content, source);
+  return content.textContent ?? '';
+}
+
+function appendBlocks(drawing: Drawing, container: DocumentFragment, source: string): void {
+  const { doc, options } = drawing;
+  const parts = splitLines(source, (!drawing.isPlain && options.values) || []);
+  const lines = parts.map(({ text }) => text);
   let i = 0;
+
+  /** The current line without what makes it a block of its kind. */
+  const restOf = (length: number): Part => slicePart(parts[i]!, length);
 
   while (i < lines.length) {
     const startI = i;
@@ -433,7 +533,7 @@ function appendBlocks(
       if (lang) {
         code.setAttribute('data-language', lang);
       }
-      code.textContent = revealBidiControls(codeLines.join('\n'));
+      code.textContent = showControls(drawing, codeLines.join('\n'));
       pre.appendChild(code);
       container.appendChild(pre);
       continue;
@@ -445,8 +545,8 @@ function appendBlocks(
       const level = Math.min(4, Math.max(2, (headingMatch[1] ?? '').length));
       const h = doc.createElement(`h${level}`);
       h.className = 'as-text as-text-heading';
-      appendInline(doc, h, headingMatch[2] ?? '', options);
-      container.appendChild(finishBlock(h));
+      appendInline(drawing, h, restOf(line.length - (headingMatch[2] ?? '').length));
+      container.appendChild(finishBlock(drawing, h));
       i++;
       continue;
     }
@@ -455,13 +555,13 @@ function appendBlocks(
     if (line.startsWith('> ')) {
       const bq = doc.createElement('blockquote');
       bq.className = 'as-md-quote';
-      const qLines: string[] = [];
+      const qLines: Part[] = [];
       while (i < lines.length && (lines[i] ?? '').startsWith('> ')) {
-        qLines.push((lines[i] ?? '').slice(2));
+        qLines.push(restOf(2));
         i++;
       }
-      appendInline(doc, bq, qLines.join(' '), options);
-      container.appendChild(finishBlock(bq));
+      appendInline(drawing, bq, joinParts(qLines));
+      container.appendChild(finishBlock(drawing, bq));
       continue;
     }
 
@@ -469,10 +569,10 @@ function appendBlocks(
     if (UL_RE.test(line)) {
       const ul = doc.createElement('ul');
       ul.className = 'as-md-list';
-      while (i < lines.length && UL_RE.test(lines[i] ?? '')) {
+      for (let mark = UL_RE.exec(line); mark; mark = UL_RE.exec(lines[i] ?? '')) {
         const li = doc.createElement('li');
-        appendInline(doc, li, (lines[i] ?? '').replace(UL_RE, ''), options);
-        ul.appendChild(finishBlock(li));
+        appendInline(drawing, li, restOf(mark[0].length));
+        ul.appendChild(finishBlock(drawing, li));
         i++;
       }
       container.appendChild(ul);
@@ -483,10 +583,10 @@ function appendBlocks(
     if (OL_RE.test(line)) {
       const ol = doc.createElement('ol');
       ol.className = 'as-md-list';
-      while (i < lines.length && OL_RE.test(lines[i] ?? '')) {
+      for (let mark = OL_RE.exec(line); mark; mark = OL_RE.exec(lines[i] ?? '')) {
         const li = doc.createElement('li');
-        appendInline(doc, li, (lines[i] ?? '').replace(OL_RE, ''), options);
-        ol.appendChild(finishBlock(li));
+        appendInline(drawing, li, restOf(mark[0].length));
+        ol.appendChild(finishBlock(drawing, li));
         i++;
       }
       container.appendChild(ol);
@@ -494,18 +594,11 @@ function appendBlocks(
     }
 
     // Paragraph (guaranteed to consume at least one line)
-    const pLines: string[] = [];
-    while (i < lines.length && !isBlockStart(lines[i] ?? '')) {
-      pLines.push(lines[i] ?? '');
-      i++;
-    }
-    if (pLines.length === 0) {
-      pLines.push(line);
-      i = startI + 1;
-    }
+    do i++;
+    while (i < lines.length && !isBlockStart(lines[i] ?? ''));
     const p = doc.createElement('p');
     p.className = 'as-text as-text-body';
-    appendInline(doc, p, pLines.join(' '), options);
-    container.appendChild(finishBlock(p));
+    appendInline(drawing, p, joinParts(parts.slice(startI, i)));
+    container.appendChild(finishBlock(drawing, p));
   }
 }
