@@ -517,6 +517,161 @@ describe('PR #12 round 3: content', () => {
       r.destroy();
     });
 
+    describe('also when a part of it gets another parent', () => {
+      const docs = '[docs](https://docs.example.org/)';
+      const hebrew = '\u05d3\u05df';
+      const select = (from: Node, start: number, to: Node, end: number) =>
+        document.getSelection()!.setBaseAndExtent(from, start, to, end);
+      const selection = () => {
+        const { anchorNode, anchorOffset, focusNode, focusOffset } = document.getSelection()!;
+        const isIn = [anchorNode, focusNode].every((place) => place?.isConnected);
+        return [isIn, String(document.getSelection()), anchorNode?.parentElement?.tagName, anchorOffset, focusOffset];
+      };
+      const Message = (who: string) => node('m', 'markdown', { text: { $msg: 'm', args: { who } }, streaming: true });
+      const cases: [string, (value: string) => Resolved, string, string][] = [
+        ['Answer: {who}', Message, `See **the** ${docs} and`, ` ${hebrew}`],
+        [`${hebrew}: {who}`, Message, `${hebrew} **${hebrew}\u05d4** ${docs.replace('docs', hebrew)}`, ' API'],
+        ['a plain text', Answer, `**See *the* ${docs} and`, ' more** now'],
+      ];
+
+      it.each(cases)('the link with the focus: %s', (m, Tree, start, more) => {
+        const { r } = mount(Tree(start), { messages: { m } });
+        const link = find(r, 'a');
+        link.focus();
+        r.update(Tree(start + more));
+        expect(find(r, 'a')).not.toBe(link); // The case is not a case any more when this fails.
+        expect(document.activeElement).toBe(find(r, 'a'));
+        r.update(Tree(`${start + more} and more`));
+        expect(document.activeElement).toBe(find(r, 'a'));
+        r.destroy();
+      });
+
+      it.each(cases)('the selected letters: %s', (m, Tree, start, more) => {
+        for (const isBackward of [false, true]) {
+          const { r } = mount(Tree(start), { messages: { m } });
+          const the = find(r, 'strong, em').firstChild!;
+          select(the, isBackward ? 3 : 0, the, isBackward ? 0 : 3);
+          const before = selection();
+          r.update(Tree(start + more));
+          expect(the.isConnected).toBe(false);
+          expect(selection()).toEqual(before);
+          r.destroy();
+        }
+      });
+
+      it('and letters of more than one part', () => {
+        const { r } = mount(Answer(`**One *two* three\n\nFour ${docs}`));
+        const [one, , , four] = Array.from(r.element.querySelectorAll('p, em, a'));
+        select(one!.lastChild!, 1, four!.firstChild!, 2);
+        expect(selection()[1]).toBe('threeFour do');
+        r.update(Answer(`**One *two* three**\n\nFour ${docs}`));
+        expect(selection()).toEqual([true, 'threeFour do', 'STRONG', 1, 2]);
+        r.destroy();
+      });
+
+      it('but never another link or other letters', () => {
+        const [first, second] = ['[a](https://docs.example.org/1)', '[b](https://docs.example.org/2)'];
+        const { r } = mount(Answer(`**${first} ${second} ${second} the end`));
+        const links = r.element.querySelectorAll('a');
+        links[2]!.focus();
+        select(links[2]!.nextSibling!, 1, links[2]!.nextSibling!, 4);
+        r.update(Answer(`**${second.replace('/2', '/3')} ${first} ${second} ${second} the end**`));
+        expect(document.activeElement).toBe(r.element.querySelectorAll('a')[3]);
+        expect(selection().slice(0, 3)).toEqual([true, 'the', 'STRONG']);
+        const move = vi.spyOn(document.getSelection()!, 'setBaseAndExtent');
+        r.update(Answer(`${first} an end`));
+        expect(r.element.contains(document.activeElement)).toBe(false);
+        expect(selection().slice(0, 2)).not.toEqual([true, 'an ']);
+        expect(move).not.toHaveBeenCalled();
+        r.destroy();
+      });
+
+      it('but not a selection that starts or ends in another part of the page', () => {
+        const page = document.body.appendChild(document.createElement('p'));
+        page.textContent = 'Text of the host';
+        const { r } = mount(Answer('**One *two* three'));
+        const two = find(r, 'em').firstChild!;
+        for (const [value, isBackward] of [['**One *two* three** four', false], ['**One *two* three', true]] as const) {
+          const inside = find(r, 'em').firstChild!;
+          if (isBackward) select(inside, 3, page.firstChild!, 4);
+          else select(page.firstChild!, 4, inside, 3);
+          r.update(Answer(value));
+          const { anchorNode, focusNode } = document.getSelection()!;
+          expect((isBackward ? focusNode : anchorNode) === page.firstChild).toBe(true);
+        }
+        expect(two.isConnected).toBe(false);
+        r.destroy();
+      });
+
+      it('and the browser keeps what is still there', () => {
+        const { r } = mount(Answer('go **go** now'));
+        const [word] = find(r, 'strong').childNodes;
+        select(word!, 0, word!, 2);
+        const move = vi.spyOn(document.getSelection()!, 'setBaseAndExtent');
+        r.update(Answer('go go go **go** now')); // Now it is the fourth one.
+        expect(document.getSelection()!.anchorNode).toBe(word);
+        expect(selection().slice(0, 3)).toEqual([true, 'go', 'STRONG']);
+        r.update(Answer(`x ${docs}`));
+        const link = find(r, 'a');
+        link.focus();
+        r.update(Answer(`${docs} x ${docs}`));
+        r.update(Answer(`${docs} ${docs} x ${docs}`));
+        expect([document.activeElement === link, r.element.contains(link)]).toEqual([true, true]);
+
+        const Picture = (alt: string) => Answer(`go ![${alt}](https://docs.example.org/a.png) now`);
+        r.setOptions({ imagePolicy: { resolveImageUrl: () => true } });
+        r.update(Picture('a'));
+        const p = find(r, 'p');
+        select(p, 1, p, 2); // This is only the picture.
+        move.mockClear();
+        r.update(Picture('b'));
+        r.update(Answer('**go** now'));
+        expect(move).not.toHaveBeenCalled();
+        r.destroy();
+      });
+
+      it('and equal letters that share a letter', () => {
+        const { r } = mount(Message('ababa *x*'), { messages: { m: 'Answer: {who}' } });
+        const leaf = find(r, 'p').firstChild!;
+        select(leaf, 10, leaf, 13);
+        r.update(Message(`ababa *x* ${hebrew}`));
+        expect([leaf.isConnected && leaf.textContent, ...selection()]).toEqual(['Answer: ', true, 'aba', 'BDI', 2, 5]);
+        r.destroy();
+      });
+
+      it.each([0, 1, 2, 3])('and the right one of four equal words, number %i', (number) => {
+        const { r } = mount(Answer('**go *go* go go'));
+        const listWords = () => {
+          const texts = document.createTreeWalker(r.element, 4 /* NodeFilter.SHOW_TEXT */);
+          const words: [Text, number][] = [];
+          while (texts.nextNode()) {
+            const leaf = texts.currentNode as Text;
+            for (const { index } of leaf.data.matchAll(/go/g)) words.push([leaf, index]);
+          }
+          return words;
+        };
+        const [leaf, at] = listWords()[number]!;
+        select(leaf, at, leaf, at + 2);
+        r.update(Answer('**go *go* go go** now'));
+        const { anchorNode, anchorOffset } = document.getSelection()!;
+        expect(listWords().findIndex(([text, place]) => text === anchorNode && place === anchorOffset)).toBe(number);
+        expect(selection()[1]).toBe('go');
+        r.destroy();
+      });
+
+      it('and a surface without the focus never takes it', () => {
+        const { r } = mount(node('root', 'stack', {}, { children: [node('b', 'button', { label: 'B' }), Answer(`**See ${docs}`)] }));
+        const Tree = (value: string) => node('root', 'stack', {}, { children: [node('b', 'button', { label: 'B' }), Answer(value)] });
+        byKey(r, 'b').focus();
+        r.update(Tree(`**See ${docs}** now`));
+        expect(document.activeElement).toBe(byKey(r, 'b'));
+        (document.activeElement as HTMLElement).blur();
+        r.update(Tree(`**See ${docs}** now *or* later`));
+        expect(document.activeElement).toBe(document.body);
+        r.destroy();
+      });
+    });
+
     it('keeps the focus with a new policy object, and in an open dialog', () => {
       const Dialog = (value: string) =>
         node('o', 'overlay', { kind: 'dialog', open: true }, {
@@ -697,53 +852,84 @@ describe('PR #12 round 3: content', () => {
       });
 
       it('a value of the other direction is a part of its own', () => {
-        expect(htmlOf(messages.en)).toBe(paragraph('ltr', `<bdi>${dan}</bdi> deleted 2 files`));
-        expect(htmlOf(messages.he, 'Bob')).toBe(paragraph('rtl', `<bdi>Bob</bdi>${messages.he.slice(5).replace('{n}', '2')}`));
-        expect(htmlOf(messages.page)).toBe(paragraph('ltr', `<bdi>${dan}</bdi> (2)`));
-        expect(htmlOf('**{who}** deleted')).toBe(paragraph('ltr', `<strong><bdi>${dan}</bdi></strong> deleted`));
-        expect(htmlOf('Open [the plan of {who}](https://docs.example.org/)')).toContain(`>the plan of <bdi>${dan}</bdi></a>`);
+        expect(htmlOf(messages.en)).toBe(paragraph('ltr', `<bdi dir="rtl">${dan}</bdi> deleted 2 files`));
+        expect(htmlOf(messages.he, 'Bob')).toBe(paragraph('rtl', `<bdi dir="ltr">Bob</bdi>${messages.he.slice(5).replace('{n}', '2')}`));
+        expect(htmlOf(messages.page)).toBe(paragraph('ltr', `<bdi dir="rtl">${dan}</bdi> (2)`));
+        expect(htmlOf('**{who}** deleted')).toBe(paragraph('ltr', `<bdi dir="rtl"><strong>${dan}</strong></bdi> deleted`));
+        expect(htmlOf('Open [the plan of {who}](https://docs.example.org/)')).toContain(`>the plan of <bdi dir="rtl">${dan}</bdi></a>`);
         // The value cannot end the part that it is in.
         expect(htmlOf(messages.en, `\u2069${turn}a\u2067b`)).toBe(
-          paragraph('ltr', '<bdi><202e>a<2067>b<2069></bdi> deleted 2 files'),
+          paragraph('ltr', '<bdi dir="ltr"><202e>a<2067>b<2069></bdi> deleted 2 files'),
         );
       });
 
       it.each([
         ['{who}', `${dan} **${dan}** x`, 'rtl', `${dan} <strong>${dan}</strong> x`],
         ['{who}', `${dan}\n${dan}`, 'rtl', `${dan} ${dan}`],
-        ['Note: {who}', `${dan} **${dan}** x`, 'ltr', `Note: <bdi>${dan} <strong>${dan}</strong> x</bdi>`],
-        ['Note: {who}', `${dan}\n${dan}`, 'ltr', `Note: <bdi>${dan} ${dan}</bdi>`],
-        ['Note: **{who}**', `*${dan}* x`, 'ltr', `Note: <strong><bdi><em>${dan}</em> x</bdi></strong>`],
-        [messages.he, 'Please **do not** delete', 'rtl', `<bdi>Please <strong>do not</strong> delete</bdi>${messages.he.slice(5).replace('{n}', '2')}`],
+        ['Note: {who}', `${dan} **${dan}** x`, 'ltr', `Note: <bdi dir="rtl">${dan} <strong>${dan}</strong> x</bdi>`],
+        ['Note: {who}', `${dan}\n${dan}`, 'ltr', `Note: <bdi dir="rtl">${dan} ${dan}</bdi>`],
+        ['Note: **{who}**', `*${dan}* x`, 'ltr', `Note: <bdi dir="rtl"><strong><em>${dan}</em> x</strong></bdi>`],
+        [messages.he, 'Please **do not** delete', 'rtl', `<bdi dir="ltr">Please <strong>do not</strong> delete</bdi>${messages.he.slice(5).replace('{n}', '2')}`],
         ['Note: {who}', `\`${dan}\``, 'ltr', `Note: <code class="as-md-inline-code" dir="ltr">${dan}</code>`],
+        // A value without a letter goes from left to right, as in a browser.
+        [`${dan}: {who}`, `12${turn}34`, 'rtl', `${dan}: <bdi dir="ltr">12<202e>34</bdi>`],
+        // A bold part with words of the message is not from the value.
+        ['**{who} deleted** all', dan, 'ltr', `<strong><bdi dir="rtl">${dan}</bdi> deleted</strong> all`],
+        // A sign of the message can pair with one in the value.
+        ['Note: *{who}*', `${dan} *${dan}* x`, 'ltr', `Note: <bdi dir="rtl"><em>${dan} </em>${dan}<em> x</em></bdi>`],
+        ['Note: **{who}**', `${dan} **${dan}** x`, 'ltr', `Note: <bdi dir="rtl"><strong>${dan} </strong>${dan}<strong> x</strong></bdi>`],
+        ['Note: **[{who}](https://docs.example.org/)**', dan, 'ltr', `Note: <bdi dir="rtl"><strong><a class="as-link" href="https://docs.example.org/" rel="noopener noreferrer">${dan}</a></strong></bdi>`],
+        [messages.he.replace('{who}', '*{who}*'), 'Please *do not* delete', 'rtl', `<bdi dir="ltr"><em>Please </em>do not<em> delete</em></bdi>${messages.he.slice(5).replace('{n}', '2')}`],
+        // The first letter outside of code gives the direction of the value.
+        ['Note: {who}', `\`Bob\` 2 ${dan} Bob`, 'ltr', `Note: <bdi dir="rtl"><code class="as-md-inline-code" dir="ltr">Bob</code> 2 ${dan} Bob</bdi>`],
         // Each part keeps its own hidden characters.
-        ['Note: {who}', `**${dan} *a\u2067b* c\u2067d**`, 'ltr', `Note: <bdi><strong>${dan} <em>a<2067>b<2069></em> c<2067>d<2069></strong></bdi>`],
-        ['Note: {who}', `a${turn}b **c\u2067d** \u2069e`, 'ltr', 'Note: <bdi>a<202e>b <strong>c<2067>d<2069></strong> e</bdi>'],
+        ['Note: {who}', `**${dan} *a\u2067b* c\u2067d**`, 'ltr', `Note: <bdi dir="rtl"><strong>${dan} <em>a<2067>b<2069></em> c<2067>d<2069></strong></bdi>`],
+        ['Note: {who}', `a${turn}b **c\u2067d** \u2069e`, 'ltr', 'Note: <bdi dir="ltr">a<202e>b <strong>c<2067>d<2069></strong> e</bdi>'],
       ])('a value has one order, also with many parts: %j with %j', (message, who, dir, html) => {
         expect(htmlOf(message, who)).toBe(paragraph(dir, html));
       });
 
+      it('a value with many parts never makes the browser look for its direction again', () => {
+        // Without `dir`, a browser reads all of the text in a `bdi` again for each part that goes in.
+        const late: string[] = [];
+        const spies = (['appendChild', 'insertBefore'] as const).map((name) => {
+          const insert = Node.prototype[name] as (this: Node, ...args: unknown[]) => Node;
+          return vi.spyOn(Node.prototype, name).mockImplementation(function (this: Node, ...args: unknown[]) {
+            if (this.nodeName === 'BDI' && !(this as Element).hasAttribute('dir')) late.push(name);
+            return insert.apply(this, args);
+          } as never);
+        });
+        const Tree = (who: string) => node('m', 'markdown', { text: { $msg: 'm', args: { who } } });
+        const { r } = mount(Tree(`${'* '.repeat(40)}${dan}`), { messages: { m: 'Note: {who} ![{who}](https://docs.example.org/a.png)' } });
+        r.update(Tree(`${'* '.repeat(50)}${dan} x`));
+        for (const spy of spies) spy.mockRestore();
+        expect(Array.from(r.element.querySelectorAll('bdi'), (el) => el.getAttribute('dir'))).toEqual(['rtl', 'rtl']);
+        expect([late, find(r, 'bdi').childNodes.length > 20]).toEqual([[], true]);
+        r.destroy();
+      });
+
       it('two values are two parts, also with an empty one between them', () => {
-        const values = { a: dan, x: '', b: 'Bob' };
+        const values = { a: dan, x: '', s: ' ', b: 'Bob' };
         const html = (message: string) => {
           const { r } = mount(node('m', 'markdown', { text: { $msg: 'm', args: values } }), { messages: { m: message } });
           const { innerHTML } = find(r, '.as-markdown');
           r.destroy();
           return innerHTML;
         };
-        expect(html('{a}{b} now')).toBe(paragraph('ltr', `<bdi>${dan}</bdi>Bob now`));
+        expect(html('{a}{b} now')).toBe(paragraph('ltr', `<bdi dir="rtl">${dan}</bdi>Bob now`));
         expect(html('{a}{x}{b} now')).toBe(html('{a}{b} now'));
-        expect(html('{a}{x}{b}')).toBe(paragraph('ltr', `<bdi>${dan}</bdi>Bob`));
+        expect(html('{a}{x}{b}')).toBe(paragraph('ltr', `<bdi dir="rtl">${dan}</bdi>Bob`));
         expect(html('{x}{a}{x}')).toBe(paragraph('rtl', dan));
         expect(html('{a} {x}')).toBe(paragraph('rtl', `${dan} `));
+        expect(html('{a} *{s}*')).toBe(paragraph('rtl', `${dan} <em> </em>`));
       });
 
       it('code or a picture beside a value is not a part of it', () => {
         const code = '<code class="as-md-inline-code" dir="ltr">2</code>';
-        expect(htmlOf('{who} `{n}`')).toBe(paragraph('ltr', `<bdi>${dan}</bdi> ${code}`));
-        expect(htmlOf('{who} `{n}`', `a${turn}b`)).toBe(paragraph('ltr', `<bdi>a<202e>b</bdi> ${code}`));
+        expect(htmlOf('{who} `{n}`')).toBe(paragraph('ltr', `<bdi dir="rtl">${dan}</bdi> ${code}`));
+        expect(htmlOf('{who} `{n}`', `a${turn}b`)).toBe(paragraph('ltr', `<bdi dir="ltr">a<202e>b</bdi> ${code}`));
         expect(htmlOf('- {who} `{n}`\n- Fix `{n}`')).toBe(
-          `<ul class="as-md-list"><li dir="ltr"><bdi>${dan}</bdi> ${code}</li><li dir="ltr">Fix ${code}</li></ul>`,
+          `<ul class="as-md-list"><li dir="ltr"><bdi dir="rtl">${dan}</bdi> ${code}</li><li dir="ltr">Fix ${code}</li></ul>`,
         );
         for (const isSafe of [true, false]) {
           const { r } = draw('{who} ![plan](https://docs.example.org/a.png)', dan, { imagePolicy: { resolveImageUrl: () => isSafe } });
@@ -763,7 +949,7 @@ describe('PR #12 round 3: content', () => {
         r.update(Tree());
         seen.push(find(r, '.as-markdown').innerHTML);
         document.body.style.direction = '';
-        expect(seen).toEqual([paragraph('ltr', `<bdi>${dan}</bdi> / Bob`), paragraph('rtl', `${dan} / <bdi>Bob</bdi>`)]);
+        expect(seen).toEqual([paragraph('ltr', `<bdi dir="rtl">${dan}</bdi> / Bob`), paragraph('rtl', `${dan} / <bdi dir="ltr">Bob</bdi>`)]);
         r.destroy();
       });
 

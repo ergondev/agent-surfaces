@@ -25,6 +25,7 @@ import {
   getActiveElementInRoot,
   getFocusables,
   getFocusedElement,
+  getSelectionAround,
   getTargetElement,
   hasTag,
   holdsControl,
@@ -2044,8 +2045,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   let isSelecting = false;
 
   const sendSelection = () => {
-    const rootNode = root.getRootNode() as Document | (ShadowRoot & { getSelection?: () => Selection | null });
-    const selection = rootNode.getSelection?.() ?? doc.getSelection();
+    const selection = getSelectionAround(root, doc);
     const selected = selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
     if (!selected || selected.collapsed) return;
     const [rec, range] = findSelected(selected) ?? [];

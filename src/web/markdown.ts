@@ -1,6 +1,6 @@
 import type { SurfaceImagePolicyOptions } from '../core/contracts.js';
 import { findTextDirection, isolateText, type TextDirection, type TextRange } from './bidi.js';
-import { getTargetElement, hasTag } from './dom.js';
+import { getTargetElement, hasTag, holdPlace } from './dom.js';
 import {
   resolveSafeLinkUrl,
   resolveSafeMediaUrl,
@@ -30,10 +30,7 @@ interface Part {
 interface Drawing {
   readonly doc: Document;
   readonly options: MarkdownRenderOptions;
-  /**
-   * The texts of the block that are from a value, and the elements that are from it as a whole, with
-   * the mark of this value.
-   */
+  /** The texts of the block that are from a value, and the elements that show nothing else, with its mark. */
   readonly owners: Map<Node, string>;
   /** Only the text counts. So nothing marks a hidden character or a text of the other direction. */
   readonly isPlain: boolean;
@@ -95,11 +92,22 @@ function addText(drawing: Drawing, parent: Node, { text, mask }: Part, isShown =
   }
 }
 
-/** Add a text or an element. `mask` is the one of its full source, with the signs around the words. */
+/** Add a text, code or a picture. `mask` is the one of its full source, with the signs around it. */
 function addPart({ owners }: Drawing, parent: Node, part: Node, mask: string): void {
   const owner = ownerOf(mask);
   if (owner) owners.set(part, owner);
   parent.appendChild(part);
+}
+
+/**
+ * Add a link or a word with emphasis that has all of its parts. Nobody sees its signs, so only the
+ * parts tell if it is from a value. A sign of the message can also pair with one in the value.
+ */
+function addGroup({ owners }: Drawing, parent: Node, group: Node): void {
+  const parts = Array.from(group.childNodes);
+  const owner = parts[0] && owners.get(parts[0]);
+  if (owner && parts.every((part) => owners.get(part) === owner)) owners.set(group, owner);
+  parent.appendChild(group);
 }
 
 /** In a link and in code, a hidden character is visible, so it cannot hide what they do. */
@@ -112,9 +120,8 @@ function isolate({ doc, isPlain }: Drawing, text: string, around: TextDirection)
   if (isolated === text) {
     return null;
   }
-  const part = doc.createElement('bdi');
-  part.textContent = isolated.slice(1, -1); // The element does the work of the two outer marks.
-  return part;
+  // The element does the work of the two outer marks.
+  return takeApart(doc, [doc.createTextNode(isolated.slice(1, -1))]);
 }
 
 /**
@@ -284,7 +291,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
                 options.onDiagnostic?.('unsafe_url', rawUrl);
               }
               addText(drawing, link, slicePart(part, labelStart, closeBracket), true);
-              addPart(drawing, parent, link, source);
+              addGroup(drawing, parent, link);
             }
             pos = closeParen + 1;
             plainStart = pos;
@@ -308,7 +315,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
         flushPlain(pos);
         const strong = doc.createElement('strong');
         appendInline(drawing, strong, slicePart(part, pos + 2, close), depth + 1);
-        addPart(drawing, parent, strong, mask.slice(pos, close + 2));
+        addGroup(drawing, parent, strong);
         pos = close + 2;
         plainStart = pos;
         continue;
@@ -329,7 +336,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
         flushPlain(pos);
         const em = doc.createElement('em');
         appendInline(drawing, em, slicePart(part, pos + 1, close), depth + 1);
-        addPart(drawing, parent, em, mask.slice(pos, close + 1));
+        addGroup(drawing, parent, em);
         pos = close + 1;
         plainStart = pos;
         continue;
@@ -364,17 +371,33 @@ function isBlockStart(line: string): boolean {
 const hasOwnDirection = (part: Node): boolean =>
   part.nodeType !== 3 && (part as Element).hasAttribute('dir');
 
-/** The direction of the first letter that is not from a value. */
-function findWordDirection(part: Node, owners: ReadonlyMap<Node, string>): TextDirection | null {
-  for (let child = part.firstChild; child; child = child.nextSibling) {
-    if (owners.has(child) || hasOwnDirection(child)) continue;
-    const isText = child.nodeType === 3;
-    const found = isText ? findTextDirection(child.nodeValue ?? '') : findWordDirection(child, owners);
+/** The direction of the first letter in these parts. The parts in `skipped` do not count. */
+function findPartsDirection(
+  parts: Iterable<Node>,
+  skipped?: ReadonlyMap<Node, string>,
+): TextDirection | null {
+  for (const part of parts) {
+    if (skipped?.has(part) || hasOwnDirection(part)) continue;
+    const isText = part.nodeType === 3;
+    const found = isText
+      ? findTextDirection(part.nodeValue ?? '')
+      : findPartsDirection(Array.from(part.childNodes), skipped);
     if (found) {
       return found;
     }
   }
   return null;
+}
+
+/**
+ * Take these parts into an element that keeps their order and does not move the words around it.
+ * Without `dir`, a browser would read all of its text again for each part that goes in.
+ */
+function takeApart(doc: Document, parts: readonly Node[]): HTMLElement {
+  const value = doc.createElement('bdi');
+  value.setAttribute('dir', findPartsDirection(parts) ?? 'ltr');
+  for (const part of parts) value.appendChild(part);
+  return value;
 }
 
 /** The marks of the values that a person sees here, and a space for each other part. */
@@ -386,7 +409,7 @@ function listSeen(
   for (let child = part.firstChild; child; child = child.nextSibling) {
     if (child.nodeType === 3 && !child.nodeValue?.trim()) continue;
     const isOne = child.nodeType === 3 || hasTag(child, 'img') || hasOwnDirection(child);
-    if (isOne || owners.has(child)) seen.add(owners.get(child) ?? ' ');
+    if (isOne) seen.add(owners.get(child) ?? ' ');
     else listSeen(child, owners, seen);
   }
   return seen;
@@ -428,9 +451,7 @@ function isolateValues(drawing: Drawing, parent: Node, around: TextDirection): v
     if (!owner) {
       isolateValues(drawing, child, around);
     } else if (closeMarks(parts, around)) {
-      const value = doc.createElement('bdi');
-      parent.insertBefore(value, child);
-      for (const part of parts) value.appendChild(part);
+      parent.insertBefore(takeApart(doc, parts), next);
     }
     child = next;
   }
@@ -450,12 +471,12 @@ function isolateValues(drawing: Drawing, parent: Node, around: TextDirection): v
 function finishBlock<T extends HTMLElement>(drawing: Drawing, block: T): T {
   const { owners, options } = drawing;
   if (owners.size === 0) {
-    block.setAttribute('dir', findWordDirection(block, owners) ?? 'ltr');
+    block.setAttribute('dir', findPartsDirection([block]) ?? 'ltr');
     return block;
   }
   if (listSeen(block, owners).size === 1) owners.clear();
   const page = owners.size > 0 ? options.pageDirection : null;
-  const direction = findWordDirection(block, owners) ?? page ?? 'ltr';
+  const direction = findPartsDirection([block], owners) ?? page ?? 'ltr';
   block.setAttribute('dir', direction);
   isolateValues(drawing, block, direction);
   owners.clear();
@@ -503,7 +524,8 @@ function patchPart(old: Node, next: Node): void {
 
 /**
  * Give `parent` the children of `next`. The parts that stay the same are the same elements, so a
- * link keeps the focus and a selection stays, also while the text grows.
+ * link keeps the focus and a selection stays, also while the text grows. A part that gets another
+ * parent is a new element. For example, the end of a bold text can arrive after the link in it.
  */
 function patchChildren(parent: Node, next: Node): void {
   let first = parent.firstChild;
@@ -556,8 +578,10 @@ export function renderSafeMarkdown(
 
   // The container can follow its content with `dir="auto"`, but not while the content moves in.
   const direction = container.getAttribute('dir');
+  const givePlaceBack = holdPlace(container, doc);
   container.removeAttribute('dir');
   patchChildren(container, content);
+  givePlaceBack();
   if (direction !== null) {
     container.setAttribute('dir', direction);
   }

@@ -235,3 +235,103 @@ export function getFocusedElement(root: Element, doc: Document): Element | null 
   }
   return active === doc.body || active === doc.documentElement ? null : active;
 }
+
+// ---------------------------------------------------------------- the place of a person in a text
+
+/** The selection of the page, or of the shadow root around `el` in a browser that has one there. */
+export function getSelectionAround(el: Element, doc: Document): Selection | null {
+  const rootNode = el.getRootNode() as Document | (ShadowRoot & { getSelection?: () => Selection | null });
+  return rootNode.getSelection?.() ?? doc.getSelection();
+}
+
+/** Some letters that the person selected in an element. `from` can be after `to`. */
+interface Selected {
+  readonly from: number;
+  readonly to: number;
+  readonly letters: string;
+  /** The text before them. */
+  readonly before: string;
+}
+
+function readSelected(el: Element, selection: Selection | null): Selected | null {
+  if (!selection || selection.rangeCount === 0 || selection.isCollapsed) {
+    return null;
+  }
+  const { anchorNode, anchorOffset, focusNode, focusOffset } = selection;
+  if (!anchorNode || !focusNode || !el.contains(anchorNode) || !el.contains(focusNode)) {
+    return null;
+  }
+  const placeOf = (node: Node, offset: number): number => {
+    const range = el.ownerDocument.createRange();
+    range.selectNodeContents(el);
+    range.setEnd(node, offset);
+    return range.toString().length;
+  };
+  const [from, to] = [placeOf(anchorNode, anchorOffset), placeOf(focusNode, focusOffset)];
+  const [start, end] = [Math.min(from, to), Math.max(from, to)];
+  const text = el.textContent;
+  // A picture has no letters.
+  return start === end ? null : { from, to, letters: text.slice(start, end), before: text.slice(0, start) };
+}
+
+/**
+ * How far the selected letters moved in the new text. Null when they are gone. The signs of a bold
+ * text, for example, leave the text when its end arrives. When the same letters are there more than
+ * one time, their number stays the same.
+ */
+function findMove({ letters, before }: Selected, text: string): number | null {
+  if (text.startsWith(before + letters)) {
+    return 0;
+  }
+  const count = before.split(letters).length;
+  const parts = text.split(letters);
+  return parts.length > count ? parts.slice(0, count).join(letters).length - before.length : null;
+}
+
+/** The place in the document of a letter of `el`, or of the end of the letter before it. */
+function findLetter(el: Element, place: number, isEnd: boolean): readonly [Node, number] {
+  const texts = el.ownerDocument.createTreeWalker(el, 4 /* NodeFilter.SHOW_TEXT */);
+  let left = place;
+  for (let text = texts.nextNode(); text; text = texts.nextNode()) {
+    const { length } = text as Text;
+    if (left < length || (isEnd && left === length)) {
+      return [text, left];
+    }
+    left -= length;
+  }
+  return [el, el.childNodes.length];
+}
+
+/**
+ * Remember which link of `el` has the focus and which letters the person selected. The result gives
+ * both back after a change that made new elements for the same link or for the same letters.
+ */
+export function holdPlace(el: Element, doc: Document): () => void {
+  const active = getActiveElementInRoot(el, doc);
+  const link = active && hasTag(active, 'a') && el.contains(active) ? active : null;
+  /** More than one link can have the same address. */
+  const listSame = (): HTMLElement[] =>
+    Array.from(el.querySelectorAll('a')).filter(
+      (other) => other.getAttribute('href') === link?.getAttribute('href'),
+    );
+  const index = link ? listSame().indexOf(link as HTMLElement) : -1;
+  const selection = getSelectionAround(el, doc);
+  const selected = readSelected(el, selection);
+
+  return () => {
+    if (link && !el.contains(link)) {
+      listSame()[index]?.focus({ preventScroll: true });
+    }
+    if (!selection || !selected || readSelected(el, selection)?.letters === selected.letters) {
+      return;
+    }
+    const { from, to } = selected;
+    const move = findMove(selected, el.textContent);
+    if (move !== null) {
+      selection.setBaseAndExtent(
+        ...findLetter(el, from + move, from > to),
+        ...findLetter(el, to + move, to > from),
+      );
+    }
+  };
+}
