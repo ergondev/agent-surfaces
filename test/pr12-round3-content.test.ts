@@ -708,6 +708,65 @@ describe('PR #12 round 3: content', () => {
         );
       });
 
+      it.each([
+        ['{who}', `${dan} **${dan}** x`, 'rtl', `${dan} <strong>${dan}</strong> x`],
+        ['{who}', `${dan}\n${dan}`, 'rtl', `${dan} ${dan}`],
+        ['Note: {who}', `${dan} **${dan}** x`, 'ltr', `Note: <bdi>${dan} <strong>${dan}</strong> x</bdi>`],
+        ['Note: {who}', `${dan}\n${dan}`, 'ltr', `Note: <bdi>${dan} ${dan}</bdi>`],
+        ['Note: **{who}**', `*${dan}* x`, 'ltr', `Note: <strong><bdi><em>${dan}</em> x</bdi></strong>`],
+        [messages.he, 'Please **do not** delete', 'rtl', `<bdi>Please <strong>do not</strong> delete</bdi>${messages.he.slice(5).replace('{n}', '2')}`],
+        ['Note: {who}', `\`${dan}\``, 'ltr', `Note: <code class="as-md-inline-code" dir="ltr">${dan}</code>`],
+        // Each part keeps its own hidden characters.
+        ['Note: {who}', `**${dan} *a\u2067b* c\u2067d**`, 'ltr', `Note: <bdi><strong>${dan} <em>a<2067>b<2069></em> c<2067>d<2069></strong></bdi>`],
+        ['Note: {who}', `a${turn}b **c\u2067d** \u2069e`, 'ltr', 'Note: <bdi>a<202e>b <strong>c<2067>d<2069></strong> e</bdi>'],
+      ])('a value has one order, also with many parts: %j with %j', (message, who, dir, html) => {
+        expect(htmlOf(message, who)).toBe(paragraph(dir, html));
+      });
+
+      it('two values are two parts, also with an empty one between them', () => {
+        const values = { a: dan, x: '', b: 'Bob' };
+        const html = (message: string) => {
+          const { r } = mount(node('m', 'markdown', { text: { $msg: 'm', args: values } }), { messages: { m: message } });
+          const { innerHTML } = find(r, '.as-markdown');
+          r.destroy();
+          return innerHTML;
+        };
+        expect(html('{a}{b} now')).toBe(paragraph('ltr', `<bdi>${dan}</bdi>Bob now`));
+        expect(html('{a}{x}{b} now')).toBe(html('{a}{b} now'));
+        expect(html('{a}{x}{b}')).toBe(paragraph('ltr', `<bdi>${dan}</bdi>Bob`));
+        expect(html('{x}{a}{x}')).toBe(paragraph('rtl', dan));
+        expect(html('{a} {x}')).toBe(paragraph('rtl', `${dan} `));
+      });
+
+      it('code or a picture beside a value is not a part of it', () => {
+        const code = '<code class="as-md-inline-code" dir="ltr">2</code>';
+        expect(htmlOf('{who} `{n}`')).toBe(paragraph('ltr', `<bdi>${dan}</bdi> ${code}`));
+        expect(htmlOf('{who} `{n}`', `a${turn}b`)).toBe(paragraph('ltr', `<bdi>a<202e>b</bdi> ${code}`));
+        expect(htmlOf('- {who} `{n}`\n- Fix `{n}`')).toBe(
+          `<ul class="as-md-list"><li dir="ltr"><bdi>${dan}</bdi> ${code}</li><li dir="ltr">Fix ${code}</li></ul>`,
+        );
+        for (const isSafe of [true, false]) {
+          const { r } = draw('{who} ![plan](https://docs.example.org/a.png)', dan, { imagePolicy: { resolveImageUrl: () => isSafe } });
+          expect([find(r, 'p').getAttribute('dir'), find(r, 'p > bdi').textContent]).toEqual(['ltr', dan]);
+          r.destroy();
+        }
+        // The same code in the value is a part of it.
+        expect(htmlOf('{who}', `${dan} \`2\``)).toBe(paragraph('rtl', `${dan} ${code}`));
+      });
+
+      it('follows the direction of the page when it has no word of its own', () => {
+        const Tree = () => node('m', 'markdown', { text: { $msg: 'm', args: { a: dan, b: 'Bob' } } });
+        const options = { messages: { m: '{a} / {b}' } };
+        const { r } = mount(Tree(), options);
+        const seen = [find(r, '.as-markdown').innerHTML];
+        document.body.style.direction = 'rtl';
+        r.update(Tree());
+        seen.push(find(r, '.as-markdown').innerHTML);
+        document.body.style.direction = '';
+        expect(seen).toEqual([paragraph('ltr', `<bdi>${dan}</bdi> / Bob`), paragraph('rtl', `${dan} / <bdi>Bob</bdi>`)]);
+        r.destroy();
+      });
+
       it('and any other value is a part of the words around it', () => {
         expect(htmlOf(messages.en, 'Bob')).toBe(paragraph('ltr', 'Bob deleted 2 files'));
         expect(htmlOf(messages.only)).toBe(paragraph('rtl', dan));
@@ -787,6 +846,7 @@ describe('PR #12 round 3: content', () => {
         ['# {who}\n\nHello {who}\n\nBye all', dan, 'Bye', 10],
         ['# {who} title\n\n- item {who} x\n- item two', dan, 'item two', 17],
         ['Note: {who}', `${dan}\n- one\n- two`, 'two', 11],
+        ['Note: {who} end', `${dan} **${dan}**\nlast`, 'last', 12],
       ])('from the Markdown message %j with the value %j', async (en, who, part, start) => {
         const sent = await quote('markdown', by(who), part, { ...messages, en });
         expect(sent).toEqual([{ text: part, start, end: start + part.length }]);

@@ -4185,14 +4185,15 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   const drawMarkdown = (rec: NodeRecord, node: Resolved, props: Record<string, unknown>) => {
     const values: TextRange[] = [];
     const text = resolveTextFromNode(node, '/props/text', props.text, 'exact', rec, values);
+    const pageDirection = values.length > 0 ? readPageDirection() : undefined;
     setName(rec, nameOf(node), 'group');
     setAttrIfChanged(rec.el, 'data-as-streaming', props.streaming === true ? 'true' : null);
-    const drawn = `${optionsRevision}:${String(values)}:${text}`;
+    const drawn = `${optionsRevision}:${pageDirection}:${String(values)}:${text}`;
     if (rec.drawn === drawn) return;
     rec.drawn = drawn;
     renderSafeMarkdown(doc, rec.el, text, {
       values,
-      pageDirection: values.length > 0 ? readPageDirection() : undefined,
+      pageDirection,
       imagePolicy: options.imagePolicy,
       onOpenLink: options.onOpenLink ? (href) => options.onOpenLink?.(href, rec.key) : undefined,
       onDiagnostic: (code, detail) => emitDiagnostic({ code, nodeKey: rec.key, detail }),

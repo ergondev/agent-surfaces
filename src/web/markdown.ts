@@ -14,7 +14,7 @@ export interface MarkdownRenderOptions {
   readonly onDiagnostic?: ((code: 'blocked_image' | 'unsafe_url', detail: string) => void) | undefined;
   /** The parts of the source that are values of a message. No value moves the words beside it. */
   readonly values?: readonly TextRange[] | undefined;
-  /** The direction of a block that has a value and no word beside it. */
+  /** The direction of a block with more than one value and no word of its own. */
   readonly pageDirection?: TextDirection | undefined;
 }
 
@@ -23,15 +23,18 @@ const MAX_INLINE_DEPTH = 6;
 /** A part of the source. */
 interface Part {
   readonly text: string;
-  /** The value that each character is from, or a space. Empty when the source has no values. */
+  /** The mark of the value that each character is from, or a space. Empty for a source without values. */
   readonly mask: string;
 }
 
 interface Drawing {
   readonly doc: Document;
   readonly options: MarkdownRenderOptions;
-  /** The texts of the block that come from a value. The end of the block takes them out. */
-  readonly values: Set<Text>;
+  /**
+   * The texts of the block that are from a value, and the elements that are from it as a whole, with
+   * the mark of this value.
+   */
+  readonly owners: Map<Node, string>;
   /** Only the text counts. So nothing marks a hidden character or a text of the other direction. */
   readonly isPlain: boolean;
 }
@@ -41,17 +44,32 @@ const slicePart = ({ text, mask }: Part, start: number, end?: number): Part => (
   mask: mask.slice(start, end),
 });
 
-const joinParts = (parts: readonly Part[]): Part => ({
-  text: parts.map(({ text }) => text).join(' '),
-  mask: parts.some(({ mask }) => mask) ? parts.map(({ mask }) => mask).join(' ') : '',
-});
+/** The lines of one block. A line break inside a value is a part of this value. */
+function joinParts(parts: readonly Part[]): Part {
+  const masks = parts.map(({ mask }, i) => {
+    const next = parts[i + 1]?.mask[0] ?? ' ';
+    return mask + (mask[mask.length - 1] === next ? next : ' ');
+  });
+  return {
+    text: parts.map(({ text }) => text).join(' '),
+    mask: parts.some(({ mask }) => mask) ? masks.join('').slice(0, -1) : '',
+  };
+}
+
+/** One character for each value. A value that touches it has another one, also with an empty one between them. */
+const markOf = (index: number): string => String.fromCharCode(0x21 + (index % 0xff00));
+
+/** The mark of the one value that all of this source is from. */
+function ownerOf(mask: string): string | null {
+  const mark = mask[0] ?? ' ';
+  return mark !== ' ' && mask === mark.repeat(mask.length) ? mark : null;
+}
 
 /** The lines of the source. The values are never a part of what makes a block or a link. */
 function splitLines(source: string, values: readonly TextRange[]): Part[] {
   let mask = '';
   values.forEach(([start, end], i) => {
-    // Two values can touch each other.
-    mask = mask.padEnd(start) + (i % 2 === 0 ? '0' : '1').repeat(end - start);
+    mask = mask.padEnd(start) + markOf(i).repeat(end - start);
   });
   const all = { text: source, mask: mask && mask.padEnd(source.length) };
   const lines: Part[] = [];
@@ -72,10 +90,16 @@ function addText(drawing: Drawing, parent: Node, { text, mask }: Part, isShown =
     while (end < text.length && mask[end] === mask[start]) end += 1;
     const part = text.slice(start, end);
     const node = drawing.doc.createTextNode(isShown ? showControls(drawing, part) : part);
-    if (mask && mask[start] !== ' ') drawing.values.add(node);
-    parent.appendChild(node);
+    addPart(drawing, parent, node, mask.slice(start, end));
     start = end;
   }
+}
+
+/** Add a text or an element. `mask` is the one of its full source, with the signs around the words. */
+function addPart({ owners }: Drawing, parent: Node, part: Node, mask: string): void {
+  const owner = ownerOf(mask);
+  if (owner) owners.set(part, owner);
+  parent.appendChild(part);
 }
 
 /** In a link and in code, a hidden character is visible, so it cannot hide what they do. */
@@ -148,7 +172,7 @@ function findSingleStarClose(text: string, from: number): number {
  */
 function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth = 0): void {
   const { doc, options } = drawing;
-  const { text } = part;
+  const { text, mask } = part;
   if (!text) {
     return;
   }
@@ -189,7 +213,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
         code.className = 'as-md-inline-code';
         code.setAttribute('dir', 'ltr');
         code.textContent = showControls(drawing, text.slice(pos + 1, close));
-        parent.appendChild(code);
+        addPart(drawing, parent, code, mask.slice(pos, close + 1));
         pos = close + 1;
         plainStart = pos;
         continue;
@@ -227,6 +251,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
           const rawUrl = text.slice(closeBracket + 2, closeParen);
           if (isImg || label.length > 0) {
             flushPlain(pos);
+            const source = mask.slice(pos, closeParen + 1);
             if (isImg) {
               const safeUrl = resolveSafeMediaUrl(rawUrl, options.imagePolicy);
               if (safeUrl) {
@@ -236,7 +261,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
                 img.setAttribute('alt', label);
                 img.setAttribute('loading', 'lazy');
                 img.setAttribute('referrerpolicy', 'no-referrer');
-                parent.appendChild(img);
+                addPart(drawing, parent, img, source);
               } else {
                 const blocked = doc.createElement('span');
                 blocked.className = 'as-media-blocked';
@@ -245,7 +270,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
                 const part = isolate(drawing, label, 'ltr');
                 if (part) blocked.append('[Image blocked: ', part, ']');
                 else blocked.textContent = label ? `[Image blocked: ${label}]` : '[Image blocked]';
-                parent.appendChild(blocked);
+                addPart(drawing, parent, blocked, source);
                 options.onDiagnostic?.('blocked_image', rawUrl);
               }
             } else {
@@ -259,7 +284,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
                 options.onDiagnostic?.('unsafe_url', rawUrl);
               }
               addText(drawing, link, slicePart(part, labelStart, closeBracket), true);
-              parent.appendChild(link);
+              addPart(drawing, parent, link, source);
             }
             pos = closeParen + 1;
             plainStart = pos;
@@ -283,7 +308,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
         flushPlain(pos);
         const strong = doc.createElement('strong');
         appendInline(drawing, strong, slicePart(part, pos + 2, close), depth + 1);
-        parent.appendChild(strong);
+        addPart(drawing, parent, strong, mask.slice(pos, close + 2));
         pos = close + 2;
         plainStart = pos;
         continue;
@@ -304,7 +329,7 @@ function appendInline(drawing: Drawing, parent: HTMLElement, part: Part, depth =
         flushPlain(pos);
         const em = doc.createElement('em');
         appendInline(drawing, em, slicePart(part, pos + 1, close), depth + 1);
-        parent.appendChild(em);
+        addPart(drawing, parent, em, mask.slice(pos, close + 1));
         pos = close + 1;
         plainStart = pos;
         continue;
@@ -335,17 +360,16 @@ function isBlockStart(line: string): boolean {
   );
 }
 
-/** The first result for a text that is no value. A part that has its own direction does not count. */
-function findInWords<T>(
-  node: Node,
-  values: ReadonlySet<Node>,
-  read: (text: string) => T | null,
-): T | null {
-  if (node.nodeType === 3) {
-    return values.has(node) ? null : read(node.nodeValue ?? '');
-  }
-  for (let child = node.firstChild; child; child = child.nextSibling) {
-    const found = (child as Element).hasAttribute?.('dir') ? null : findInWords(child, values, read);
+/** For example code. The words around it see it as one sign, and it does not see them. */
+const hasOwnDirection = (part: Node): boolean =>
+  part.nodeType !== 3 && (part as Element).hasAttribute('dir');
+
+/** The direction of the first letter that is not from a value. */
+function findWordDirection(part: Node, owners: ReadonlyMap<Node, string>): TextDirection | null {
+  for (let child = part.firstChild; child; child = child.nextSibling) {
+    if (owners.has(child) || hasOwnDirection(child)) continue;
+    const isText = child.nodeType === 3;
+    const found = isText ? findTextDirection(child.nodeValue ?? '') : findWordDirection(child, owners);
     if (found) {
       return found;
     }
@@ -353,6 +377,64 @@ function findInWords<T>(
   return null;
 }
 
+/** The marks of the values that a person sees here, and a space for each other part. */
+function listSeen(
+  part: Node,
+  owners: ReadonlyMap<Node, string>,
+  seen = new Set<string>(),
+): ReadonlySet<string> {
+  for (let child = part.firstChild; child; child = child.nextSibling) {
+    if (child.nodeType === 3 && !child.nodeValue?.trim()) continue;
+    const isOne = child.nodeType === 3 || hasTag(child, 'img') || hasOwnDirection(child);
+    if (isOne || owners.has(child)) seen.add(owners.get(child) ?? ' ');
+    else listSeen(child, owners, seen);
+  }
+  return seen;
+}
+
+/**
+ * True when these parts of a value can move the words around it. Then it needs an element of its own,
+ * and each hidden mark in it ends inside.
+ */
+function closeMarks(parts: readonly Node[], around: TextDirection): boolean {
+  let isMoving = false;
+  for (const part of parts) {
+    if (part.nodeType !== 3) {
+      const inner = hasOwnDirection(part) ? [] : Array.from(part.childNodes);
+      isMoving = closeMarks(inner, around) || isMoving;
+      continue;
+    }
+    const text = part as Text;
+    const isolated = isolateText(text.data, around);
+    if (isolated !== text.data) {
+      text.data = isolated.slice(1, -1); // The element does the work of the two outer marks.
+      isMoving = true;
+    }
+  }
+  return isMoving;
+}
+
+/**
+ * Put each value that could move the words around it in an element of its own. A value can have many
+ * parts, for example a bold word, and only together they keep their order.
+ */
+function isolateValues(drawing: Drawing, parent: Node, around: TextDirection): void {
+  const { doc, owners } = drawing;
+  for (let child = parent.firstChild; child; ) {
+    const owner = owners.get(child);
+    const parts = [child];
+    let next = child.nextSibling;
+    for (; owner && next && owners.get(next) === owner; next = next.nextSibling) parts.push(next);
+    if (!owner) {
+      isolateValues(drawing, child, around);
+    } else if (closeMarks(parts, around)) {
+      const value = doc.createElement('bdi');
+      parent.insertBefore(value, child);
+      for (const part of parts) value.appendChild(part);
+    }
+    child = next;
+  }
+}
 
 /**
  * Give a filled block the direction of its own text.
@@ -363,23 +445,21 @@ function findInWords<T>(
  * Each new text gives a new block here, so one look is enough.
  *
  * The first letter decides, as in a browser. But when a block has values, only its words decide, and
- * the page does when it has no words.
+ * the page does when it has no words. A block that is all words or all one value is like any other text.
  */
 function finishBlock<T extends HTMLElement>(drawing: Drawing, block: T): T {
-  const { values, options } = drawing;
-  const hasValues = values.size > 0;
-  if (values.size === 1 && !findInWords(block, values, (text) => text.trim() || null)) {
-    values.clear(); // This value is all of the block, so there is nothing beside it.
+  const { owners, options } = drawing;
+  if (owners.size === 0) {
+    block.setAttribute('dir', findWordDirection(block, owners) ?? 'ltr');
+    return block;
   }
-  const page = values.size > 0 ? options.pageDirection : null;
-  const direction = findInWords(block, values, findTextDirection) ?? page ?? 'ltr';
+  if (listSeen(block, owners).size === 1) owners.clear();
+  const page = owners.size > 0 ? options.pageDirection : null;
+  const direction = findWordDirection(block, owners) ?? page ?? 'ltr';
   block.setAttribute('dir', direction);
-  for (const value of values) {
-    const part = isolate(drawing, value.data, direction);
-    if (part) value.replaceWith(part);
-  }
-  values.clear();
-  if (hasValues) block.normalize();
+  isolateValues(drawing, block, direction);
+  owners.clear();
+  block.normalize();
   return block;
 }
 
@@ -466,7 +546,7 @@ export function renderSafeMarkdown(
   options: MarkdownRenderOptions,
 ): void {
   const content = doc.createDocumentFragment();
-  appendBlocks({ doc, options, values: new Set(), isPlain: false }, content, source);
+  appendBlocks({ doc, options, owners: new Map(), isPlain: false }, content, source);
   if (options.onOpenLink) {
     linkOpeners.set(container, options.onOpenLink);
     container.addEventListener('click', openLink); // The same listener is there only one time.
@@ -490,7 +570,7 @@ export function readMarkdownText(
   options: MarkdownRenderOptions,
 ): string {
   const content = doc.createDocumentFragment();
-  appendBlocks({ doc, options, values: new Set(), isPlain: true }, content, source);
+  appendBlocks({ doc, options, owners: new Map(), isPlain: true }, content, source);
   return content.textContent ?? '';
 }
 
