@@ -365,7 +365,7 @@ function validateTriageAction(
     const action: TriageActionV1 = {
       type: 'action_now',
       item_ids: [...rawAction['item_ids']],
-      items: rawAction['items'].map(normalizeTriageItem),
+      items: rawAction['items'].map((item) => normalizeTriageItem(item)),
       ...(rawAction['note'] !== undefined ? { note: rawAction['note'] } : {}),
     };
     return { ok: true, action };

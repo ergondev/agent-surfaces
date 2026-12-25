@@ -2,6 +2,7 @@ import {
   isSafeSurfaceUrl,
   type SurfaceDispatchResultV1,
   type SurfaceHostAdapterV1,
+  type SurfaceImagePolicyOptions,
   type SurfaceStateStoreV1,
 } from '../core/index.js';
 import { renderChoiceSurfaceHtml } from './render.js';
@@ -15,7 +16,7 @@ import type {
 
 export type ChoiceStateListener = (state: ChoiceStateV1) => void;
 
-export interface ChoiceControllerOptions {
+export interface ChoiceControllerOptions extends SurfaceImagePolicyOptions {
   readonly spec: ChoiceSurfaceSpecV1;
   readonly host?: SurfaceHostAdapterV1<ChoiceActionV1, ChoiceStateV1>;
   readonly stateStore?: SurfaceStateStoreV1<ChoiceStateV1>;
@@ -48,7 +49,22 @@ function cloneState(state: ChoiceStateV1): ChoiceStateV1 {
     comparedOptionIds: [...state.comparedOptionIds],
     ...(state.note !== undefined ? { note: state.note } : {}),
     ...(state.committed !== undefined ? { committed: state.committed } : {}),
+    ...(state.committedOptionIds !== undefined
+      ? { committedOptionIds: [...state.committedOptionIds] }
+      : {}),
   };
+}
+
+let actionIdCounter = 0;
+
+function generateChoiceActionId(): string {
+  const maybeCrypto = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  const randomUuid = maybeCrypto?.randomUUID?.();
+  if (typeof randomUuid === 'string' && randomUuid.length > 0) {
+    return randomUuid;
+  }
+  actionIdCounter += 1;
+  return `choice-action-${Date.now().toString(36)}-${actionIdCounter.toString(36)}`;
 }
 
 function sanitizeOptionIds(
@@ -110,6 +126,18 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
   const validOptionIds = new Set(optionById.keys());
 
   let state: ChoiceStateV1 = normalizeState(options.initialState, validOptionIds, selectionMode);
+  let inFlightCommit: Promise<SurfaceDispatchResultV1 | void> | null = null;
+  const imagePolicy: SurfaceImagePolicyOptions | undefined =
+    options.allowedImageOrigins !== undefined || options.resolveImageUrl !== undefined
+      ? {
+          ...(options.allowedImageOrigins !== undefined
+            ? { allowedImageOrigins: options.allowedImageOrigins }
+            : {}),
+          ...(options.resolveImageUrl !== undefined
+            ? { resolveImageUrl: options.resolveImageUrl }
+            : {}),
+        }
+      : undefined;
 
   const listeners = new Set<ChoiceStateListener>();
   if (options.onStateChange) {
@@ -225,6 +253,10 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
   }
 
   async function commitSelection(note?: string): Promise<SurfaceDispatchResultV1 | void> {
+    if (inFlightCommit) {
+      return inFlightCommit;
+    }
+
     const selectedOptions: ChoiceOptionV1[] = [];
     for (const id of state.selectedOptionIds) {
       const option = optionById.get(id);
@@ -245,28 +277,53 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
       };
     }
 
-    const resolvedNote = note !== undefined ? note : state.note;
+    const submittedOptionIds = selectedOptions.map((option) => option.id);
+    const submittedNote = note !== undefined ? note : state.note;
+    const actionId = generateChoiceActionId();
     const action: ChoiceActionV1 = {
       type: 'select_option',
       surface_id: spec.surface_id,
-      option_ids: selectedOptions.map((option) => option.id),
+      option_ids: [...submittedOptionIds],
       options: selectedOptions,
-      ...(resolvedNote !== undefined ? { note: resolvedNote } : {}),
+      actionId,
+      ...(submittedNote !== undefined ? { note: submittedNote } : {}),
     };
 
-    const result = host ? await host.dispatch(action) : undefined;
-    if (result && !result.ok) {
+    const run = (async (): Promise<SurfaceDispatchResultV1 | void> => {
+      const result = host ? await host.dispatch(action) : undefined;
+      if (result && !result.ok) {
+        return result;
+      }
+
+      const selectionStillMatches =
+        state.selectedOptionIds.length === submittedOptionIds.length &&
+        state.selectedOptionIds.every((id, index) => id === submittedOptionIds[index]);
+
+      const nextState: ChoiceStateV1 = selectionStillMatches
+        ? {
+            ...state,
+            selectedOptionIds: [...submittedOptionIds],
+            committed: true,
+            ...(submittedNote !== undefined ? { note: submittedNote } : {}),
+          }
+        : {
+            ...state,
+            committed: false,
+            committedOptionIds: [...submittedOptionIds],
+          };
+
+      await persistAndNotify(nextState);
       return result;
+    })();
+
+    inFlightCommit = run;
+    try {
+      return await run;
+    } finally {
+      if (inFlightCommit === run) {
+        inFlightCommit = null;
+      }
     }
-
-    const nextState: ChoiceStateV1 = {
-      ...state,
-      committed: true,
-      ...(resolvedNote !== undefined ? { note: resolvedNote } : {}),
-    };
-    await persistAndNotify(nextState);
-
-    return result;
   }
 
   async function requestRevision(
@@ -348,6 +405,6 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
     requestRevision,
     dismiss,
     openArtifactLink,
-    renderHtml: () => renderChoiceSurfaceHtml(spec, state),
+    renderHtml: () => renderChoiceSurfaceHtml(spec, state, imagePolicy),
   };
 }

@@ -7,11 +7,21 @@ import {
   isTriageStatus,
   normalizeTriageItem,
   type TriageActionV1,
+  type TriageDiagnosticV1,
   type TriageDiscussModeV1,
   type TriageItemV1,
   type TriageListStateV1,
   type TriageStatusV1,
 } from './types.js';
+
+export interface TriageStatusRejectionNotice {
+  readonly itemId: string;
+  readonly attemptedStatus: TriageStatusV1;
+  readonly revertedStatus: TriageStatusV1;
+  readonly message: string;
+  readonly result?: SurfaceDispatchResultV1;
+  readonly error?: unknown;
+}
 
 export const DEFAULT_TRIAGE_GROUP = 'Ungrouped' as const;
 
@@ -33,6 +43,8 @@ export interface TriageListControllerOptions {
   readonly stateStore?: SurfaceStateStoreV1<TriageListStateV1>;
   readonly defaultGroup?: string;
   readonly onPersistenceError?: (error: unknown) => void;
+  readonly onStatusRejection?: (notice: TriageStatusRejectionNotice) => void;
+  readonly onDiagnostic?: (diagnostic: TriageDiagnosticV1) => void;
 }
 
 export interface TriageListController {
@@ -134,12 +146,18 @@ function cloneState(state: {
 export function createTriageListController(
   options: TriageListControllerOptions,
 ): TriageListController {
-  const { surfaceId, adapter, onPersistenceError } = options;
+  const { surfaceId, adapter, onPersistenceError, onStatusRejection, onDiagnostic } = options;
   const store = options.stateStore ?? adapter?.stateStore;
   const defaultGroup = options.defaultGroup?.trim() || DEFAULT_TRIAGE_GROUP;
+  const normalizeOptions = onDiagnostic ? { onDiagnostic } : undefined;
 
-  let normalizedItems: TriageItemV1[] = options.items.map(normalizeTriageItem);
+  let normalizedItems: TriageItemV1[] = options.items.map((item) =>
+    normalizeTriageItem(item, normalizeOptions),
+  );
   let itemIdSet = new Set(normalizedItems.map((item) => item.id));
+  let serverStatusById = new Map<string, TriageStatusV1>(
+    normalizedItems.map((item) => [item.id, item.status]),
+  );
 
   const state: {
     selectedIds: string[];
@@ -289,9 +307,34 @@ export function createTriageListController(
     },
 
     setItems(items: readonly TriageItemV1[]): void {
-      normalizedItems = items.map(normalizeTriageItem);
+      const previousServerStatuses = serverStatusById;
+      normalizedItems = items.map((item) => normalizeTriageItem(item, normalizeOptions));
       itemIdSet = new Set(normalizedItems.map((item) => item.id));
+      serverStatusById = new Map(normalizedItems.map((item) => [item.id, item.status]));
       state.selectedIds = state.selectedIds.filter((id) => itemIdSet.has(id));
+
+      let overridesChanged = false;
+      for (const overrideItemId of Array.from(state.statusOverrides.keys())) {
+        if (!itemIdSet.has(overrideItemId)) {
+          state.statusOverrides.delete(overrideItemId);
+          overridesChanged = true;
+          continue;
+        }
+        const overrideStatus = state.statusOverrides.get(overrideItemId);
+        const nextServerStatus = serverStatusById.get(overrideItemId);
+        const prevServerStatus = previousServerStatuses.get(overrideItemId);
+        if (
+          nextServerStatus === overrideStatus ||
+          (prevServerStatus !== undefined && nextServerStatus !== prevServerStatus)
+        ) {
+          state.statusOverrides.delete(overrideItemId);
+          overridesChanged = true;
+        }
+      }
+
+      if (overridesChanged) {
+        persistStateFireAndForget();
+      }
       notify();
     },
 
@@ -371,12 +414,25 @@ export function createTriageListController(
         };
       }
 
-      state.statusOverrides.set(itemId, status);
+      const targetItem = normalizedItems.find((item) => item.id === itemId)!;
+      const hadPreviousOverride = state.statusOverrides.has(itemId);
+      const previousOverride = state.statusOverrides.get(itemId);
+      const revertedStatus = previousOverride ?? targetItem.status;
 
-      await persistState();
+      const rollback = (): void => {
+        if (hadPreviousOverride && previousOverride !== undefined) {
+          state.statusOverrides.set(itemId, previousOverride);
+        } else {
+          state.statusOverrides.delete(itemId);
+        }
+        notify();
+      };
+
+      state.statusOverrides.set(itemId, status);
       notify();
 
       if (!adapter) {
+        await persistState();
         return;
       }
 
@@ -385,7 +441,41 @@ export function createTriageListController(
           ? { type: 'set_status', item_id: itemId, status, note }
           : { type: 'set_status', item_id: itemId, status };
 
-      return await adapter.dispatch(action);
+      let result: SurfaceDispatchResultV1 | void;
+      try {
+        result = await adapter.dispatch(action);
+      } catch (error) {
+        rollback();
+        const message =
+          error instanceof Error
+            ? error.message
+            : `Host rejected status change for triage item "${itemId}".`;
+        onStatusRejection?.({
+          itemId,
+          attemptedStatus: status,
+          revertedStatus,
+          message,
+          error,
+        });
+        throw error;
+      }
+
+      if (result && !result.ok) {
+        rollback();
+        onStatusRejection?.({
+          itemId,
+          attemptedStatus: status,
+          revertedStatus,
+          message:
+            result.error?.message ??
+            `Host rejected status change for triage item "${itemId}".`,
+          result,
+        });
+        return result;
+      }
+
+      await persistState();
+      return result;
     },
 
     async actionNow(
