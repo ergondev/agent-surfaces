@@ -1,4 +1,4 @@
-// Draft contract of the 28 primitives for @ergondev/agent-surfaces. Every renderer implements these props and events.
+// Draft contract of the 29 primitives for @ergondev/agent-surfaces. Every renderer implements these props and events.
 // There is no CSS, no class name and no colour value. The name for a screen reader is on the node (`name` in surface.v1.ts).
 // The comment "event" gives the name and the type of `/value`. "Quiet" events never send anything to the host.
 // 68 draft templates used this contract. The fields with the mark (trial) come from the gaps that they found.
@@ -119,5 +119,33 @@ export interface PrimitivesV1 {
   select: LockV1 & { options: readonly { id: string; label: string; description?: string; icon?: IconV1; asset?: AssetRefV1; locked?: boolean }[]; value?: readonly string[]; multiple?: boolean; view?: 'menu' | 'list' | 'segments' | 'cards'; label?: string; icon?: IconV1; iconOnly?: boolean };
   /** event change (quiet): number, while it moves. event commit: number, at the end. */
   slider: LockV1 & { value: number; min: number; max: number; step?: number; unit?: string };
+  /**
+   * Host-agnostic editable text and Markdown prompt editor. Covers both plain inline editing
+   * (`format: 'plain'`) and Markdown drafting with a live XSS-safe preview toggle
+   * (`format: 'markdown'`), so a single primitive serves both `editable_text` and `markdown_editor`
+   * use cases.
+   *
+   * `value` is the initial/host draft text. `mode` controls whether the editor shows the edit
+   * textarea (`'edit'`, default) or the rendered Markdown preview (`'preview'`, effective when
+   * `format === 'markdown'`). `allowReset` shows a Reset action while the draft is dirty.
+   *
+   * event change (quiet, each edit): string.
+   * event modeChange (quiet, edit/preview toggle): 'edit' | 'preview'.
+   * event reset (quiet, Reset pressed): string (the initial draft value).
+   * event submit (Submit pressed, or Cmd/Ctrl+Enter): string.
+   * event cancel (quiet, Cancel pressed, or Escape): null.
+   */
+  editable_text: LockV1 & {
+    value: string;
+    format?: 'plain' | 'markdown';
+    mode?: 'edit' | 'preview';
+    allowReset?: boolean;
+    submitLabel?: string;
+    cancelLabel?: string;
+    placeholder?: string;
+    readOnly?: boolean;
+    disabled?: boolean;
+    maxLength?: number;
+  };
 }
 export type PrimitiveNameV1 = keyof PrimitivesV1;
