@@ -1,18 +1,16 @@
-// The catalogue around the previews. The studio shows one page between the list of pages and the inspector. The guide shows a
-// complete chapter from top to bottom. The address holds the whole view, so one link gives the same picture to everybody.
+// The catalogue around the previews. It opens with the complete agent UI. The studio shows one page between the list of pages and
+// the inspector, and the guide shows a complete chapter from top to bottom. The address holds the whole view, so one link gives
+// the same picture to everybody.
 import { h, render, type Child } from './dom.js';
 import { LOOKS, LOOK_NAMES, lookTokens, type LookName } from './looks.js';
+import { bestMatch, navOf, type NavArea } from './nav.js';
 import { AGNOSTIC, BUILT_IN, COBALT, parseOverlay, type Skin, type TokenMap } from './overlay.js';
 import { CHAPTERS, LABELS, type Ctx, type Page } from './page.js';
-import { compositePages } from './pages/composites.js';
-import { foundations } from './pages/foundations.js';
-import { approvalPage, deliveryPage, transcriptPage } from './pages/messages.js';
-import { primitivePages } from './pages/primitives.js';
-import { workspacePage } from './pages/workspace.js';
+import { HOME, allPages } from './pages/index.js';
 import { icon, inline, mark, p, setAssets, setCopy, tick } from './preview/draw.js';
 import type { Control } from './specs.js';
 import { CANVAS, DENSITIES, FONTS, NO_TWEAKS, chromeTokens, contrastPairs, stageTokens, tokensAsCss, type DensityName, type FontName, type Mode, type Tweaks } from './theme.js';
-import { FRAMES, LAYOUTS, LIMITS, densityName, formatView, panesOpen, parseView, type FrameName, type LayoutName, type View } from './view.js';
+import { FRAMES, LAYOUTS, LIMITS, densityName, formatView, panesName, panesOpen, parseView, type FrameName, type LayoutName, type Panes, type View } from './view.js';
 
 interface Boot {
   readonly base: string;
@@ -25,7 +23,7 @@ interface Boot {
 const boot = JSON.parse(document.getElementById('catalogue-boot')?.textContent ?? '{}') as Boot;
 const overlay = parseOverlay(boot.overlay);
 const skins: readonly Skin[] = [...BUILT_IN, ...overlay.skins];
-const pages: readonly Page[] = [workspacePage(), deliveryPage(), transcriptPage(), approvalPage(), ...compositePages(), ...foundations, ...primitivePages()];
+const pages = allPages();
 const chapters = [...new Set(pages.map((page) => page.group))];
 const byPath = new Map(pages.map((page) => [page.path, page]));
 
@@ -38,7 +36,7 @@ const roomy = matchMedia('(min-width: 1560px)');
 const known = {
   paths: new Map(pages.map((page) => [page.path, new Set(page.states?.map((state) => state.id))])),
   skins: new Set(skins.map((skin) => skin.id)),
-  home: 'messages/delivery',
+  home: HOME,
   skin: COBALT.id,
   mode: 'dark',
 } as const;
@@ -47,7 +45,11 @@ const readAddress = (): View => parseView(location.pathname, location.search, bo
 
 let view = readAddress(),
   panel: 'pages' | 'inspector' | null = null,
-  note = '';
+  note = '',
+  /** What a person types to find a page. */
+  query = '',
+  /** The reference in the list of pages. Null: it is open only while one of its pages is on the screen. */
+  reference: boolean | null = null;
 
 // ---------------------------------------------------------------- what is on the screen
 
@@ -97,6 +99,9 @@ function visit(path: string): void {
   if (saving) save();
   const before = shownIn(view);
   panel = null;
+  query = '';
+  // A page of the reference always shows its place in the list, also after a person closed that part.
+  if (pageAt(path).area === 'reference') reference = null;
   if (view.layout === 'docs') turnTo(path);
   else view = { ...view, path, ...FRESH };
   leave(before);
@@ -266,32 +271,70 @@ function bar(): HTMLElement {
 
 // ---------------------------------------------------------------- the two side panes
 
-/** One button closes both side panes, so the canvas gets the whole width. */
-const paneButton = (id: 'pages' | 'inspector', isOpen: boolean): HTMLElement =>
-  h(
+/** Each side pane has its own button, and a closed one stays as a slim rail. */
+function paneButton(id: keyof Panes, panes: Panes): HTMLElement {
+  const isOpen = panes[id],
+    says = `${isOpen ? 'Close' : 'Open'} the ${id === 'pages' ? 'list of pages' : 'inspector'}`;
+  return h(
     'button',
-    { type: 'button', class: 'as-button pane-button', 'data-kind': 'quiet', 'data-icon-only': true, 'data-k': 'pane', 'aria-expanded': isOpen, 'aria-controls': id, title: isOpen ? 'Close both side panes' : 'Open both side panes', 'aria-label': isOpen ? 'Close both side panes' : 'Open both side panes', onclick: () => change({ panes: isOpen ? 'closed' : 'open' }) },
-    icon(isOpen ? 'full-screen' : id === 'pages' ? 'table' : 'settings'),
+    { type: 'button', class: 'as-button pane-button', 'data-kind': 'quiet', 'data-icon-only': true, 'data-k': 'pane', 'aria-expanded': isOpen, 'aria-controls': id, title: says, 'aria-label': says, onclick: () => change({ panes: panesName({ ...panes, [id]: !isOpen }) }) },
+    icon(isOpen ? 'close' : id === 'pages' ? 'table' : 'settings'),
   );
+}
 
 const hrefOf = (path: string): string => formatView({ ...view, path, ...FRESH }, boot.base);
 
-function list(isOpen: boolean): HTMLElement {
-  const slim = wide.matches && !isOpen;
+/** One part of the list. The reference has a switch, so its 28 names never stand between a person and the live surfaces. */
+function navArea({ id, title, open, count, groups }: NavArea): HTMLElement {
+  return h(
+    'section',
+    { class: 'nav-area', 'data-k': id, 'data-area': id },
+    h(
+      'h2',
+      null,
+      open === null
+        ? title
+        : h('button', { type: 'button', class: 'nav-switch', 'aria-expanded': open, onclick: () => ((reference = !open), draw()) }, icon(open ? 'chevron-down' : 'chevron-right'), h('span', null, title), h('span', { class: 'as-count' }, count)),
+    ),
+    groups.map((group) => [
+      group.title === null ? null : h('h3', { 'data-k': `title-${group.title}` }, group.title),
+      h('ul', { 'data-k': group.title ?? 'pages' }, group.pages.map((page) => h('li', { 'data-k': page.path }, h('a', { href: hrefOf(page.path), 'data-nav': page.path, 'aria-current': page.path === view.path ? 'page' : null }, page.title)))),
+    ]),
+  );
+}
+
+function list(panes: Panes): HTMLElement {
+  const slim = wide.matches && !panes.pages,
+    areas = navOf(pages, { path: view.path, query, reference }),
+    find = (text: string): void => {
+      query = text;
+      draw();
+    };
   return h(
     'nav',
     { class: 'pages', id: 'pages', 'data-k': 'pages', 'aria-label': 'Pages', tabindex: -1, 'data-open': panel === 'pages', 'data-slim': slim },
-    wide.matches ? h('div', { class: 'pane-head', 'data-k': 'head' }, slim ? null : h('strong', null, 'Pages'), paneButton('pages', isOpen)) : null,
+    wide.matches ? h('div', { class: 'pane-head', 'data-k': 'head' }, slim ? null : h('strong', null, 'Pages'), paneButton('pages', panes)) : null,
     slim
       ? null
-      : chapters.map((group) =>
-          h(
-            'section',
-            { 'data-k': group },
-            h('h2', null, group),
-            h('ul', null, pages.filter((page) => page.group === group).map((page) => h('li', { 'data-k': page.path }, h('a', { href: hrefOf(page.path), 'data-nav': page.path, 'aria-current': page.path === view.path ? 'page' : null }, page.title)))),
+      : [
+          p(
+            'field',
+            { value: query, kind: 'search', placeholder: 'Find a page' },
+            {
+              key: 'find',
+              name: 'Find a page',
+              on: {
+                change: (value) => find(String(value)),
+                submit: () => {
+                  const best = bestMatch(pages, query);
+                  if (best) visit(best.path);
+                },
+                cancel: () => query && find(''),
+              },
+            },
           ),
-        ),
+          areas.length === 0 ? h('p', { class: 'as-empty', 'data-k': 'none' }, 'No page has these words.') : areas.map(navArea),
+        ],
   );
 }
 
@@ -334,18 +377,18 @@ function propControls(page: Page, ctx: Ctx): Child {
 
 const statusLine = (page: Page): HTMLElement => h('span', { class: 'as-status' }, mark(page.label === 'approved' ? 'check' : 'half', page.label === 'approved' ? 'success' : 'info'), LABELS[page.label]);
 
-function inspector(page: Page, ctx: Ctx, isOpen: boolean, bench: Child): HTMLElement {
+function inspector(page: Page, ctx: Ctx, panes: Panes, bench: Child): HTMLElement {
   const { tweaks } = view,
     pairs = contrastPairs(ctx.tokens),
     low = pairs.filter((pair) => pair.ratio < pair.need).length,
     props = propControls(page, ctx),
-    slim = wide.matches && !isOpen,
+    slim = wide.matches && !panes.inspector,
     lines = view.look === 'dividers' || view.look === 'hairline';
   return h(
     'aside',
     { class: 'inspector', id: 'inspector', 'data-k': 'inspector', 'aria-label': 'Inspector', tabindex: -1, 'data-open': panel === 'inspector', 'data-slim': slim },
     wide.matches
-      ? h('div', { class: 'pane-head', 'data-k': 'head' }, slim ? null : h('strong', null, 'Tweak'), paneButton('inspector', isOpen))
+      ? h('div', { class: 'pane-head', 'data-k': 'head' }, slim ? null : h('strong', null, 'Tweak'), paneButton('inspector', panes))
       : h('div', { class: 'pane-head', 'data-k': 'sheet' }, h('strong', null, 'Tweak'), p('button', { label: 'Close the inspector', icon: 'close', iconOnly: true, kind: 'quiet' }, { key: 'close', on: { press: close } })),
     slim
       ? null
@@ -434,12 +477,14 @@ const headOf = (page: Page, level: 'h1' | 'h2'): HTMLElement =>
 const gapOf = (page: Page): Child => (page.gaps ? h('p', { class: 'gap', 'data-k': 'gap' }, h('strong', null, 'Not in this preview yet. '), inline(page.gaps)) : null);
 
 function studio(page: Page, ctx: Ctx, look: TokenMap, bench: Child): HTMLElement {
+  const states = stateSwitch(page, ctx),
+    tools = page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo', 'data-k': 'tools' }, page.tools(ctx)) : null;
   return h(
     'div',
     { class: 'page', 'data-k': `studio-${page.path}`, 'data-page': page.path },
-    headOf(page, 'h1'),
-    page.tools ? h('div', { class: 'toolbar', role: 'group', 'aria-label': 'Demo', 'data-k': 'tools' }, page.tools(ctx)) : null,
-    stateSwitch(page, ctx),
+    // The buttons share a line with the states or with the name, so the surface gets the height.
+    h('div', { class: 'page-top', 'data-k': 'top' }, headOf(page, 'h1'), states ? null : tools),
+    states ? h('div', { class: 'page-bar', 'data-k': 'bar' }, states, tools) : null,
     bench ? h('div', { class: 'bench bench-row-only', 'data-k': 'bench' }, bench) : null,
     canvas(page, ctx, look),
     page.below ? h('div', { class: 'below', 'data-k': 'below' }, page.below(ctx)) : null,
@@ -543,9 +588,9 @@ function draw(): void {
   render(
     app,
     bar(),
-    list(panes.pages),
+    list(panes),
     h('main', { class: 'main', id: 'main', 'data-k': 'main', tabindex: -1 }, docs ? h('div', { class: 'guide', 'data-k': 'guide' }, guide(shown, ctxOf, look)) : studio(page, ctxOf(page), look, inPane ? null : bench)),
-    inspector(page, ctxOf(page), panes.inspector, inPane && !docs ? bench : null),
+    inspector(page, ctxOf(page), panes, inPane && !docs ? bench : null),
     panel === 'pages' ? h('div', { class: 'shade', 'data-k': 'shade', onclick: close }) : null,
     h('div', { class: 'note', 'data-k': 'note', role: 'status' }, note ? h('span', null, note) : null),
   );

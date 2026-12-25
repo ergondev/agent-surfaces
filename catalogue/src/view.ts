@@ -16,9 +16,15 @@ export const FRAMES = {
 } as const;
 export type FrameName = keyof typeof FRAMES;
 
-/** `auto`: the side panes are open when the surface keeps its real size beside them. */
-export const PANES = ['auto', 'open', 'closed'] as const;
+/** `auto`: the side panes are open when the surface keeps its real size beside them. The other names say which ones a person opened: both, none, or only one. */
+export const PANES = ['auto', 'open', 'closed', 'pages', 'inspector'] as const;
 export type PanesName = (typeof PANES)[number];
+
+export interface Panes {
+  readonly pages: boolean;
+  readonly inspector: boolean;
+}
+export const panesName = ({ pages, inspector }: Panes): PanesName => (pages && inspector ? 'open' : pages ? 'pages' : inspector ? 'inspector' : 'closed');
 
 export interface View {
   /** For example `primitives/button`. */
@@ -54,15 +60,16 @@ function number(raw: string | null, [min, max]: readonly [number, number], fallb
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-/** The width in pixels that the bar, both side panes and the edges of the canvas take. */
-const SIDES = 640;
+/** Widths in pixels, the same as in studio.css: the edges of the page and of the canvas, both side panes, and a pane that is only a slim rail. */
+const SPACE = { edges: 112, pages: 240, inspector: 304, rail: 56 } as const;
 
-/** Which side panes are open. The guide needs only the list of pages. A page that needs more width gets it from the panes. */
-export function panesOpen(view: Pick<View, 'layout' | 'panes' | 'frame'>, wants: number | undefined, screen: number): { readonly pages: boolean; readonly inspector: boolean } {
-  if (view.panes !== 'auto') return { pages: view.panes === 'open', inspector: view.panes === 'open' };
+/** Which side panes are open. The guide needs only the list of pages. A page that needs more width gets it first from the inspector and then from the list. */
+export function panesOpen(view: Pick<View, 'layout' | 'panes' | 'frame'>, wants: number | undefined, screen: number): Panes {
+  if (view.panes !== 'auto') return { pages: view.panes === 'open' || view.panes === 'pages', inspector: view.panes === 'open' || view.panes === 'inspector' };
   if (view.layout === 'docs') return { pages: true, inspector: false };
-  const enough = view.frame !== 'fit' || wants === undefined || screen - SIDES >= wants;
-  return { pages: enough, inspector: enough };
+  const need = view.frame === 'fit' ? (wants ?? 0) : 0,
+    free = screen - SPACE.edges - SPACE.pages;
+  return { pages: free - SPACE.rail >= need, inspector: free - SPACE.inspector >= need };
 }
 
 export const densityName = (space: number): DensityName | null =>

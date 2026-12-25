@@ -9,7 +9,10 @@ import { DELIVERY_STATES, activeReply, deliver, emptyThread, pendingOf, placeInL
 import { EDITABLE_STATES, Editable, diffLines, editableDocument, type EditableState } from '../catalogue/src/editable.js';
 import { DEFAULT_LOOK, LOOKS, LOOK_NAMES, lookAsCss, lookTokens, type LookName } from '../catalogue/src/looks.js';
 import { MEASURE, followsAfter, tail, widthsAt } from '../catalogue/src/measure.js';
+import { bestMatch, findPages, navOf, type NavArea } from '../catalogue/src/nav.js';
 import { AGNOSTIC, BUILT_IN, parseOverlay, type TokenMap } from '../catalogue/src/overlay.js';
+import { CHAPTERS, VERSIONS, history } from '../catalogue/src/page.js';
+import { HOME, allPages } from '../catalogue/src/pages/index.js';
 import { ThreadSurfaces } from '../catalogue/src/parts.js';
 import { PRIMITIVES, Surfaces, resolveDocument } from '../catalogue/src/preview/live.js';
 import { INLINE, mayOpen } from '../catalogue/src/preview/markdown.js';
@@ -19,7 +22,7 @@ import { choiceStory, draftStory, mainStory, triageStory } from '../catalogue/sr
 import { CANVAS, DENSITIES, NO_TWEAKS, changedTokens, chromeTokens, contrastPairs, isHex, stageTokens, tokensAsCss, type Mode } from '../catalogue/src/theme.js';
 import { trayTitle } from '../catalogue/src/thread.js';
 import { FINDINGS, TRIAGE_FILTERS, Triage, bucketOf, rowKey, type TriageFilter } from '../catalogue/src/triage.js';
-import { LIMITS, formatView, panesOpen, parseView, type Known, type View } from '../catalogue/src/view.js';
+import { LIMITS, formatView, panesName, panesOpen, parseView, type Known, type View } from '../catalogue/src/view.js';
 import { Wire } from '../catalogue/src/wire.js';
 import { THREADS, noteOf } from '../catalogue/src/workspace.js';
 import type { Json, Resolved } from '../src/runtime/index.js';
@@ -300,6 +303,64 @@ describe('the buttons of the delivery page', () => {
 });
 
 // ---------------------------------------------------------------- the pages
+
+describe('the first page and the list of pages', () => {
+  const pages = allPages(),
+    at = (path: string, query = '', reference: boolean | null = null): readonly NavArea[] => navOf(pages, { path, query, reference }),
+    names = (area: NavArea | undefined): string[] => area?.groups.flatMap((group) => group.pages.map((page) => page.title)) ?? [];
+
+  it('opens with the complete agent UI', () => {
+    const known: Known = { paths: new Map(pages.map((page) => [page.path, new Set(page.states?.map((state) => state.id))])), skins: new Set(['agnostic']), home: HOME, skin: 'agnostic', mode: 'dark' };
+    for (const address of ['/base/', '/base/index.html', '/base/no/such/page']) expect(parseView(address, '', '/base/', known), address).toMatchObject({ path: 'workspace', layout: 'studio' });
+    expect(pages[0]).toMatchObject({ path: HOME, title: 'Workspace' });
+  });
+
+  it('puts the live surfaces first, then the foundations, and the primitives as one closed line at the end', () => {
+    const [live, foundations, reference, ...rest] = at(HOME);
+    expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable draft', 'Visual directions']);
+    expect(names(foundations)).toEqual(['Colour and contrast', 'Typography', 'Space, radius and motion', 'Surface and quiet rules']);
+    expect(reference).toEqual({ id: 'reference', title: 'Reference: Primitives', open: false, count: 28, groups: [] });
+    expect(rest).toEqual([]);
+    // The two parts above it are always open, so they need no switch.
+    expect([live?.open, foundations?.open]).toEqual([null, null]);
+  });
+
+  it('opens the reference for a person who presses it, who searches, or who reads one of its pages', () => {
+    const all = pages.filter((page) => page.area === 'reference').map((page) => page.title);
+    expect(all).toHaveLength(29);
+    for (const areas of [at(HOME, '', true), at('primitives'), at('primitives/button')]) {
+      expect(areas.at(-1)).toMatchObject({ id: 'reference', open: true, count: 28 });
+      expect([...names(areas.at(-1))].sort()).toEqual([...all].sort());
+    }
+    // A person can close it again, also on one of its pages.
+    expect(at('primitives/button', '', false).at(-1)).toMatchObject({ open: false, groups: [] });
+    // A search shows what it found and needs no switch.
+    expect(at(HOME, 'button', false).at(-1)).toMatchObject({ id: 'reference', open: null });
+    expect(names(at(HOME, 'button', false).at(-1))).toContain('Button');
+  });
+
+  it('finds a page by any of its words, and opens the best one', () => {
+    expect(findPages(pages, '')).toHaveLength(pages.length);
+    expect(findPages(pages, '  TRIAGE  transcript ').map((page) => page.path)).toEqual(['surfaces/triage-list']);
+    expect(findPages(pages, 'no such page')).toEqual([]);
+    for (const [query, path] of [['work', 'workspace'], ['draft', 'surfaces/editable-text'], ['approval', 'surfaces/approval'], ['slider', 'primitives/slider'], ['colour', 'foundations/colour']] as const) expect(bestMatch(pages, query)?.path, query).toBe(path);
+    expect(bestMatch(pages, '')).toBeUndefined();
+  });
+
+  it('keeps every address of the last version, and gives each page a chapter and rules', () => {
+    const paths = pages.map((page) => page.path);
+    expect(new Set(paths).size).toBe(paths.length);
+    expect(paths).toEqual(expect.arrayContaining(['workspace', 'messages/delivery', 'surfaces/thread', 'surfaces/approval', 'surfaces/editable-text', 'surfaces/triage-list', 'surfaces/choice', 'foundations/directions', 'foundations/colour', 'foundations/type', 'foundations/space', 'foundations/surface', 'primitives']));
+    for (const page of pages) {
+      expect(Object.keys(CHAPTERS), page.path).toContain(page.group);
+      expect(page.rules?.length, page.path).toBeGreaterThan(0);
+      // The version of a page is the one of its last change.
+      expect(page.changes[0]?.version, page.path).toBe(page.version);
+    }
+    expect(Object.keys(VERSIONS)).toContain(pages[0]?.version);
+    expect(history({ '0.1.0': 'One', '0.3.0': 'Three' })).toMatchObject({ version: '0.3.0', changes: [{ text: 'Three' }, { text: 'One' }] });
+  });
+});
 
 // ---------------------------------------------------------------- the surfaces in the transcript
 
@@ -799,11 +860,16 @@ describe('catalogue address', () => {
       docs = open('/?layout=docs');
     expect(panesOpen(studio, undefined, 1600)).toEqual({ pages: true, inspector: true });
     expect(panesOpen(docs, undefined, 1600)).toEqual({ pages: true, inspector: false });
-    expect(panesOpen(studio, 1180, 1600)).toEqual({ pages: false, inspector: false });
+    // The inspector gives its width first, and the list of pages stays.
+    expect(panesOpen(studio, 1180, 1600)).toEqual({ pages: true, inspector: false });
+    expect(panesOpen(studio, 1180, 1440)).toEqual({ pages: false, inspector: false });
     expect(panesOpen(studio, 1180, 1920)).toEqual({ pages: true, inspector: true });
     // A person can always choose, and the choice is in the address.
     expect(panesOpen(open('/?panes=open'), 1180, 1600)).toEqual({ pages: true, inspector: true });
     expect(panesOpen(open('/?panes=closed&layout=docs'), undefined, 1600)).toEqual({ pages: false, inspector: false });
+    for (const pages of [true, false]) {
+      for (const inspector of [true, false]) expect(panesOpen(open(formatView({ ...studio, panes: panesName({ pages, inspector }) }, '/')), 1180, 1600)).toEqual({ pages, inspector });
+    }
   });
 });
 

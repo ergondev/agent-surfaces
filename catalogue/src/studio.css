@@ -148,15 +148,35 @@ body {
   background: rgb(0 0 0 / 45%);
 }
 
-.pages h2,
+.pages :is(h2, h3),
 .tweaks h3,
 .bench h3 {
   color: var(--as-text-muted);
   font-size: var(--as-font-size-xs);
   font-weight: var(--as-font-weight-medium);
 }
-.pages h2 { padding: var(--as-space-4) var(--as-space-3) var(--as-space-1); }
-.pages section:first-of-type h2 { padding-block-start: var(--as-space-1); }
+.pages > .as-field { margin-block: var(--as-space-1) var(--as-space-2); padding-inline: var(--as-space-1); }
+.pages .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+.nav-area + .nav-area { margin-block-start: var(--as-space-4); }
+.pages h2 { padding: var(--as-space-1) var(--as-space-3); }
+.pages h2:has(> .nav-switch) { padding: 0; }
+.pages h3 { padding: var(--as-space-3) var(--as-space-3) var(--as-space-1); font-weight: var(--as-font-weight-regular); }
+/* The reference is closed at the end of the list. It is one line, and it looks like a line that opens. */
+.nav-switch {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  width: 100%;
+  min-height: var(--as-size-target);
+  padding: 0 var(--as-space-3) 0 var(--as-space-1);
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.nav-switch:hover { background: var(--look-1); color: var(--as-text-primary); }
+.nav-switch > .as-count { margin-inline-start: auto; }
 .pages a {
   display: flex;
   align-items: center;
@@ -173,7 +193,7 @@ body {
   color: var(--as-text-primary);
   font-weight: var(--as-font-weight-medium);
 }
-#app .pages a:focus-visible { outline-offset: calc(var(--as-focus-width) * -1); }
+#app .pages :is(a, .nav-switch):focus-visible { outline-offset: calc(var(--as-focus-width) * -1); }
 
 .pane-head {
   position: sticky;
@@ -207,6 +227,15 @@ body {
   gap: var(--as-space-3);
   padding: var(--as-space-4) var(--as-space-4) var(--as-space-12);
 }
+.page-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: var(--as-space-2) var(--as-space-6);
+}
+.page-top > .page-head { flex: 1 1 24rem; }
+.page-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--as-space-2) var(--as-space-6); }
 .page-head { display: grid; gap: var(--as-space-1); }
 .page-name {
   display: flex;
@@ -292,7 +321,8 @@ body {
 [data-as-device='tv'] .item { padding: 54px 96px; }
 [data-as-device='tv'] :is(.entry, .example, .direction) .item { padding: var(--as-space-8); }
 
-.shown { display: grid; gap: var(--as-space-3); }
+/* A line of numbers stands above the window. */
+.shown { --above: 21.5rem; display: grid; gap: var(--as-space-3); }
 .meter { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--as-space-2); }
 
 .below { display: grid; gap: var(--as-space-3); max-width: 64rem; }
@@ -454,9 +484,12 @@ body {
   .bench-pair > .bench-group { flex: none; }
   .bench-pair .bench-row { overflow: visible; }
   .bench-pair > :first-child > .bench-row { padding-inline-end: 0; }
-  .page > .toolbar:has(> .as-select:only-child),
+  .page > .page-bar { display: grid; margin-inline: 0; }
+  .page-bar > .toolbar:not(:has(> .as-select:only-child)) { margin-inline: var(--as-space-4); }
   .play > .toolbar:has(> .as-select:only-child) { margin-inline: 0; }
   .toolbar > .as-select[data-view='segments'] { max-width: 100%; }
+  /* The switch has a line of its own, and the buttons stand together below it. */
+  .toolbar > .as-select[data-view='segments']:not(:only-child) { flex-basis: 100%; }
   .toolbar > .as-select[data-view='segments']:only-child { padding-inline: var(--as-space-2); scroll-padding-inline: var(--as-space-4); }
 }
 
