@@ -1,4 +1,8 @@
-import { isSafeSurfaceUrl } from '../core/index.js';
+import {
+  isSafeSurfaceUrl,
+  resolveSafeImageUrl,
+  type SurfaceImagePolicyOptions,
+} from '../core/index.js';
 import type {
   ChoiceAgentInfoV1,
   ChoiceArtifactV1,
@@ -8,6 +12,8 @@ import type {
   ChoiceStateV1,
   ChoiceSurfaceSpecV1,
 } from './types.js';
+
+export type RenderChoiceSurfaceOptions = SurfaceImagePolicyOptions;
 
 const HTML_ESCAPE_MAP: Record<string, string> = {
   '&': '&amp;',
@@ -32,8 +38,11 @@ function getSafeUrl(url: string | undefined): string | null {
   return trimmed;
 }
 
-function renderAgentHeader(agent: ChoiceAgentInfoV1): string {
-  const safeAvatar = getSafeUrl(agent.avatar_url);
+function renderAgentHeader(
+  agent: ChoiceAgentInfoV1,
+  imagePolicy?: SurfaceImagePolicyOptions,
+): string {
+  const safeAvatar = resolveSafeImageUrl(agent.avatar_url, imagePolicy);
   const escapedName = escapeChoiceHtml(agent.name);
   const initial = escapeChoiceHtml(agent.name.trim().charAt(0).toUpperCase() || '?');
 
@@ -125,6 +134,7 @@ function renderOptionCard(
   mode: ChoiceSelectionMode,
   isSelected: boolean,
   isCompared: boolean,
+  imagePolicy?: SurfaceImagePolicyOptions,
 ): string {
   const escapedId = escapeChoiceHtml(option.id);
   const escapedLabel = escapeChoiceHtml(option.label);
@@ -142,7 +152,7 @@ function renderOptionCard(
     ? '<span class="as-chip as-choice-badge-recommended">Recommended</span>'
     : '';
 
-  const agentHtml = option.agent ? renderAgentHeader(option.agent) : '';
+  const agentHtml = option.agent ? renderAgentHeader(option.agent, imagePolicy) : '';
   const summaryHtml = option.summary
     ? `<p class="as-choice-summary">${escapeChoiceHtml(option.summary)}</p>`
     : '';
@@ -207,6 +217,7 @@ function renderComparisonPanel(options: readonly ChoiceOptionV1[]): string {
 export function renderChoiceSurfaceHtml(
   spec: ChoiceSurfaceSpecV1,
   state?: Partial<ChoiceStateV1>,
+  options?: RenderChoiceSurfaceOptions,
 ): string {
   const mode: ChoiceSelectionMode = spec.selection_mode === 'multiple' ? 'multiple' : 'single';
   const selectedSet = new Set(state?.selectedOptionIds ?? []);
@@ -215,7 +226,13 @@ export function renderChoiceSurfaceHtml(
 
   const cardsHtml = spec.options
     .map((option) =>
-      renderOptionCard(option, mode, selectedSet.has(option.id), comparedSet.has(option.id)),
+      renderOptionCard(
+        option,
+        mode,
+        selectedSet.has(option.id),
+        comparedSet.has(option.id),
+        options,
+      ),
     )
     .join('\n');
 

@@ -357,15 +357,21 @@ describe('AG-UI protocol adapter', () => {
     expect(spec.options[1]?.agent?.avatar_url).toBeUndefined();
   });
 
-  it('parses and dispatches AG-UI CUSTOM and TOOL_CALL_RESULT action events', async () => {
+  it('blocks AG-UI CUSTOM events from invoking user actions and dispatches allowlisted TOOL_CALL_RESULT events', async () => {
     const envelopes: SurfaceActionEnvelopeV1<string, TriageActionV1 | ChoiceActionV1>[] = [];
+    const customEvents: unknown[] = [];
     const dispatcher = createAgUiActionDispatcher(
       {
         dispatch(action) {
           envelopes.push(action);
         },
       },
-      { allowedToolCallIds: new Set(['tc-99']) },
+      {
+        allowedToolCallIds: new Set(['tc-99']),
+        onCustomEvent(event) {
+          customEvents.push(event);
+        },
+      },
     );
 
     const customDispatch = await dispatcher.dispatch({
@@ -383,11 +389,12 @@ describe('AG-UI protocol adapter', () => {
       },
     });
 
-    expect(customDispatch.ok).toBe(true);
-    expect(envelopes[0]?.source).toBe(AG_UI_PROTOCOL_ID);
-    expect(envelopes[0]?.type).toBe('triage.discuss');
-    const discussPayload = envelopes[0]?.payload as Extract<TriageActionV1, { type: 'discuss' }>;
-    expect(discussPayload.item.evidence?.[1]?.href).toBeUndefined();
+    // S1: CUSTOM event from the agent stream must NEVER invoke adapter.dispatch.
+    expect(customDispatch.ok).toBe(false);
+    expect(customDispatch.status).toBe('ignored');
+    expect(customDispatch.error?.code).toBe('UNTRUSTED_CUSTOM_EVENT');
+    expect(envelopes).toHaveLength(0);
+    expect(customEvents).toHaveLength(1);
 
     const toolCallDispatch = await dispatcher.dispatch({
       type: 'TOOL_CALL_RESULT',
@@ -401,11 +408,43 @@ describe('AG-UI protocol adapter', () => {
     });
 
     expect(toolCallDispatch.ok).toBe(true);
-    expect(envelopes[1]?.type).toBe('choice.request_revision');
-    expect(envelopes[1]?.metadata).toEqual({
+    expect(envelopes).toHaveLength(1);
+    expect(envelopes[0]?.source).toBe(AG_UI_PROTOCOL_ID);
+    expect(envelopes[0]?.type).toBe('choice.request_revision');
+    expect(envelopes[0]?.metadata).toEqual({
       eventType: 'TOOL_CALL_RESULT',
       toolCallId: 'tc-99',
     });
+  });
+
+  it('rejects AG-UI CUSTOM action events with UNTRUSTED_CUSTOM_EVENT when no custom handler is set', async () => {
+    const dispatchSpy = vi.fn();
+    const dispatcher = createAgUiActionDispatcher({ dispatch: dispatchSpy });
+
+    const event = {
+      type: 'CUSTOM',
+      name: 'agent-surfaces.action',
+      value: {
+        surfaceId: 'choice-1',
+        action: {
+          type: 'select_option',
+          option_ids: ['opt-canary'],
+          options: [SAMPLE_CHOICE_SPEC.options[0]],
+        },
+      },
+    };
+
+    const parsed = parseAgUiSurfaceEvent(event);
+    expect(parsed.ok).toBe(false);
+    if (!parsed.ok) {
+      expect(parsed.error.code).toBe('UNTRUSTED_CUSTOM_EVENT');
+    }
+
+    const res = await dispatcher.dispatch(event);
+    expect(res.ok).toBe(false);
+    expect(res.status).toBe('error');
+    expect(res.error?.code).toBe('UNTRUSTED_CUSTOM_EVENT');
+    expect(dispatchSpy).not.toHaveBeenCalled();
   });
 
   it('blocks prototype pollution in JSON Patch paths, CUSTOM payloads, and TOOL_CALL_RESULT JSON', async () => {
@@ -654,5 +693,51 @@ describe('AG-UI protocol adapter', () => {
       { op: 'add', path: '/surfaces/s1/href', value: 'https://example.org/safe' },
     ]);
     expect(safeAdd.ok).toBe(true);
+
+    // S2: whole-object/array add/replace containing nested unsafe URLs must be rejected.
+    const nestedUnsafePayloads = [
+      {
+        op: 'add',
+        path: '/surfaces/s1/item',
+        value: { id: 'i1', title: 'Evil', href: 'javascript:alert(1)' },
+      },
+      {
+        op: 'add',
+        path: '/surfaces/s1/item',
+        value: {
+          id: 'i2',
+          title: 'Evil evidence',
+          evidence: [{ label: 'Shot', image_url: 'data:text/html,<script>alert(1)</script>' }],
+        },
+      },
+      {
+        op: 'replace',
+        path: '/surfaces/s1/state',
+        value: {
+          external_ref: { system: 'issue', id: '1', url: 'blob:https://example.org/1234' },
+        },
+      },
+    ];
+    for (const op of nestedUnsafePayloads) {
+      const res = validateAgUiStateDelta([op]);
+      expect(res.ok).toBe(false);
+      if (!res.ok) {
+        expect(res.error.code).toBe('UNSAFE_URL');
+      }
+    }
+
+    const nestedSafeObject = validateAgUiStateDelta([
+      {
+        op: 'add',
+        path: '/surfaces/s1/item',
+        value: {
+          id: 'i3',
+          title: 'Safe',
+          href: 'https://example.org/doc',
+          evidence: [{ label: 'Shot', image_url: 'https://example.org/shot.png' }],
+        },
+      },
+    ]);
+    expect(nestedSafeObject.ok).toBe(true);
   });
 });

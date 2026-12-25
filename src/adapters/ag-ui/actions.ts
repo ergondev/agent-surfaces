@@ -24,12 +24,19 @@ import {
   AG_UI_ACTION_EVENT_NAME,
   AG_UI_PROTOCOL_ID,
   type AgUiActionDispatcher,
+  type AgUiCustomEvent,
   type AgUiParsedSurfaceAction,
   type AgUiParseResult,
 } from './types.js';
 
 export interface AgUiActionParseOptions {
   readonly allowedToolCallIds?: ReadonlySet<string> | ((toolCallId: string) => boolean);
+  /**
+   * Optional non-privileged listener for incoming AG-UI `CUSTOM` stream events.
+   * Incoming `CUSTOM` events from the agent stream never invoke the host user-action
+   * `adapter.dispatch(...)` handler.
+   */
+  readonly onCustomEvent?: (event: AgUiCustomEvent) => void | Promise<void>;
 }
 
 function isAllowedToolCallId(
@@ -268,7 +275,7 @@ function parseChoiceAction(
 function parseActionRecord(
   container: Record<string, unknown>,
   fallbackActionType: string | undefined,
-  eventType: 'CUSTOM' | 'TOOL_CALL_RESULT',
+  eventType: 'TOOL_CALL_RESULT',
   toolCallId: string | undefined,
   timestamp: number | undefined,
 ): AgUiParseResult {
@@ -383,7 +390,6 @@ export function parseAgUiSurfaceEvent(
 
   if (eventType === 'CUSTOM') {
     const name = event['name'];
-    const value = event['value'];
     if (!isNonEmptyString(name)) {
       return fail('MALFORMED_EVENT', 'AG-UI CUSTOM event requires a non-empty name');
     }
@@ -393,10 +399,10 @@ export function parseAgUiSurfaceEvent(
         `AG-UI CUSTOM event name must be "${AG_UI_ACTION_EVENT_NAME}"`,
       );
     }
-    if (!isAgUiPlainObject(value)) {
-      return fail('MALFORMED_EVENT', 'AG-UI CUSTOM event requires a plain object value');
-    }
-    return parseActionRecord(value, name, 'CUSTOM', undefined, timestamp);
+    return fail(
+      'UNTRUSTED_CUSTOM_EVENT',
+      'AG-UI CUSTOM events from the agent stream cannot invoke user actions',
+    );
   }
 
   if (eventType === 'TOOL_CALL_RESULT') {
@@ -458,6 +464,28 @@ export function createAgUiActionDispatcher(
     async dispatch(event: unknown): Promise<SurfaceDispatchResultV1> {
       const parsed = parseAgUiSurfaceEvent(event, options);
       if (!parsed.ok) {
+        if (
+          parsed.error.code === 'UNTRUSTED_CUSTOM_EVENT' &&
+          options?.onCustomEvent &&
+          isAgUiPlainObject(event) &&
+          typeof event['name'] === 'string' &&
+          isAgUiPlainObject(event['value'])
+        ) {
+          const customEvent: AgUiCustomEvent = {
+            type: 'CUSTOM',
+            name: event['name'],
+            value: event['value'],
+            ...(typeof event['timestamp'] === 'number' && Number.isFinite(event['timestamp'])
+              ? { timestamp: event['timestamp'] }
+              : {}),
+          };
+          await options.onCustomEvent(customEvent);
+          return {
+            ok: false,
+            status: 'ignored',
+            error: parsed.error,
+          };
+        }
         return {
           ok: false,
           status: 'error',

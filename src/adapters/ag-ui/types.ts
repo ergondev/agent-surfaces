@@ -91,7 +91,7 @@ export type AgUiParsedSurfaceAction =
       readonly kind: 'triage';
       readonly surfaceId: string;
       readonly action: TriageActionV1;
-      readonly eventType: 'CUSTOM' | 'TOOL_CALL_RESULT';
+      readonly eventType: 'TOOL_CALL_RESULT';
       readonly toolCallId?: string;
       readonly timestamp?: number;
     }
@@ -99,7 +99,7 @@ export type AgUiParsedSurfaceAction =
       readonly kind: 'choice';
       readonly surfaceId: string;
       readonly action: ChoiceActionV1;
-      readonly eventType: 'CUSTOM' | 'TOOL_CALL_RESULT';
+      readonly eventType: 'TOOL_CALL_RESULT';
       readonly toolCallId?: string;
       readonly timestamp?: number;
     };

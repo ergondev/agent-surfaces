@@ -114,6 +114,110 @@ export function isSafeSurfaceUrl(url: string): boolean {
   return trimmed.length > protocol.length;
 }
 
+export interface SurfaceImagePolicyOptions {
+  /**
+   * Optional allowlist of permitted image origins (e.g. `https://assets.example.org`).
+   * When omitted (and `resolveImageUrl` is omitted), external agent image URLs are
+   * blocked by default and render safe fallback text instead.
+   */
+  readonly allowedImageOrigins?: readonly string[] | ReadonlySet<string>;
+  /**
+   * Optional host resolver for agent-supplied image URLs. Return `true` to allow
+   * the original URL, a replacement safe URL string, or `false`/`null`/`undefined`
+   * to block rendering the image.
+   */
+  readonly resolveImageUrl?: (url: string) => string | boolean | null | undefined;
+}
+
+function extractHttpOrigin(url: string): string | null {
+  const match = /^(https?):\/\/([^/?#\s]+)/i.exec(url);
+  if (!match || !match[1] || !match[2]) {
+    return null;
+  }
+  const scheme = match[1].toLowerCase();
+  const authority = match[2].toLowerCase();
+  const atIndex = authority.lastIndexOf('@');
+  const hostPort = atIndex >= 0 ? authority.slice(atIndex + 1) : authority;
+  if (!hostPort) {
+    return null;
+  }
+  const normalizedHostPort =
+    (scheme === 'https' && hostPort.endsWith(':443')) ||
+    (scheme === 'http' && hostPort.endsWith(':80'))
+      ? hostPort.slice(0, hostPort.lastIndexOf(':'))
+      : hostPort;
+  return `${scheme}://${normalizedHostPort}`;
+}
+
+function matchesAllowedImageOrigin(
+  origin: string,
+  allowedOrigins: readonly string[] | ReadonlySet<string>,
+): boolean {
+  const entries =
+    allowedOrigins instanceof Set ? allowedOrigins : Array.from(allowedOrigins);
+  for (const entry of entries) {
+    if (typeof entry !== 'string') {
+      continue;
+    }
+    const trimmed = entry.trim();
+    if (!trimmed) {
+      continue;
+    }
+    const allowedOrigin = extractHttpOrigin(trimmed);
+    if (allowedOrigin === origin) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Validates and resolves an agent-supplied image URL against the host policy.
+ * Defaults to blocking all external image URLs when no host allowlist or resolver
+ * is configured.
+ */
+export function resolveSafeImageUrl(
+  url: string | undefined,
+  options?: SurfaceImagePolicyOptions,
+): string | null {
+  if (typeof url !== 'string') {
+    return null;
+  }
+  const trimmed = url.trim();
+  if (!trimmed || !isSafeSurfaceUrl(trimmed)) {
+    return null;
+  }
+  if (!options) {
+    return null;
+  }
+
+  if (options.resolveImageUrl) {
+    const resolved = options.resolveImageUrl(trimmed);
+    if (resolved === true) {
+      return trimmed;
+    }
+    if (typeof resolved === 'string') {
+      const resolvedTrimmed = resolved.trim();
+      return resolvedTrimmed && isSafeSurfaceUrl(resolvedTrimmed)
+        ? resolvedTrimmed
+        : null;
+    }
+    return null;
+  }
+
+  if (options.allowedImageOrigins) {
+    const origin = extractHttpOrigin(trimmed);
+    if (!origin) {
+      return null;
+    }
+    return matchesAllowedImageOrigin(origin, options.allowedImageOrigins)
+      ? trimmed
+      : null;
+  }
+
+  return null;
+}
+
 function cloneValue<T>(value: T, seen = new WeakMap<object, unknown>()): T {
   if (value === null || typeof value !== 'object') {
     return value;

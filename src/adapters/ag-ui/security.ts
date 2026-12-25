@@ -106,6 +106,51 @@ export function isSafeAgUiJsonPointer(path: unknown): path is string {
   return true;
 }
 
+function findUnsafeUrlInValue(
+  value: unknown,
+  currentKey?: string,
+  seen = new WeakSet<object>(),
+): string | null {
+  if (currentKey !== undefined && URL_FIELD_NAMES.has(currentKey)) {
+    if (typeof value !== 'string' || !isSafeSurfaceUrl(value.trim())) {
+      return currentKey;
+    }
+    return null;
+  }
+
+  if (value === null || typeof value !== 'object') {
+    return null;
+  }
+  if (seen.has(value)) {
+    return null;
+  }
+  seen.add(value);
+
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const badKey = findUnsafeUrlInValue(item, undefined, seen);
+      if (badKey !== null) {
+        return badKey;
+      }
+    }
+    return null;
+  }
+
+  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (UNSAFE_OBJECT_KEYS.has(key)) {
+      continue;
+    }
+    if (URL_FIELD_NAMES.has(key) && entry === undefined) {
+      continue;
+    }
+    const badKey = findUnsafeUrlInValue(entry, key, seen);
+    if (badKey !== null) {
+      return badKey;
+    }
+  }
+  return null;
+}
+
 export function validateAgUiStateDelta(
   input: unknown,
 ): AgUiStateDeltaValidationResult {
@@ -192,17 +237,18 @@ export function validateAgUiStateDelta(
     if ((op === 'add' || op === 'replace') && Object.prototype.hasOwnProperty.call(rawOp, 'value')) {
       const lastRawSegment = path.slice(path.lastIndexOf('/') + 1);
       const lastSegment = unescapeJsonPointerSegment(lastRawSegment);
-      if (URL_FIELD_NAMES.has(lastSegment)) {
-        const val = rawOp['value'];
-        if (typeof val !== 'string' || !isSafeSurfaceUrl(val.trim())) {
-          return {
-            ok: false,
-            error: {
-              code: 'UNSAFE_URL',
-              message: `JSON Patch ${op} targeting URL field "${lastSegment}" contains an unsafe URL`,
-            },
-          };
-        }
+      const unsafeUrlField = findUnsafeUrlInValue(
+        rawOp['value'],
+        URL_FIELD_NAMES.has(lastSegment) ? lastSegment : undefined,
+      );
+      if (unsafeUrlField !== null) {
+        return {
+          ok: false,
+          error: {
+            code: 'UNSAFE_URL',
+            message: `JSON Patch ${op} targeting URL field "${unsafeUrlField}" contains an unsafe URL`,
+          },
+        };
       }
     }
 

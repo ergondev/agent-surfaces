@@ -1,8 +1,13 @@
-import { isSafeSurfaceUrl } from '../core/index.js';
+import {
+  isSafeSurfaceUrl,
+  resolveSafeImageUrl,
+  type SurfaceImagePolicyOptions,
+} from '../core/index.js';
 import { DEFAULT_TRIAGE_GROUP } from './controller.js';
 import {
   isTriageStatus,
   normalizeTriageItem,
+  type TriageDiagnosticV1,
   type TriageEvidenceV1,
   type TriageItemV1,
   type TriageListStateV1,
@@ -10,7 +15,7 @@ import {
   type TriageStatusV1,
 } from './types.js';
 
-export interface RenderTriageListProps {
+export interface RenderTriageListProps extends SurfaceImagePolicyOptions {
   readonly surfaceId?: string;
   readonly title?: string;
   readonly summary?: string;
@@ -19,6 +24,7 @@ export interface RenderTriageListProps {
   readonly defaultGroup?: string;
   readonly includeStyles?: boolean;
   readonly emptyText?: string;
+  readonly onDiagnostic?: (diagnostic: TriageDiagnosticV1) => void;
 }
 
 const STATUS_LABELS: Readonly<Record<TriageStatusV1, string>> = {
@@ -58,7 +64,10 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
-function renderEvidenceItem(evidence: TriageEvidenceV1): string {
+function renderEvidenceItem(
+  evidence: TriageEvidenceV1,
+  imagePolicy?: SurfaceImagePolicyOptions,
+): string {
   const parts: string[] = [];
   const escapedLabel = escapeHtml(evidence.label);
 
@@ -80,10 +89,17 @@ function renderEvidenceItem(evidence: TriageEvidenceV1): string {
     );
   }
 
-  if (evidence.image_url && isSafeSurfaceUrl(evidence.image_url)) {
-    parts.push(
-      `<img class="as-triage-evidence-img" src="${escapeHtml(evidence.image_url)}" alt="${escapedLabel}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`,
-    );
+  if (evidence.image_url) {
+    const safeImageUrl = resolveSafeImageUrl(evidence.image_url, imagePolicy);
+    if (safeImageUrl) {
+      parts.push(
+        `<img class="as-triage-evidence-img" src="${escapeHtml(safeImageUrl)}" alt="${escapedLabel}" loading="lazy" decoding="async" referrerpolicy="no-referrer" />`,
+      );
+    } else {
+      parts.push(
+        `<span class="as-triage-evidence-img-fallback" data-as-image-blocked="true">Image blocked: ${escapedLabel}</span>`,
+      );
+    }
   }
 
   return `<li class="as-triage-evidence-item">${parts.join('')}</li>`;
@@ -93,13 +109,22 @@ function renderTriageRow(
   rawItem: TriageItemV1,
   selected: boolean,
   effectiveStatus: TriageStatusV1,
+  imagePolicy?: SurfaceImagePolicyOptions,
 ): string {
   const item = normalizeTriageItem(rawItem);
   const escapedId = escapeHtml(item.id);
-  const safeStatus = isTriageStatus(effectiveStatus) ? effectiveStatus : 'open';
-  const escapedStatus = escapeHtml(safeStatus);
-  const statusMod = escapeHtml(STATUS_MODIFIER[safeStatus]);
-  const statusLabel = escapeHtml(STATUS_LABELS[safeStatus]);
+  const isKnownStatus = isTriageStatus(effectiveStatus);
+  const rawStatus =
+    typeof effectiveStatus === 'string' && effectiveStatus.trim().length > 0
+      ? effectiveStatus
+      : 'open';
+  const escapedStatus = escapeHtml(rawStatus);
+  const statusMod = isKnownStatus
+    ? escapeHtml(STATUS_MODIFIER[effectiveStatus])
+    : 'unknown';
+  const statusLabel = isKnownStatus
+    ? escapeHtml(STATUS_LABELS[effectiveStatus])
+    : escapeHtml(rawStatus);
 
   const metaBadges: string[] = [];
 
@@ -139,7 +164,7 @@ function renderTriageRow(
 
   const evidenceHtml =
     item.evidence && item.evidence.length > 0
-      ? `<ul class="as-triage-evidence">${item.evidence.map(renderEvidenceItem).join('')}</ul>`
+      ? `<ul class="as-triage-evidence">${item.evidence.map((entry) => renderEvidenceItem(entry, imagePolicy)).join('')}</ul>`
       : '';
 
   const threadHtml =
@@ -184,8 +209,24 @@ export function renderTriageListHtml(props: RenderTriageListProps): string {
   const selectedSet = new Set(props.state?.selectedIds ?? []);
   const collapsedSet = new Set(props.state?.collapsedGroups ?? []);
   const statusOverrides = props.state?.statusOverrides ?? {};
+  const imagePolicy: SurfaceImagePolicyOptions | undefined =
+    props.allowedImageOrigins !== undefined || props.resolveImageUrl !== undefined
+      ? {
+          ...(props.allowedImageOrigins !== undefined
+            ? { allowedImageOrigins: props.allowedImageOrigins }
+            : {}),
+          ...(props.resolveImageUrl !== undefined
+            ? { resolveImageUrl: props.resolveImageUrl }
+            : {}),
+        }
+      : undefined;
 
-  const normalizedItems = props.items.map(normalizeTriageItem);
+  const normalizedItems = props.items.map((item) =>
+    normalizeTriageItem(
+      item,
+      props.onDiagnostic ? { onDiagnostic: props.onDiagnostic } : undefined,
+    ),
+  );
   const groupMap = new Map<string, TriageItemV1[]>();
 
   for (const item of normalizedItems) {
@@ -248,6 +289,7 @@ export function renderTriageListHtml(props: RenderTriageListProps): string {
               item,
               selectedSet.has(item.id),
               effectiveStatus,
+              imagePolicy,
             );
           })
           .join('')}</ul>`;
