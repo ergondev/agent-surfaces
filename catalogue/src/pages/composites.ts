@@ -1,7 +1,7 @@
 // The composite surfaces, each with live traffic to a demo host in this page.
 import { emptyThread, type DeliveryEvent, type Thread } from '../delivery.js';
 import { h } from '../dom.js';
-import { FIRST, VERSION, type Ctx, type Page } from '../page.js';
+import { FIRST, VERSION, item, type Ctx, type Page } from '../page.js';
 import { p } from '../preview/draw.js';
 import { Surfaces } from '../preview/live.js';
 import { APPROVAL_LABELS, APPROVAL_STATES, Approval, Choice, TOOLS_DOC, Triage, traffic, type ApprovalState } from '../composites.js';
@@ -25,8 +25,9 @@ function triagePage(): Page {
     ],
     stage(next) {
       ctx = next;
-      return h('div', { class: 'blocks' }, demo.draw(), traffic(demo.lines));
+      return item(demo.draw());
     },
+    below: () => traffic(demo.lines),
     close: () => void (ctx = null),
   };
 }
@@ -43,8 +44,9 @@ function choicePage(): Page {
     tools: () => p('button', { label: 'Start again', icon: 'undo', kind: 'quiet' }, { key: 'again', on: { press: () => ((demo = make()), ctx?.redraw()) } }),
     stage(next) {
       ctx = next;
-      return h('div', { class: 'blocks' }, demo.draw(), traffic(demo.lines));
+      return item(demo.draw());
     },
+    below: () => traffic(demo.lines),
     close: () => void (ctx = null),
   };
 }
@@ -72,8 +74,9 @@ function approvalPage(): Page {
     stage(next) {
       ctx = next;
       if (held !== next.view.state) load(next.view.state);
-      return h('div', { class: 'blocks' }, demo.draw(surfaces), traffic(demo.lines));
+      return item(demo.draw(surfaces));
     },
+    below: () => traffic(demo.lines),
     close: () => ((ctx = null), (held = '')),
   };
 }
@@ -111,7 +114,7 @@ function transcriptPage(): Page {
       surfaces.reset('demo-approval');
       return { events: WAITING, start: START };
     },
-    (id) => (id === 'approval' ? approval.draw(surfaces) : surfaces.draw(TOOLS_DOC)),
+    (id) => (id === 'approval' ? h('div', { class: 'as-card' }, approval.draw(surfaces)) : surfaces.draw(TOOLS_DOC)),
   );
   return {
     ...base,

@@ -115,7 +115,7 @@ export class ThreadDemo {
   }
 }
 
-export const pane = (layout: Layout): HTMLElement => h('div', { class: 'thread', 'data-own': true, 'data-pane': layout });
+export const pane = (layout: Layout): HTMLElement => h('div', { class: 'thread as-root', 'data-own': true, 'data-pane': layout });
 
 export function deliveryPage(): Page {
   const demo = new ThreadDemo((state) => (DELIVERY_STATES.includes(state as DeliveryState) ? { events: [], start: frozen(state as DeliveryState) } : {}));
@@ -140,7 +140,7 @@ export function deliveryPage(): Page {
         { class: 'blocks' },
         h(
           'p',
-          { class: 'meter' },
+          { class: 'meter on-canvas' },
           mark(moved === 0 ? 'check' : 'cross', moved === 0 ? 'success' : 'danger'),
           h('strong', null, `Transcript moved by ${moved} px`),
           h('span', null, demo.sent ? `after ${demo.sent} ${demo.sent === 1 ? 'message' : 'messages'}. Each row is measured before and after each event.` : 'Send a follow-up, and this line measures each row before and after it.'),
@@ -152,10 +152,10 @@ export function deliveryPage(): Page {
             h(
               'section',
               { class: 'thread-column', 'data-k': layout, 'aria-label': LAYOUTS[layout].title },
-              h('h3', { class: 'as-heading' }, LAYOUTS[layout].title),
-              h('p', { class: 'as-caption' }, LAYOUTS[layout].note),
+              h('h3', { class: 'as-heading on-canvas' }, LAYOUTS[layout].title),
+              h('p', { class: 'as-caption on-canvas' }, LAYOUTS[layout].note),
               pane(layout),
-              h('p', { class: 'as-caption' }, demo.moved('waiting', layout) === 0 ? 'No waiting message moved when a new one came.' : `A new message moved the other waiting ones by one row, ${demo.moved('waiting', layout)} px.`),
+              h('p', { class: 'as-caption on-canvas' }, demo.moved('waiting', layout) === 0 ? 'No waiting message moved when a new one came.' : `A new message moved the other waiting ones by one row, ${demo.moved('waiting', layout)} px.`),
             ),
           ),
         ),

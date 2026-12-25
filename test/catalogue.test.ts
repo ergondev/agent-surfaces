@@ -6,7 +6,8 @@ import { AGNOSTIC, parseOverlay } from '../catalogue/src/overlay.js';
 import { PRIMITIVES, resolveDocument } from '../catalogue/src/preview/live.js';
 import { INLINE, mayOpen } from '../catalogue/src/preview/markdown.js';
 import { ALL_SPECS, STATE_LABELS, exampleOf, hostOf, readControl, type Control, type StateName } from '../catalogue/src/specs.js';
-import { DENSITIES, NO_TWEAKS, changedTokens, contrastPairs, stageTokens, tokensAsCss, type Mode } from '../catalogue/src/theme.js';
+import { contrastRatio, parseHexToRgb } from '../src/tokens/index.js';
+import { CANVAS, DENSITIES, NO_TWEAKS, changedTokens, contrastPairs, stageTokens, tokensAsCss, type Mode } from '../catalogue/src/theme.js';
 import { SEED, frozen } from '../catalogue/src/thread.js';
 import { LIMITS, formatView, parseView, type Known, type View } from '../catalogue/src/view.js';
 
@@ -162,6 +163,18 @@ describe('catalogue tokens', () => {
 describe('catalogue copy', () => {
   it('never puts a label into the copied CSS, because a label can end the comment', () => {
     expect(tokensAsCss({ ...AGNOSTIC, id: 'other', label: 'Other */ body' }, 'dark', { ...NO_TWEAKS, radius: 2 })).not.toContain('body');
+  });
+});
+
+describe('catalogue canvas', () => {
+  it.each(MODES)('is neutral in %s, is no surface, and keeps its words readable', (mode) => {
+    const canvas = CANVAS[mode]['--canvas'] ?? '',
+      tokens = stageTokens(AGNOSTIC, mode, NO_TWEAKS),
+      { r, g, b } = parseHexToRgb(canvas);
+    expect(Math.max(r, g, b) - Math.min(r, g, b)).toBeLessThanOrEqual(6);
+    expect(contrastRatio(canvas, tokens['--as-bg-surface'] ?? '')).toBeGreaterThan(1.4);
+    for (const ink of ['--canvas-ink', '--canvas-soft']) expect(contrastRatio(CANVAS[mode][ink] ?? '', canvas)).toBeGreaterThanOrEqual(7);
+    for (const tone of ['info', 'success', 'danger']) expect(contrastRatio(tokens[`--as-tone-${tone}`] ?? '', canvas)).toBeGreaterThanOrEqual(3);
   });
 });
 

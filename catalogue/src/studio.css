@@ -228,23 +228,51 @@ body {
 .toolbar > .as-toggle { padding-inline: var(--as-space-2); }
 .toolbar .as-select > .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
 
-.canvas { display: grid; gap: var(--as-space-2); }
-.canvas-size { color: var(--as-text-muted); font-size: var(--as-font-size-xs); }
-/* The frame has its true width, and only the picture of it becomes smaller. So each width rule is real. */
-.room { height: var(--tall, auto); overflow: clip; overflow-clip-margin: 1px; }
-.stage {
-  position: relative;
-  padding: var(--as-space-6);
+/* The neutral canvas. No surface has its colour, so each preview shows its own edge: what is inside an item belongs to the
+   component, and everything else belongs to the catalogue. */
+.canvas {
+  display: grid;
+  gap: var(--as-space-4);
+  padding: var(--as-space-4) var(--as-space-6) var(--as-space-8);
+  overflow: clip;
   border-radius: var(--as-radius-lg);
-  box-shadow: 0 0 0 calc(1px / var(--scale, 1)) var(--as-border-hairline);
+  background: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.5px) 0 0 / 16px 16px var(--canvas);
+}
+.on-canvas {
+  --as-text-primary: var(--canvas-ink);
+  --as-text-secondary: var(--canvas-soft);
+  --as-text-muted: var(--canvas-soft);
+  --as-border-focus: var(--canvas-ink);
+  width: fit-content;
+  max-width: 100%;
+  background: var(--canvas);
+  /* No dot stands behind a word. */
+  box-shadow: 0 0 0 4px var(--canvas);
+}
+.on-canvas:not(.as-caption) { color: var(--canvas-ink); }
+
+/* The frame has its true width, and only the picture of it becomes smaller. So each width rule is real. */
+.room { height: var(--tall, auto); }
+.stage {
+  container: frame / inline-size;
+  font: var(--as-font-weight-regular) var(--as-font-size-sm) / var(--as-line-height-normal) var(--as-font-sans);
   transform: scale(var(--scale, 1));
   transform-origin: 0 0;
 }
+.item {
+  padding: var(--as-space-6);
+  /* A dialog covers its own surface, and never the canvas around it. */
+  contain: layout;
+  overflow: clip;
+  border-radius: var(--as-radius-lg);
+}
+.item:has(.as-overlay-panel) { min-height: 24rem; }
+@container frame (max-width: 599.98px) {
+  .item { padding: var(--as-space-4); }
+}
 /* A TV can cut its edge, so 5% on each side stays free. */
-.stage[data-as-device='tv'] { padding: 54px 96px; }
-.face { min-height: 5rem; }
-.entry .face { min-height: 0; }
-.stage:has(.as-overlay-panel) .face { min-height: 24rem; }
+[data-as-device='tv'] .item { padding: 54px 96px; }
+[data-as-device='tv'] :is(.entry, .example) > .item { padding: var(--as-space-8); }
 
 .doc {
   display: grid;
@@ -308,8 +336,9 @@ body {
 
 .pairs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(19.5em, 100%), 1fr)); gap: var(--as-space-5); }
 .example { display: grid; grid-template-rows: 1fr auto; gap: var(--as-space-2); }
-.example-face { display: grid; align-content: center; min-height: 7rem; }
-.example > p { align-items: baseline; color: var(--as-text-secondary); }
+.example > .item { display: grid; }
+.example-face { display: grid; align-content: center; min-height: 5rem; }
+.example > p { align-items: baseline; }
 
 /* The wrong examples. They break the rules on purpose, and only this page may use them. */
 .bad-box { display: grid; gap: var(--as-space-2); padding: var(--as-space-3); border: 1px solid var(--as-border-control); border-radius: var(--as-radius-md); }
@@ -324,16 +353,15 @@ body {
 .long { max-width: 23em; padding: var(--as-space-3); border-radius: var(--as-radius-md); background: var(--as-bg-elevated); }
 .bad-long { overflow: clip; font-family: var(--as-font-mono); white-space: nowrap; }
 
-.entries { display: grid; gap: var(--as-space-10); }
+.entries { display: grid; gap: var(--as-space-8); }
 .entry { display: grid; gap: var(--as-space-3); }
-.entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--as-space-1) var(--as-space-3); }
+.entry-head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--as-space-3); }
 .entry-head .as-status { font-size: var(--as-font-size-xs); }
 .entry-link { display: inline-flex; align-items: center; min-height: var(--as-size-target); color: inherit; text-decoration: none; }
 .entry-link:hover { text-decoration: underline; text-underline-offset: 0.2em; }
 
 /* ---------------------------------------------------------------- the composite surfaces */
 
-.traffic { display: grid; gap: var(--as-space-2); }
 .traffic ol { display: grid; gap: var(--as-space-1); }
 .traffic li { display: grid; grid-template-columns: 4.5em minmax(0, 1fr); }
 .traffic-from { color: var(--as-text-muted); }
@@ -386,8 +414,7 @@ body {
 @media (max-width: 700px) {
   .page { padding-inline: 0; }
   .page > :not(.canvas) { margin-inline: var(--as-space-4); }
-  .canvas-size { padding-inline: var(--as-space-4); }
-  .stage { padding: var(--as-space-5) var(--as-space-4); border-radius: 0; }
+  .canvas { padding-inline: var(--as-space-3); border-radius: 0; }
 }
 
 /* ---------------------------------------------------------------- three panes */

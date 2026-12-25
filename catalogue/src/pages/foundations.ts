@@ -1,7 +1,7 @@
 // Colour, type, space and the look rules. Every value comes from the tokens of the stage, so a tweak shows here at once.
 import { AGNOSTIC_TOKENS, computeInnerRadius, contrastRatio } from '../../../src/tokens/index.js';
 import { h, type Child } from '../dom.js';
-import { FIRST, VERSION, type Ctx, type Page } from '../page.js';
+import { FIRST, VERSION, item, type Ctx, type Page } from '../page.js';
 import { icon, mark, p } from '../preview/draw.js';
 import { contrastPairs, isHex, type Pair } from '../theme.js';
 
@@ -9,7 +9,9 @@ const GROUP = 'Foundations';
 const base = { group: GROUP, version: VERSION, label: 'review', changes: FIRST } as const;
 
 const section = (title: string, note: string | null, ...children: Child[]): HTMLElement =>
-  h('section', { class: 'part-block' }, h('h3', { class: 'as-heading' }, title), note ? h('p', { class: 'as-caption' }, note) : null, children);
+  h('section', { class: 'part-block' }, h('h3', { class: 'as-heading on-canvas' }, title), note ? h('p', { class: 'as-caption on-canvas' }, note) : null, children);
+
+const rows = (...children: Child[]): HTMLElement => item(h('div', { class: 'as-stack' }, children));
 
 const short = (name: string): string => name.replace('--as-', '');
 
@@ -81,7 +83,7 @@ const colour: Page = {
         section(
           title,
           note,
-          h(
+          item(h(
             'div',
             { class: 'swatches' },
             names.map((name) => {
@@ -94,14 +96,16 @@ const colour: Page = {
                 h('span', { class: 'as-caption' }, value.startsWith('color-mix') ? 'with the border tweak' : value),
               );
             }),
-          ),
+          )),
         ),
       ),
       section(
         'Contrast pairs',
         'Measured now, on the colours that you see. Text needs 7 to 1. Marks and control edges need 3 to 1.',
-        p('status', { value: low.length ? 'failed' : 'done', kind: 'activity', text: low.length ? `${low.length} of ${pairs.length} pairs are below their limit` : `All ${pairs.length} pairs reach their limit` }),
-        matrix(pairs, tokens),
+        rows(
+          p('status', { value: low.length ? 'failed' : 'done', kind: 'activity', text: low.length ? `${low.length} of ${pairs.length} pairs are below their limit` : `All ${pairs.length} pairs reach their limit` }),
+          matrix(pairs, tokens),
+        ),
       ),
       section(
         'Never a colour for a word',
@@ -127,20 +131,20 @@ const type: Page = {
     return h(
       'div',
       { class: 'blocks' },
-      section('Sizes', null, ['lg', 'md', 'sm', 'xs'].map((step) => line(`font-size-${step}`, { 'font-size': `var(--as-font-size-${step})` }))),
-      section('Weights', null, ['regular', 'medium', 'semibold'].map((name) => line(`font-weight-${name}`, { 'font-weight': `var(--as-font-weight-${name})` }))),
-      section('Families', null, line('font-sans', { 'font-family': 'var(--as-font-sans)' }), line('font-mono', { 'font-family': 'var(--as-font-mono)' }, 'const place = await lastPart(file.id);')),
+      section('Sizes', null, rows(['lg', 'md', 'sm', 'xs'].map((step) => line(`font-size-${step}`, { 'font-size': `var(--as-font-size-${step})` })))),
+      section('Weights', null, rows(['regular', 'medium', 'semibold'].map((name) => line(`font-weight-${name}`, { 'font-weight': `var(--as-font-weight-${name})` })))),
+      section('Families', null, rows(line('font-sans', { 'font-family': 'var(--as-font-sans)' }), line('font-mono', { 'font-family': 'var(--as-font-mono)' }, 'const place = await lastPart(file.id);'))),
       section(
         'Line heights',
         null,
-        ['tight', 'normal'].map((name) =>
+        rows(['tight', 'normal'].map((name) =>
           line(`line-height-${name}`, { 'line-height': `var(--as-line-height-${name})` }, 'A part that is lost on a slow network was sent from the beginning each time. The client now asks for the last part that arrived, and continues from there, so a large file reaches the server also on a train.'),
-        ),
+        )),
       ),
       section(
         'In use',
         'Sentence case, short lines and one size step between a title and its text.',
-        h('div', { class: 'measure' }, p('text', { text: 'Uploads continue after a lost connection', role: 'title' }), p('text', { text: 'The client asks the server for the last part that arrived. It sends the rest, and nothing twice.' }), p('text', { text: 'Changed 25 December, by two agents and one person', role: 'caption' })),
+        item(h('div', { class: 'measure' }, p('text', { text: 'Uploads continue after a lost connection', role: 'title' }), p('text', { text: 'The client asks the server for the last part that arrived. It sends the rest, and nothing twice.' }), p('text', { text: 'Changed 25 December, by two agents and one person', role: 'caption' }))),
       ),
     );
   },
@@ -164,15 +168,15 @@ const space: Page = {
     return h(
       'div',
       { class: 'blocks' },
-      section('Space', 'Density changes these values, and nothing else.', h('div', { class: 'spaces' }, steps.map((name) => h('div', { class: 'space-row', 'data-k': name }, h('code', null, name), h('span', { class: 'as-caption' }, tokens[`--as-${name}`]), h('span', { class: 'space-bar', style: { width: `var(--as-${name})` } }))))),
-      section('Radius', null, h('div', { class: 'swatches' }, ['xs', 'sm', 'md', 'lg', 'pill'].map((step) => h('div', { class: 'radius', 'data-k': step }, h('span', { class: 'radius-face', style: { 'border-radius': `var(--as-radius-${step})` } }), h('span', { class: 'swatch-name' }, `radius-${step}`), h('span', { class: 'as-caption' }, tokens[`--as-radius-${step}`]))))),
+      section('Space', 'Density changes these values, and nothing else.', item(h('div', { class: 'spaces' }, steps.map((name) => h('div', { class: 'space-row', 'data-k': name }, h('code', null, name), h('span', { class: 'as-caption' }, tokens[`--as-${name}`]), h('span', { class: 'space-bar', style: { width: `var(--as-${name})` } })))))),
+      section('Radius', null, item(h('div', { class: 'swatches' }, ['xs', 'sm', 'md', 'lg', 'pill'].map((step) => h('div', { class: 'radius', 'data-k': step }, h('span', { class: 'radius-face', style: { 'border-radius': `var(--as-radius-${step})` } }), h('span', { class: 'swatch-name' }, `radius-${step}`), h('span', { class: 'as-caption' }, tokens[`--as-radius-${step}`])))))),
       section(
         'Corner in a corner',
         `Inner corner = outer corner - space between them. Here: ${outer} - ${gap} = ${computeInnerRadius(outer, gap, 0)} px.`,
         h('div', { class: 'pairs' }, example(true, 'Both curves have the same centre.', nested(computeInnerRadius(outer, gap, 0))), example(false, 'The same radius twice looks heavy in the corner.', nested(outer))),
       ),
-      section('Sizes and focus', null, h('div', { class: 'spaces' }, ['size-target', 'size-control', 'size-icon', 'focus-width', 'focus-distance'].map((name) => h('div', { class: 'space-row', 'data-k': name }, h('code', null, name), h('span', { class: 'as-caption' }, tokens[`--as-${name}`]), h('span', { class: 'space-bar', style: { width: `var(--as-${name})` } }))))),
-      section('Motion', 'A person who asks for less motion gets zero for each of them.', h('div', { class: 'spaces' }, names('motion-').map((name) => h('div', { class: 'space-row', 'data-k': name }, h('code', null, name), h('span', { class: 'as-caption' }, tokens[`--as-${name}`]))))),
+      section('Sizes and focus', null, item(h('div', { class: 'spaces' }, ['size-target', 'size-control', 'size-icon', 'focus-width', 'focus-distance'].map((name) => h('div', { class: 'space-row', 'data-k': name }, h('code', null, name), h('span', { class: 'as-caption' }, tokens[`--as-${name}`]), h('span', { class: 'space-bar', style: { width: `var(--as-${name})` } })))))),
+      section('Motion', 'A person who asks for less motion gets zero for each of them.', item(h('div', { class: 'spaces' }, names('motion-').map((name) => h('div', { class: 'space-row', 'data-k': name }, h('code', null, name), h('span', { class: 'as-caption' }, tokens[`--as-${name}`])))))),
     );
   },
 };
@@ -180,7 +184,7 @@ const space: Page = {
 // ---------------------------------------------------------------- the quiet surface
 
 function example(good: boolean, text: string, ...children: Child[]): HTMLElement {
-  return h('div', { class: 'example' }, h('div', { class: 'example-face' }, children), h('p', { class: 'as-status' }, mark(good ? 'check' : 'cross', good ? 'success' : 'danger'), h('span', null, h('strong', null, good ? 'Do. ' : 'Not this. '), text)));
+  return h('div', { class: 'example' }, item(h('div', { class: 'example-face' }, children)), h('p', { class: 'as-status on-canvas' }, mark(good ? 'check' : 'cross', good ? 'success' : 'danger'), h('span', null, h('strong', null, good ? 'Do. ' : 'Not this. '), text)));
 }
 
 const PATH = '/srv/reports/2026/12/a-very-long-folder-name-with-no-space-in-it/final-version-27-of-the-upload-summary.pdf';
@@ -247,7 +251,7 @@ const surface: Page = {
       section(
         'Levels',
         'Depth comes from the ground, not from a line. One soft level is for one real object.',
-        h(
+        item(h(
           'div',
           { class: 'levels' },
           (
@@ -258,13 +262,13 @@ const surface: Page = {
               ['accent-subtle', 'Selected', 'The one thing that a person chose.'],
             ] as const
           ).map(([name, title, text]) => h('div', { class: 'level', 'data-k': name, style: { background: `var(--as-${name})` } }, h('strong', null, title), h('span', null, text), h('span', { class: 'level-fact' }, name === 'bg-surface' ? name : `${name}, ${step(`--as-${name}`)}`))),
-        ),
+        )),
       ),
       RULES.map(([title, good, right, bad, wrong]) => section(title, null, h('div', { class: 'pairs' }, example(true, good, right()), example(false, bad, wrong())))),
       section(
         'Focus is always visible',
         'Three pixels, outside the control, with a gap. Press Tab in this frame.',
-        h('div', { class: 'as-stack', 'data-direction': 'row' }, p('button', { label: 'With the keyboard focus' }, { key: 'forced' }), p('button', { label: 'Without it' })),
+        item(h('div', { class: 'as-stack', 'data-direction': 'row' }, p('button', { label: 'With the keyboard focus' }, { key: 'forced' }), p('button', { label: 'Without it' }))),
       ),
     );
   },

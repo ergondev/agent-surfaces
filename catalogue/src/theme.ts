@@ -27,6 +27,12 @@ export const NO_TWEAKS: Tweaks = { accent: '', radius: 1, border: 1, space: 1, f
 
 export const isHex = (value: unknown): value is string => typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
 
+/** The ground around every preview, its dots and its words. It belongs to the catalogue, so no skin and no tweak changes it. */
+export const CANVAS: Readonly<Record<Mode, TokenMap>> = {
+  dark: { '--canvas': '#36363a', '--canvas-dot': '#4c4c51', '--canvas-ink': '#ffffff', '--canvas-soft': '#dadade' },
+  light: { '--canvas': '#cfcfd3', '--canvas-dot': '#b4b4b9', '--canvas-ink': '#17171a', '--canvas-soft': '#36363b' },
+};
+
 const GROUNDS = ['--as-bg-surface', '--as-bg-elevated', '--as-bg-subtle'] as const;
 const RADII = ['xs', 'sm', 'md', 'lg'].map((step) => `--as-radius-${step}`);
 const LINES = ['--as-border-hairline', '--as-border-strong'];

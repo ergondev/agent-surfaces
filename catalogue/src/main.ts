@@ -8,7 +8,7 @@ import { deliveryPage } from './pages/messages.js';
 import { primitivePages } from './pages/primitives.js';
 import { icon, mark, p, setAssets, setCopy, tick } from './preview/draw.js';
 import type { Control } from './specs.js';
-import { DENSITIES, FONTS, NO_TWEAKS, contrastPairs, stageTokens, tokensAsCss, type DensityName, type FontName, type Mode, type Tweaks } from './theme.js';
+import { CANVAS, DENSITIES, FONTS, NO_TWEAKS, contrastPairs, stageTokens, tokensAsCss, type DensityName, type FontName, type Mode, type Tweaks } from './theme.js';
 import { FRAMES, LIMITS, densityName, formatView, parseView, type FrameName, type View } from './view.js';
 
 interface Boot {
@@ -42,7 +42,8 @@ const readAddress = (): View => parseView(location.pathname, location.search, bo
 let view = readAddress(),
   panel: 'pages' | 'inspector' | null = null,
   note = '',
-  scale = 1;
+  scale = 1,
+  width = Infinity;
 
 // ---------------------------------------------------------------- the address
 
@@ -213,7 +214,8 @@ function list(): HTMLElement {
 const statusLine = (page: Page): HTMLElement => h('span', { class: 'as-status' }, mark(page.label === 'approved' ? 'check' : 'half', page.label === 'approved' ? 'success' : 'info'), LABELS[page.label]);
 
 function canvas(page: Page, ctx: Ctx): HTMLElement {
-  const frame = FRAMES[view.frame];
+  const frame = FRAMES[view.frame],
+    phone = view.frame === 'mobile';
   return h(
     'main',
     { class: 'main', id: 'main', 'data-k': 'main', tabindex: -1 },
@@ -233,11 +235,11 @@ function canvas(page: Page, ctx: Ctx): HTMLElement {
       h(
         'div',
         { class: 'canvas' },
-        h('p', { class: 'canvas-size' }, `${frame.label}, ${view.frame === 'tv' ? 'seen from three metres, ' : ''}${frame.width} px wide${scale < 0.995 ? `, shown at ${Math.round(scale * 100)}%` : ''}`),
+        h('p', { class: 'as-caption on-canvas' }, `${frame.label}, ${view.frame === 'tv' ? 'seen from three metres, ' : ''}${phone ? Math.min(frame.width, width) : frame.width} px wide${scale < 0.995 ? `, shown at ${Math.round(scale * 100)}%` : ''}`),
         h(
           'div',
           { class: 'room' },
-          h('div', { class: 'stage as-root', 'data-as-theme': view.mode, 'data-as-device': view.frame === 'tv' ? 'tv' : null, style: { ...inlineTokens(ctx.tokens), width: `${frame.width}px` } }, page.stage(ctx)),
+          h('div', { class: 'stage', 'data-as-theme': view.mode, 'data-as-device': view.frame === 'tv' ? 'tv' : null, style: { ...inlineTokens(ctx.tokens), width: phone ? `min(${frame.width}px, 100%)` : `${frame.width}px` } }, page.stage(ctx)),
         ),
       ),
       page.below ? page.below(ctx) : null,
@@ -342,7 +344,7 @@ function paint(skin: Skin): void {
   painted = key;
   const root = document.documentElement;
   root.dataset['asTheme'] = view.mode;
-  for (const [name, value] of Object.entries(inlineTokens(stageTokens(skin, view.mode, NO_TWEAKS)))) root.style.setProperty(name, value);
+  for (const [name, value] of Object.entries({ ...inlineTokens(stageTokens(skin, view.mode, NO_TWEAKS)), ...CANVAS[view.mode] })) root.style.setProperty(name, value);
 }
 
 function draw(): void {
@@ -401,11 +403,14 @@ function fit(): void {
   const stage = watched,
     room = stage?.parentElement;
   if (!stage || !room) return;
-  const next = Math.min(1, room.clientWidth / FRAMES[view.frame].width);
+  // A phone never shows a smaller picture of a phone: its frame takes the width that is there, so each target keeps its size.
+  const now = stage.offsetWidth,
+    next = Math.min(1, room.clientWidth / now);
   app.style.setProperty('--scale', String(next));
   app.style.setProperty('--tall', `${Math.ceil(stage.offsetHeight * next)}px`);
-  if (Math.abs(next - scale) > 0.004) {
+  if (Math.abs(next - scale) > 0.004 || now !== width) {
     scale = next;
+    width = now;
     redraw();
   }
 }

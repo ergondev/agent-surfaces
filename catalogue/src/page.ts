@@ -1,6 +1,6 @@
 // What a page of the catalogue is. The studio draws the frame, the state row and the inspector from it.
 import type { ComponentManifestV1 } from '../../src/contracts/index.js';
-import type { Child } from './dom.js';
+import { h, type Child } from './dom.js';
 import type { Skin, TokenMap } from './overlay.js';
 import type { Control } from './specs.js';
 import type { View } from './view.js';
@@ -33,7 +33,7 @@ export interface Page {
   value?(name: string, view: View): unknown;
   /** Buttons above the frame. */
   tools?(ctx: Ctx): Child;
-  /** Inside the frame, with the tokens of the skin. */
+  /** Inside the frame, on the neutral canvas. Each preview is an `item`, and each word around it has the class `on-canvas`. */
   stage(ctx: Ctx): Child;
   /** Under the frame, with the tokens of the studio. */
   below?(ctx: Ctx): Child;
@@ -41,6 +41,9 @@ export interface Page {
   after?(stage: HTMLElement, ctx: Ctx): void;
   close?(): void;
 }
+
+/** One preview. What is inside belongs to the component, and what is around it on the canvas belongs to the catalogue. */
+export const item = (...children: Child[]): HTMLElement => h('div', { class: 'item as-root' }, children);
 
 export const VERSION = '0.1.0';
 export const FIRST: ComponentManifestV1['changes'] = [{ version: VERSION, date: '2026-12-25', text: 'First preview for review.' }];

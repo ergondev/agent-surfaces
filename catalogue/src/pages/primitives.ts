@@ -1,7 +1,7 @@
 // The 28 primitives: one page with all of them, and one page for each. Every example is a surface document on the core of the package.
 import type { PrimitiveNameV1 } from '../../../src/contracts/index.js';
 import { h } from '../dom.js';
-import { FIRST, LABELS, VERSION, type Ctx, type Page } from '../page.js';
+import { FIRST, LABELS, VERSION, item, type Ctx, type Page } from '../page.js';
 import { inline, mark, p } from '../preview/draw.js';
 import { Surfaces, type EventLine } from '../preview/live.js';
 import { ALL_SPECS, GROUPS, STATE_LABELS, exampleOf, hostOf, propsOf, type Spec, type StateName } from '../specs.js';
@@ -67,7 +67,7 @@ export function primitivePages(): readonly Page[] {
       const part = PART[state][spec.type] ?? CONTROL;
       (el.matches(part) ? el : el.querySelector(part))?.setAttribute('data-force', state);
     }
-    return h('div', { class: 'face' }, el);
+    return item(el);
   };
 
   /** A new state or a new prop starts the example again. A press inside the example does not. */
@@ -104,7 +104,7 @@ export function primitivePages(): readonly Page[] {
           h(
             'section',
             { class: 'part-block', 'data-k': group },
-            h('h2', { class: 'as-text', 'data-role': 'title' }, group),
+            h('h2', { class: 'as-text on-canvas', 'data-role': 'title' }, group),
             h(
               'div',
               { class: 'entries' },
@@ -115,7 +115,7 @@ export function primitivePages(): readonly Page[] {
                   { class: 'entry', 'data-k': spec.type, 'aria-label': titleOf(spec.type) },
                   h(
                     'header',
-                    { class: 'entry-head' },
+                    { class: 'entry-head on-canvas' },
                     h('h3', { class: 'as-heading' }, h('a', { class: 'entry-link', href: next.href(`primitives/${spec.type}`), 'data-nav': `primitives/${spec.type}` }, titleOf(spec.type))),
                     h('span', { class: 'as-badge' }, 'v0.1'),
                     h('span', { class: 'as-status' }, mark('half', 'info'), LABELS['review']),

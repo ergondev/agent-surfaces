@@ -20,8 +20,8 @@ const button = (label: string, press: () => void, more: Partial<Parameters<typeo
 export const traffic = (lines: readonly Line[]): HTMLElement =>
   h(
     'section',
-    { class: 'traffic', 'aria-label': 'Traffic with the host' },
-    h('h3', { class: 'as-heading' }, 'What went over the wire'),
+    { class: 'doc traffic', 'aria-label': 'Traffic with the host' },
+    h('h2', null, 'What went over the wire'),
     lines.length === 0
       ? h('p', { class: 'as-caption' }, 'Nothing yet. Use the surface above.')
       : h('ol', { 'aria-live': 'polite' }, lines.map((line, i) => h('li', { 'data-k': lines.length - i }, h('span', { class: 'traffic-from' }, line.from === 'you' ? 'You' : line.from === 'agent' ? 'Agent' : 'Host'), h('span', null, line.text)))),
@@ -369,7 +369,7 @@ export class Approval {
   }
 
   draw(surfaces: Surfaces): HTMLElement {
-    return h('section', { class: 'approval as-card', 'aria-label': 'Approval' }, surfaces.draw(approvalDocument, this.host()));
+    return h('section', { class: 'approval', 'aria-label': 'Approval' }, surfaces.draw(approvalDocument, this.host()));
   }
 }
 
