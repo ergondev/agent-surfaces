@@ -45,6 +45,22 @@
       "types": "./dist/adapters/ag-ui/index.d.ts",
       "import": "./dist/adapters/ag-ui/index.js"
     },
+    "./bindings/http-sse": {
+      "types": "./dist/bindings/http-sse.d.ts",
+      "import": "./dist/bindings/http-sse.js"
+    },
+    "./bindings/channel": {
+      "types": "./dist/bindings/channel.d.ts",
+      "import": "./dist/bindings/channel.js"
+    },
+    "./bindings/refetch": {
+      "types": "./dist/bindings/refetch.d.ts",
+      "import": "./dist/bindings/refetch.js"
+    },
+    "./testing": {
+      "types": "./dist/testing/index.d.ts",
+      "import": "./dist/testing/index.js"
+    },
     "./tokens.css": "./dist/core/tokens.css",
     "./core/tokens.css": "./dist/core/tokens.css",
     "./package.json": "./package.json"
