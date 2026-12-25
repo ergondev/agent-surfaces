@@ -63,6 +63,36 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
     timeFactory,
   };
 
+  // Stable proxy functions so React re-renders with unchanged callback presence
+  // never bump renderer optionsRevision or rebuild Markdown DOM.
+  const proxiesRef = useRef<{
+    onEvent: NonNullable<WebRendererOptions['onEvent']>;
+    onAction: NonNullable<WebRendererOptions['onAction']>;
+    onOpenLink: NonNullable<WebRendererOptions['onOpenLink']>;
+    onCopy: NonNullable<WebRendererOptions['onCopy']>;
+    onDiagnostic: NonNullable<WebRendererOptions['onDiagnostic']>;
+    actionIdFactory: NonNullable<WebRendererOptions['actionIdFactory']>;
+    timeFactory: NonNullable<WebRendererOptions['timeFactory']>;
+  } | null>(null);
+  if (!proxiesRef.current) {
+    proxiesRef.current = {
+      onEvent: (dispatch) => callbacksRef.current.onEvent?.(dispatch),
+      onAction: (mutation) => callbacksRef.current.onAction?.(mutation),
+      onOpenLink: (href: string, key: string) => callbacksRef.current.onOpenLink?.(href, key),
+      onCopy: (text, key) => callbacksRef.current.onCopy?.(text, key),
+      onDiagnostic: (diag) => callbacksRef.current.onDiagnostic?.(diag),
+      actionIdFactory: () => {
+        const fn = callbacksRef.current.actionIdFactory;
+        return fn ? fn() : '';
+      },
+      timeFactory: () => {
+        const fn = callbacksRef.current.timeFactory;
+        return fn ? fn() : new Date().toISOString();
+      },
+    };
+  }
+  const proxies = proxiesRef.current;
+
   useEffect(() => {
     const container = containerRef.current;
     if (!container) {
@@ -80,26 +110,20 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
       ...(motion ? { motion } : {}),
       ...(transparency ? { transparency } : {}),
       ...(actionSwapCooldownMs !== undefined ? { actionSwapCooldownMs } : {}),
-      onEvent: (dispatch) => callbacksRef.current.onEvent?.(dispatch),
-      onAction: (mutation) => callbacksRef.current.onAction?.(mutation),
-      ...(onOpenLink
-        ? { onOpenLink: (href: string, key: string) => callbacksRef.current.onOpenLink?.(href, key) }
-        : {}),
-      onCopy: (text, key) => callbacksRef.current.onCopy?.(text, key),
-      onDiagnostic: (diag) => callbacksRef.current.onDiagnostic?.(diag),
-      ...(callbacksRef.current.actionIdFactory
-        ? { actionIdFactory: () => callbacksRef.current.actionIdFactory!() }
-        : {}),
-      ...(callbacksRef.current.timeFactory
-        ? { timeFactory: () => callbacksRef.current.timeFactory!() }
-        : {}),
+      ...(onEvent ? { onEvent: proxies.onEvent } : {}),
+      ...(onAction ? { onAction: proxies.onAction } : {}),
+      ...(onOpenLink ? { onOpenLink: proxies.onOpenLink } : {}),
+      ...(onCopy ? { onCopy: proxies.onCopy } : {}),
+      ...(onDiagnostic ? { onDiagnostic: proxies.onDiagnostic } : {}),
+      ...(actionIdFactory ? { actionIdFactory: proxies.actionIdFactory } : {}),
+      ...(timeFactory ? { timeFactory: proxies.timeFactory } : {}),
     });
 
     rendererRef.current = renderer;
     container.appendChild(renderer.element);
     renderer.render(tree, {
-      ...(page ? { page } : {}),
-      ...(complete !== undefined ? { complete } : {}),
+      page,
+      complete: complete ?? true,
     });
 
     return () => {
@@ -115,6 +139,7 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
     }
     renderer.setOptions({
       surfaceId,
+      page,
       imagePolicy,
       messages,
       resolveMessage,
@@ -123,17 +148,17 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
       motion,
       transparency,
       actionSwapCooldownMs,
-      onOpenLink: onOpenLink
-        ? (href: string, key: string) => callbacksRef.current.onOpenLink?.(href, key)
-        : undefined,
-      onEvent: onEvent ? (dispatch) => callbacksRef.current.onEvent?.(dispatch) : undefined,
-      onAction: onAction ? (mutation) => callbacksRef.current.onAction?.(mutation) : undefined,
-      onCopy: onCopy ? (text, key) => callbacksRef.current.onCopy?.(text, key) : undefined,
-      onDiagnostic: onDiagnostic ? (diag) => callbacksRef.current.onDiagnostic?.(diag) : undefined,
+      onOpenLink: onOpenLink ? proxies.onOpenLink : undefined,
+      onEvent: onEvent ? proxies.onEvent : undefined,
+      onAction: onAction ? proxies.onAction : undefined,
+      onCopy: onCopy ? proxies.onCopy : undefined,
+      onDiagnostic: onDiagnostic ? proxies.onDiagnostic : undefined,
+      actionIdFactory: actionIdFactory ? proxies.actionIdFactory : undefined,
+      timeFactory: timeFactory ? proxies.timeFactory : undefined,
     });
     renderer.update(tree, {
-      ...(page ? { page } : {}),
-      ...(complete !== undefined ? { complete } : {}),
+      page,
+      complete: complete ?? true,
     });
   }, [
     tree,
@@ -148,6 +173,8 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
     onAction,
     onCopy,
     onDiagnostic,
+    actionIdFactory,
+    timeFactory,
     device,
     theme,
     motion,

@@ -418,6 +418,51 @@
   overflow-x: clip;
 }
 
+.as-image-frame {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--as-radius-md);
+}
+
+.as-image-region {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid var(--as-accent);
+  border-radius: var(--as-radius-xs);
+}
+
+.as-image-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.as-image-mark {
+  position: absolute;
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid var(--as-accent);
+  background-color: var(--as-bg-elevated);
+  color: var(--as-text-primary);
+  font-family: inherit;
+  font-size: var(--as-font-size-xs);
+  border-radius: var(--as-radius-pill);
+  padding: 2px var(--as-space-2);
+  cursor: pointer;
+}
+
+.as-image-mark[data-as-mark-state="dashed"] {
+  border-style: dashed;
+}
+
+.as-image-mark[data-as-selected="true"] {
+  background-color: var(--as-accent-subtle);
+  font-weight: var(--as-font-weight-semibold);
+}
+
 .as-image-el,
 .as-media-el {
   display: block;
@@ -588,12 +633,37 @@
 }
 
 .as-progress-track {
+  position: relative;
   display: flex;
   width: 100%;
   height: 6px;
   background-color: var(--as-bg-subtle);
   border-radius: var(--as-radius-pill);
   overflow: hidden;
+}
+
+.as-progress-limit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: var(--as-text-primary);
+  pointer-events: none;
+}
+
+.as-progress-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-2);
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.as-progress-part {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
 }
 
 .as-progress-fill {
@@ -849,7 +919,8 @@
     align-items: stretch;
   }
 
-  .as-grid {
+  .as-grid,
+  .as-grid[data-as-grid-mode="fixed"] {
     grid-template-columns: minmax(0, 1fr);
   }
 

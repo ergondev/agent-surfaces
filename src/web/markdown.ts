@@ -78,10 +78,11 @@ function appendInline(
   }
 
   const parenMap = text.includes('(') ? buildUrlParenMap(text) : null;
+  const lastCloseBracket = parenMap ? text.lastIndexOf(']') : -1;
   let pos = 0;
   let plainStart = 0;
   let noBacktick = false;
-  let noCloseBracket = false;
+  let noCloseBracket = lastCloseBracket === -1;
   let noDoubleStar = false;
   let noSingleStar = false;
 
@@ -133,8 +134,7 @@ function appendInline(
         }
       }
       if (closeBracket === -1) {
-        // Only mark noCloseBracket if we actually reached EOF without hitting `[`
-        if (text.indexOf(']', labelStart) === -1) {
+        if (lastCloseBracket < labelStart) {
           noCloseBracket = true;
         }
         pos += isImg ? 2 : 1;

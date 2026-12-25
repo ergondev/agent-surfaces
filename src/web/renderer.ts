@@ -114,8 +114,8 @@ export interface WebRendererOptions {
 }
 
 export interface SurfaceRenderUpdateOptions {
-  readonly page?: Record<string, unknown>;
-  readonly complete?: boolean;
+  readonly page?: Record<string, unknown> | undefined;
+  readonly complete?: boolean | undefined;
 }
 
 export type WebRendererOptionsUpdate = {
@@ -142,10 +142,16 @@ interface NodeRecord {
   readonly type: string;
   readonly el: HTMLElement;
   readonly refs: Record<string, Element | Node>;
+  hasPatched: boolean;
   on: Record<string, Action[]> | undefined;
   actionSignature: string;
   actionChangedAt: number;
   captured: CapturedPress | null;
+  lastFireBlocked: boolean;
+  lastHref: string | null;
+  hrefChangedAt: number;
+  capturedHref: string | null;
+  capturedHrefActive: boolean;
   lastPropValue: unknown;
   lastMarkdownKey: string | null;
   lastRawCode: string;
@@ -153,6 +159,10 @@ interface NodeRecord {
   overlayWasOpen: boolean;
   overlayReturnFocus: HTMLElement | null;
   fieldAutoFocused: boolean;
+  fieldControlCleanup: (() => void) | null;
+  mediaRangeCleanup: (() => void) | null;
+  imageMarksCleanup: (() => void) | null;
+  emittedUnsupported: Set<string>;
   listSelected: string[];
   listSelectionMode: 'none' | 'one' | 'many';
   listMovable: boolean;
@@ -167,11 +177,54 @@ interface NodeRecord {
 }
 
 let rendererInstanceCounter = 0;
+let globalActionSeq = 0;
+const globalActionNonce = Math.random().toString(36).slice(2, 10);
+
+function defaultActionId(): string {
+  if (typeof globalThis.crypto?.randomUUID === 'function') {
+    return `act-${globalThis.crypto.randomUUID()}`;
+  }
+  globalActionSeq += 1;
+  return `act-${globalActionNonce}-${Date.now().toString(36)}-${globalActionSeq}`;
+}
 
 const INTERACTIVE_DESCENDANT_SELECTOR =
-  'button, a[href], input, select, textarea, summary, [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role="slider"]';
+  'button, a[href], input, select, textarea, summary, label, th, td, audio, video, [data-as-interactive="true"], [role="button"], [role="link"], [role="checkbox"], [role="switch"], [role="tab"], [role="option"], [role="slider"]';
 
 const ALLOWED_SELECT_VIEWS = new Set(['menu', 'list', 'segments', 'cards']);
+
+function isElementNode(value: unknown): value is Element {
+  return (
+    value !== null &&
+    typeof value === 'object' &&
+    (value as { nodeType?: unknown }).nodeType === 1 &&
+    typeof (value as { tagName?: unknown }).tagName === 'string'
+  );
+}
+
+function isHtmlElementNode(value: unknown): value is HTMLElement {
+  return isElementNode(value) && typeof (value as { focus?: unknown }).focus === 'function';
+}
+
+function hasTag(value: unknown, tag: string): boolean {
+  return isElementNode(value) && value.tagName.toLowerCase() === tag;
+}
+
+function getTargetElement(target: EventTarget | null): Element | null {
+  if (!target || typeof target !== 'object') {
+    return null;
+  }
+  if (isElementNode(target)) {
+    return target;
+  }
+  const parent = (target as { parentElement?: unknown }).parentElement;
+  return isElementNode(parent) ? parent : null;
+}
+
+function clamp01(value: number): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.min(1, Math.max(0, value));
+}
 
 function asRecord(value: unknown): Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -231,9 +284,10 @@ function isElementHiddenOrInert(el: Element, root: Element): boolean {
     if (inlineDisplay === 'none') {
       return true;
     }
-    if (typeof globalThis.getComputedStyle === 'function') {
+    const getCS = cur.ownerDocument?.defaultView?.getComputedStyle ?? globalThis.getComputedStyle;
+    if (typeof getCS === 'function') {
       try {
-        const cs = globalThis.getComputedStyle(cur);
+        const cs = getCS(cur);
         if (cs.display === 'none' || cs.visibility === 'hidden') {
           return true;
         }
@@ -250,6 +304,13 @@ function isInteractiveSelector(el: Element, root?: Element): boolean {
   if (root && isElementHiddenOrInert(el, root)) {
     return false;
   }
+  const tabIndexAttr = el.getAttribute('tabindex');
+  if (tabIndexAttr !== null) {
+    const parsed = Number.parseInt(tabIndexAttr, 10);
+    if (!Number.isNaN(parsed) && parsed < 0) {
+      return false;
+    }
+  }
   const tag = el.tagName.toLowerCase();
   if (tag === 'button' || tag === 'input' || tag === 'textarea' || tag === 'select') {
     return !(el as HTMLButtonElement).disabled;
@@ -257,24 +318,33 @@ function isInteractiveSelector(el: Element, root?: Element): boolean {
   if (tag === 'a' && el.hasAttribute('href')) {
     return true;
   }
-  const tabIndex = el.getAttribute('tabindex');
-  return tabIndex === '0';
+  return tabIndexAttr !== null && Number.parseInt(tabIndexAttr, 10) >= 0;
 }
 
 function isFromNestedInteractive(target: EventTarget | null, container: Element): boolean {
-  if (!target || !(target instanceof Element) || target === container) {
+  const el = getTargetElement(target);
+  if (!el || el === container) {
     return false;
   }
-  const match = target.closest(INTERACTIVE_DESCENDANT_SELECTOR);
+  const match =
+    typeof el.closest === 'function' ? el.closest(INTERACTIVE_DESCENDANT_SELECTOR) : null;
   return match !== null && match !== container && container.contains(match);
 }
 
 function isTextInputLike(target: EventTarget | null): boolean {
-  if (!target || !(target instanceof Element)) {
+  const el = getTargetElement(target);
+  if (!el) {
     return false;
   }
-  const tag = target.tagName.toLowerCase();
-  return tag === 'input' || tag === 'textarea' || tag === 'select' || (target as HTMLElement).isContentEditable === true;
+  const tag = el.tagName.toLowerCase();
+  return (
+    tag === 'input' ||
+    tag === 'textarea' ||
+    tag === 'select' ||
+    (el as HTMLElement).isContentEditable === true ||
+    el.getAttribute('contenteditable') === 'true' ||
+    el.getAttribute('contenteditable') === ''
+  );
 }
 
 function getActiveElementInRoot(root: Element, doc: Document): Element | null {
@@ -376,36 +446,33 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
   let pageData: Record<string, unknown> = options.page ? { ...options.page } : {};
   let surfaceComplete = true;
-  let actionCounter = 0;
   let optionsRevision = 0;
   const instanceId = `as${++rendererInstanceCounter}`;
+  const pendingFocus: (() => void)[] = [];
+
+  const scheduleFocus = (fn: () => void) => {
+    pendingFocus.push(fn);
+  };
 
   const makeScopedId = (prefix: string, rawKey: string): string =>
     `${instanceId}-${prefix}-${rawKey.replace(/[^a-zA-Z0-9_-]/g, '_')}`;
 
   const getActiveElement = (): Element | null => getActiveElementInRoot(root, doc);
 
-  const resolveTextFromNode = (node: Resolved, path: string, rawValue: unknown): string => {
-    if (typeof rawValue === 'string' && rawValue.length > 0) {
-      return rawValue;
-    }
-    const entry = node.texts?.find((t) => t.at === path);
-    if (!entry) {
-      return asString(rawValue);
-    }
+  const resolveMessageEntry = (key: string, args: Json): string => {
     if (options.resolveMessage) {
-      const resolved = options.resolveMessage(entry.key, entry.args);
+      const resolved = options.resolveMessage(key, args);
       if (typeof resolved === 'string' && resolved.length > 0) {
         return resolved;
       }
     }
-    if (options.messages && Object.prototype.hasOwnProperty.call(options.messages, entry.key)) {
-      const template = options.messages[entry.key];
+    if (options.messages && Object.prototype.hasOwnProperty.call(options.messages, key)) {
+      const template = options.messages[key];
       if (typeof template === 'string' && template.length > 0) {
-        if (entry.args && typeof entry.args === 'object' && !Array.isArray(entry.args)) {
+        if (args && typeof args === 'object' && !Array.isArray(args)) {
           return template.replace(/\{([a-zA-Z0-9_.-]+)\}/g, (match, k: string) => {
-            if (Object.prototype.hasOwnProperty.call(entry.args, k)) {
-              return asString((entry.args as Record<string, unknown>)[k]);
+            if (Object.prototype.hasOwnProperty.call(args, k)) {
+              return asString((args as Record<string, unknown>)[k]);
             }
             return match;
           });
@@ -414,6 +481,24 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       }
     }
     return '';
+  };
+
+  const resolveTextFromNode = (node: Resolved, path: string, rawValue: unknown): string => {
+    if (typeof rawValue === 'string' && rawValue.length > 0) {
+      return rawValue;
+    }
+    const entry = node.texts?.find((t) => t.at === path);
+    if (entry) {
+      return resolveMessageEntry(entry.key, entry.args);
+    }
+    if (rawValue && typeof rawValue === 'object' && !Array.isArray(rawValue)) {
+      const msgKey = (rawValue as Record<string, unknown>).$msg;
+      if (typeof msgKey === 'string' && msgKey.length > 0) {
+        const msgArgs = ((rawValue as Record<string, unknown>).args ?? null) as Json;
+        return resolveMessageEntry(msgKey, msgArgs);
+      }
+    }
+    return asString(rawValue);
   };
 
   const hasMutateAction = (on: Record<string, Action[]> | undefined): boolean => {
@@ -460,12 +545,21 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     options.onDiagnostic?.(diag);
   };
 
+  const emitUnsupportedOnce = (rec: NodeRecord, feature: string) => {
+    if (rec.emittedUnsupported.has(feature)) return;
+    rec.emittedUnsupported.add(feature);
+    emitDiagnostic({
+      code: 'unsupported_feature',
+      nodeKey: rec.key,
+      detail: feature,
+    });
+  };
+
   const nextActionId = (): string => {
     if (options.actionIdFactory) {
       return options.actionIdFactory();
     }
-    actionCounter += 1;
-    return `act-${actionCounter}`;
+    return defaultActionId();
   };
 
   const nowIso = (): string => {
@@ -491,12 +585,18 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     value: Json,
     requireSameCaptured: boolean,
   ): SurfacePressDispatch | null => {
+    rec.lastFireBlocked = false;
     const currentActions = rec.on?.[eventName];
     const captured = rec.captured;
-    rec.captured = null;
+    const matchesCaptured =
+      captured !== null && captured.active && captured.eventName === eventName;
+    if (matchesCaptured) {
+      rec.captured = null;
+    }
 
-    if (requireSameCaptured && captured && captured.active && captured.eventName === eventName) {
+    if (requireSameCaptured && matchesCaptured && captured) {
       if (captured.signature !== rec.actionSignature) {
+        rec.lastFireBlocked = true;
         emitDiagnostic({
           code: 'action_swapped',
           nodeKey: rec.key,
@@ -506,20 +606,19 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       }
       // Press was captured when no action existed: never fall back to a later action
       if (!captured.actions || captured.actions.length === 0) {
+        rec.lastFireBlocked = true;
         return null;
       }
     }
 
-    const actionsToRun =
-      captured && captured.active && captured.eventName === eventName
-        ? captured.actions
-        : currentActions;
+    const actionsToRun = matchesCaptured && captured ? captured.actions : currentActions;
     if (!actionsToRun || actionsToRun.length === 0) {
       return null;
     }
 
     const cooldown = options.actionSwapCooldownMs ?? 250;
     if (cooldown > 0 && rec.actionChangedAt > 0 && Date.now() - rec.actionChangedAt < cooldown) {
+      rec.lastFireBlocked = true;
       emitDiagnostic({
         code: 'action_cooldown',
         nodeKey: rec.key,
@@ -632,6 +731,26 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   root.addEventListener('keydown', onSurfaceKeyDown);
 
   const destroyRecord = (rec: NodeRecord) => {
+    if (rec.overlayWasOpen && rec.overlayReturnFocus) {
+      const ret = rec.overlayReturnFocus;
+      rec.overlayReturnFocus = null;
+      rec.overlayWasOpen = false;
+      if (ret.isConnected) {
+        ret.focus();
+      }
+    }
+    if (rec.fieldControlCleanup) {
+      rec.fieldControlCleanup();
+      rec.fieldControlCleanup = null;
+    }
+    if (rec.mediaRangeCleanup) {
+      rec.mediaRangeCleanup();
+      rec.mediaRangeCleanup = null;
+    }
+    if (rec.imageMarksCleanup) {
+      rec.imageMarksCleanup();
+      rec.imageMarksCleanup = null;
+    }
     for (const fn of rec.selectCleanup) fn();
     rec.selectCleanup.length = 0;
     for (const fn of rec.tabCleanup) fn();
@@ -691,9 +810,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     }
 
     const nextSig = actionSignatureOf(node.on);
-    if (rec.on !== undefined && nextSig !== rec.actionSignature) {
+    if (rec.hasPatched && nextSig !== rec.actionSignature) {
       rec.actionChangedAt = Date.now();
     }
+    rec.hasPatched = true;
     rec.on = node.on;
     rec.actionSignature = nextSig;
   };
@@ -725,21 +845,23 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
     if (focusedIdx !== -1 && nextEls[focusedIdx]!.parentNode === container) {
       const anchorEl = nextEls[focusedIdx]!;
-      // Place elements before anchorEl in order directly before anchorEl
-      for (let i = 0; i < focusedIdx; i++) {
+      // Walk backwards from anchorEl, inserting preceding nodes before cursor without moving anchorEl
+      let beforeCursor: Node = anchorEl;
+      for (let i = focusedIdx - 1; i >= 0; i--) {
         const desired = nextEls[i]!;
-        if (desired.parentNode !== container || container.childNodes[i] !== desired) {
-          container.insertBefore(desired, anchorEl);
+        if (desired.nextSibling !== beforeCursor) {
+          container.insertBefore(desired, beforeCursor);
         }
+        beforeCursor = desired;
       }
-      // Place elements after anchorEl in order after anchorEl
-      let refNode: Node | null = anchorEl.nextSibling;
+      // Walk forwards after anchorEl using a moving cursor
+      let afterCursor: Node | null = anchorEl.nextSibling;
       for (let i = focusedIdx + 1; i < nextEls.length; i++) {
         const desired = nextEls[i]!;
-        if (refNode === desired) {
-          refNode = desired.nextSibling;
+        if (afterCursor === desired) {
+          afterCursor = desired.nextSibling;
         } else {
-          container.insertBefore(desired, refNode);
+          container.insertBefore(desired, afterCursor);
         }
       }
     } else {
@@ -775,21 +897,21 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     };
 
     const onPointerDown = (ev: Event) => {
-      if (isFromNestedInteractive(ev.target, listEl)) {
-        const target = ev.target as Element;
-        const directItem = Array.from(listEl.children).find((c) => c === target || c.contains(target));
-        if (!directItem || target !== directItem) {
-          return;
-        }
+      const target = getTargetElement(ev.target);
+      if (!target) return;
+      const directItem = Array.from(listEl.children).find((c) => c === target || c.contains(target));
+      if (!directItem) return;
+      if (target !== directItem && isFromNestedInteractive(target, directItem)) {
+        return;
       }
       captureAction(rec, 'select');
     };
 
     const onClick = (ev: MouseEvent) => {
-      const target = ev.target as HTMLElement | null;
+      const target = getTargetElement(ev.target);
       if (!target) return;
       const items = Array.from(listEl.children).filter(
-        (c): c is HTMLElement => c instanceof HTMLElement,
+        (c): c is HTMLElement => isHtmlElementNode(c),
       );
       const currentItem = items.find((item) => item === target || item.contains(target));
       if (!currentItem) return;
@@ -803,14 +925,14 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     };
 
     const onKeyDown = (ev: KeyboardEvent) => {
-      const target = ev.target as HTMLElement | null;
+      const target = getTargetElement(ev.target);
       if (!target) return;
       // Do not steal navigation or editing keys from nested inputs/textareas/selects
       if (isTextInputLike(target)) {
         return;
       }
       const items = Array.from(listEl.children).filter(
-        (c): c is HTMLElement => c instanceof HTMLElement,
+        (c): c is HTMLElement => isHtmlElementNode(c),
       );
       if (items.length === 0) return;
 
@@ -842,6 +964,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const nextItem = items[nextIdx];
         if (nextItem) {
           ev.preventDefault();
+          ev.stopPropagation();
           nextItem.setAttribute('tabindex', '0');
           if (currentItem && currentItem !== nextItem) {
             currentItem.setAttribute('tabindex', '-1');
@@ -849,6 +972,12 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           nextItem.focus();
         }
       } else if ((ev.key === 'Enter' || ev.key === ' ') && currentItem) {
+        if (ev.defaultPrevented) {
+          return;
+        }
+        if (hasTag(currentItem, 'button') || hasTag(target, 'button')) {
+          return;
+        }
         if (target !== currentItem && isFromNestedInteractive(target, currentItem)) {
           return;
         }
@@ -904,9 +1033,13 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       }
       if (ev.key === 'Enter' || ev.key === ' ') {
         captureAction(rec, eventName);
-        // Non-native interactive elements (e.g. clickable card with role="button") need explicit activation
+        // Non-native interactive elements (e.g. clickable card, including inside a list) need explicit activation
         const tag = el.tagName.toLowerCase();
-        if (tag !== 'button' && tag !== 'a' && el.getAttribute('role') === 'button') {
+        if (
+          tag !== 'button' &&
+          tag !== 'a' &&
+          (el.getAttribute('data-as-interactive') === 'true' || el.getAttribute('role') === 'button')
+        ) {
           ev.preventDefault();
           if (isBlockedControl()) {
             rec.captured = null;
@@ -1006,6 +1139,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const summary = doc.createElement('div');
         summary.className = 'as-disclosure-summary';
         summary.setAttribute('role', 'button');
+        summary.setAttribute('data-as-interactive', 'true');
         summary.setAttribute('tabindex', '0');
         el.appendChild(summary);
         const content = doc.createElement('div');
@@ -1159,14 +1293,25 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const failedFill = doc.createElement('div');
         failedFill.className = 'as-progress-failed';
         track.appendChild(failedFill);
+        const limitMarker = doc.createElement('div');
+        limitMarker.className = 'as-progress-limit';
+        limitMarker.setAttribute('aria-hidden', 'true');
+        limitMarker.hidden = true;
+        track.appendChild(limitMarker);
         el.appendChild(track);
         const label = doc.createElement('span');
         label.className = 'as-progress-label';
         el.appendChild(label);
+        const partsWrap = doc.createElement('div');
+        partsWrap.className = 'as-progress-parts';
+        partsWrap.hidden = true;
+        el.appendChild(partsWrap);
         refs.track = track;
         refs.fill = fill;
         refs.failedFill = failedFill;
+        refs.limitMarker = limitMarker;
         refs.label = label;
+        refs.partsWrap = partsWrap;
         break;
       }
       case 'sparkline': {
@@ -1326,10 +1471,16 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       type,
       el,
       refs,
+      hasPatched: false,
       on: node.on,
       actionSignature: actionSignatureOf(node.on),
       actionChangedAt: 0,
       captured: null,
+      lastFireBlocked: false,
+      lastHref: null,
+      hrefChangedAt: 0,
+      capturedHref: null,
+      capturedHrefActive: false,
       lastPropValue: undefined,
       lastMarkdownKey: null,
       lastRawCode: '',
@@ -1337,6 +1488,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       overlayWasOpen: false,
       overlayReturnFocus: null,
       fieldAutoFocused: false,
+      fieldControlCleanup: null,
+      mediaRangeCleanup: null,
+      imageMarksCleanup: null,
+      emittedUnsupported: new Set<string>(),
       listSelected: [],
       listSelectionMode: 'none',
       listMovable: false,
@@ -1376,6 +1531,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         if (isFromNestedInteractive(ev.target, summary)) {
           return;
         }
+        if (ev.repeat) {
+          return;
+        }
         if (ev.key === 'Enter' || ev.key === ' ') {
           ev.preventDefault();
           toggle();
@@ -1391,7 +1549,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       const panel = refs.panel as HTMLElement;
       const onKey = (ev: KeyboardEvent) => {
         if (ev.key === 'Escape') {
+          if (panel.hidden) {
+            return;
+          }
           ev.preventDefault();
+          ev.stopPropagation();
           fireActions(rec, 'close', null, false);
           return;
         }
@@ -1434,8 +1596,14 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         }
       };
       const onChange = () => {
-        setAttrIfChanged(input, 'aria-checked', String(input.checked));
-        fireActions(rec, 'change', input.checked, true);
+        const nextChecked = input.checked;
+        setAttrIfChanged(input, 'aria-checked', String(nextChecked));
+        fireActions(rec, 'change', nextChecked, true);
+        if (rec.lastFireBlocked) {
+          const modelOn = rec.lastPropValue === true;
+          input.checked = modelOn;
+          setAttrIfChanged(input, 'aria-checked', String(modelOn));
+        }
       };
       el.addEventListener('pointerdown', onPointerDown);
       input.addEventListener('keydown', onKeyDown);
@@ -1494,7 +1662,72 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       rec.cleanup.push(() => copyBtn.removeEventListener('click', onCopy));
     } else if (type === 'table') {
       const table = refs.table as HTMLElement;
+      const getTableCell = (target: EventTarget | null): HTMLElement | null => {
+        const elTarget = getTargetElement(target);
+        if (!elTarget || typeof elTarget.closest !== 'function') return null;
+        const cell = elTarget.closest('td, th');
+        return isHtmlElementNode(cell) && table.contains(cell) ? cell : null;
+      };
+      const triggerSort = (th: HTMLElement) => {
+        if (th.getAttribute('data-as-sortable') !== 'true') return;
+        const colId = th.getAttribute('data-as-col-id');
+        if (colId === null) return;
+        const nextDir: 'up' | 'down' =
+          rec.tableSort && rec.tableSort.column === colId && rec.tableSort.direction === 'up'
+            ? 'down'
+            : 'up';
+        fireActions(rec, 'sort', { column: colId, direction: nextDir }, true);
+      };
+      const triggerCellPress = (cell: HTMLElement) => {
+        const rowEl = cell.parentElement;
+        if (!rowEl || !hasTag(rowEl, 'tr')) return;
+        const rowId = rowEl.getAttribute('data-as-row-id');
+        const colId = cell.getAttribute('data-as-col-id');
+        if (rowId === null || colId === null) return;
+        fireActions(rec, 'press', { row: rowId, column: colId }, true);
+      };
+      const onPointerDown = (ev: Event) => {
+        const cell = getTableCell(ev.target);
+        if (!cell) return;
+        if (cell.getAttribute('data-as-sortable') === 'true') {
+          captureAction(rec, 'sort');
+        } else if (cell.getAttribute('data-as-table-cell') === 'true') {
+          if (isFromNestedInteractive(ev.target, cell)) return;
+          captureAction(rec, 'press');
+        }
+      };
+      const onClick = (ev: MouseEvent) => {
+        const cell = getTableCell(ev.target);
+        if (!cell) return;
+        if (cell.getAttribute('data-as-sortable') === 'true') {
+          triggerSort(cell);
+        } else if (cell.getAttribute('data-as-table-cell') === 'true') {
+          if (isFromNestedInteractive(ev.target, cell)) return;
+          triggerCellPress(cell);
+        }
+      };
       const onKeyDown = (ev: KeyboardEvent) => {
+        if (isTextInputLike(ev.target)) {
+          return;
+        }
+        const cell = getTableCell(ev.target);
+        if (!cell) return;
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          if (ev.repeat) return;
+          if (cell.getAttribute('data-as-sortable') === 'true') {
+            ev.preventDefault();
+            captureAction(rec, 'sort');
+            triggerSort(cell);
+            return;
+          }
+          if (cell.getAttribute('data-as-table-cell') === 'true') {
+            if (isFromNestedInteractive(ev.target, cell)) return;
+            ev.preventDefault();
+            captureAction(rec, 'press');
+            triggerCellPress(cell);
+            return;
+          }
+        }
         if (
           ev.key !== 'ArrowRight' &&
           ev.key !== 'ArrowLeft' &&
@@ -1503,8 +1736,6 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         ) {
           return;
         }
-        const cell = (ev.target as HTMLElement | null)?.closest('td, th') as HTMLElement | null;
-        if (!cell) return;
         const row = cell.parentElement as HTMLTableRowElement | null;
         if (!row) return;
         const allRows = Array.from(table.querySelectorAll('tr'));
@@ -1522,13 +1753,20 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         }
         if (targetCell) {
           ev.preventDefault();
+          ev.stopPropagation();
           targetCell.setAttribute('tabindex', '0');
           cell.setAttribute('tabindex', '-1');
           targetCell.focus();
         }
       };
+      table.addEventListener('pointerdown', onPointerDown);
+      table.addEventListener('click', onClick);
       table.addEventListener('keydown', onKeyDown);
-      rec.cleanup.push(() => table.removeEventListener('keydown', onKeyDown));
+      rec.cleanup.push(() => {
+        table.removeEventListener('pointerdown', onPointerDown);
+        table.removeEventListener('click', onClick);
+        table.removeEventListener('keydown', onKeyDown);
+      });
     }
 
     records.set(node.key, rec);
@@ -1548,8 +1786,35 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
     let control: HTMLInputElement | HTMLTextAreaElement;
     let newlyCreated = false;
+    let swappedControl = false;
+    let swapWasFocused = false;
+    let savedSelStart: number | null = null;
+    let savedSelEnd: number | null = null;
+    let savedSelDir: 'forward' | 'backward' | 'none' | null = null;
+
+    if (props.rich === true) {
+      emitUnsupportedOnce(rec, 'field.rich');
+    }
+
     if (!existing || existing.tagName.toLowerCase() !== desiredTag) {
       const previousValue = existing ? existing.value : undefined;
+      swappedControl = existing !== undefined;
+      if (existing) {
+        swapWasFocused = getActiveElement() === existing;
+        if (swapWasFocused) {
+          try {
+            savedSelStart = existing.selectionStart;
+            savedSelEnd = existing.selectionEnd;
+            savedSelDir = existing.selectionDirection;
+          } catch {
+            // Input types like number/color do not expose selection range
+          }
+        }
+        if (rec.fieldControlCleanup) {
+          rec.fieldControlCleanup();
+          rec.fieldControlCleanup = null;
+        }
+      }
       newlyCreated = true;
       while (inputWrap.firstChild) {
         inputWrap.removeChild(inputWrap.firstChild);
@@ -1631,12 +1896,12 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       control.addEventListener('change', onChange);
       control.addEventListener('blur', onBlur);
       control.addEventListener('keydown', onKeyDown);
-      rec.cleanup.push(() => {
+      rec.fieldControlCleanup = () => {
         control.removeEventListener('input', onInput);
         control.removeEventListener('change', onChange);
         control.removeEventListener('blur', onBlur);
         control.removeEventListener('keydown', onKeyDown);
-      });
+      };
 
       // Seed newly created control with previous draft or incoming prop value
       if (previousValue !== undefined) {
@@ -1648,6 +1913,17 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
       inputWrap.appendChild(control);
       rec.refs.control = control;
+
+      if (swapWasFocused) {
+        control.focus();
+        if (savedSelStart !== null && savedSelEnd !== null) {
+          try {
+            control.setSelectionRange(savedSelStart, savedSelEnd, savedSelDir ?? undefined);
+          } catch {
+            // Ignore for input types that do not support setSelectionRange
+          }
+        }
+      }
     } else {
       control = existing;
       if (!isMultiline) {
@@ -1670,16 +1946,17 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     setAttrIfChanged(control, 'data-as-kind', kind);
     const labelText = resolveTextFromNode(node, '/name', node.name);
     const labelEl = rec.refs.label as HTMLLabelElement;
+    const placeholderText = resolveTextFromNode(node, '/props/placeholder', props.placeholder);
     if (labelText) {
       labelEl.hidden = false;
       setTextIfChanged(labelEl, labelText);
       setAttrIfChanged(control, 'aria-label', null);
     } else {
       labelEl.hidden = true;
-      setAttrIfChanged(control, 'aria-label', asString(props.placeholder, 'Input field'));
+      setAttrIfChanged(control, 'aria-label', placeholderText || 'Input field');
     }
 
-    setAttrIfChanged(control, 'placeholder', typeof props.placeholder === 'string' ? props.placeholder : null);
+    setAttrIfChanged(control, 'placeholder', placeholderText || null);
     setAttrIfChanged(control, 'dir', 'auto');
 
     if (kind === 'number') {
@@ -1691,7 +1968,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     const locked = props.locked === true || (!surfaceComplete && hasMutateAction(node.on));
     control.disabled = locked;
     const errorEl = rec.refs.errorEl as HTMLElement;
-    const errorMsg = typeof props.error === 'string' ? props.error : '';
+    const errorMsg = resolveTextFromNode(node, '/props/error', props.error);
     if (errorMsg) {
       errorEl.hidden = false;
       setTextIfChanged(errorEl, errorMsg);
@@ -1704,7 +1981,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     }
 
     const lockEl = rec.refs.lockEl as HTMLElement;
-    const reason = props.locked === true && typeof props.reason === 'string' ? props.reason : '';
+    const reason = props.locked === true ? resolveTextFromNode(node, '/props/reason', props.reason) : '';
     lockEl.hidden = !reason;
     if (reason) {
       setTextIfChanged(lockEl, reason);
@@ -1717,9 +1994,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       setAttrIfChanged(rec.el, 'data-as-mentions', null);
     }
 
-    // Critical: preserve typed text when the control is focused, and only record lastPropValue when applied
+    // Critical: preserve typed text when the control is focused or swapped across multiline
     const isFocused = getActiveElement() === control;
-    if (!isFocused && (newlyCreated || incomingValue !== rec.lastPropValue)) {
+    if (!isFocused && !swappedControl && (newlyCreated || incomingValue !== rec.lastPropValue)) {
       if (control.value !== incomingValue) {
         control.value = incomingValue;
       }
@@ -1729,10 +2006,14 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       }
     }
 
-    // Auto-focus once when `focus: true` is requested
+    // Auto-focus once when `focus: true` is requested, deferred until attached to DOM
     if (props.focus === true && !rec.fieldAutoFocused && !control.disabled) {
       rec.fieldAutoFocused = true;
-      control.focus();
+      scheduleFocus(() => {
+        if (control.isConnected && !control.disabled) {
+          control.focus();
+        }
+      });
     }
   };
 
@@ -1787,28 +2068,44 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       selectEl.disabled = locked;
       setAttrIfChanged(selectEl, 'aria-label', accessibleName);
 
-      // Reconcile option elements in place
-      const existingOpts = Array.from(selectEl.options);
+      // Reconcile option elements in place by option value/id (preserving selection by value even while focused)
+      const existingByVal = new Map<string, HTMLOptionElement>();
+      for (const optEl of Array.from(selectEl.options)) {
+        if (!existingByVal.has(optEl.value)) {
+          existingByVal.set(optEl.value, optEl);
+        }
+      }
       const isFocused = getActiveElement() === selectEl;
+      const desiredOpts: HTMLOptionElement[] = [];
       for (let i = 0; i < optionsList.length; i++) {
         const opt = optionsList[i]!;
         const id = asString(opt.id);
-        const label = asString(opt.label, id);
-        let optEl = existingOpts[i];
+        const label = resolveTextFromNode(node, `/props/options/${i}/label`, opt.label) || id;
+        let optEl = existingByVal.get(id);
+        const isNew = !optEl;
         if (!optEl) {
           optEl = doc.createElement('option');
-          selectEl.appendChild(optEl);
+          optEl.value = id;
         }
-        if (optEl.value !== id) optEl.value = id;
         setTextIfChanged(optEl, label);
         optEl.disabled = opt.locked === true;
         const shouldSelect = selected.includes(id);
-        if (optEl.selected !== shouldSelect && !isFocused) {
+        if (isNew || (!isFocused && optEl.selected !== shouldSelect)) {
           optEl.selected = shouldSelect;
         }
+        desiredOpts.push(optEl);
       }
-      while (selectEl.options.length > optionsList.length) {
-        selectEl.remove(selectEl.options.length - 1);
+      const desiredSet = new Set<Node>(desiredOpts);
+      for (const child of Array.from(selectEl.childNodes)) {
+        if (!desiredSet.has(child)) {
+          selectEl.removeChild(child);
+        }
+      }
+      for (let i = 0; i < desiredOpts.length; i++) {
+        const desired = desiredOpts[i]!;
+        if (selectEl.childNodes[i] !== desired) {
+          selectEl.insertBefore(desired, selectEl.childNodes[i] ?? null);
+        }
       }
     } else {
       // list / segments / cards view: reconcile buttons in place by option id
@@ -1828,18 +2125,19 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
       const existingById = new Map<string, HTMLButtonElement>();
       for (const child of Array.from(el.children)) {
-        if (child instanceof HTMLButtonElement) {
+        if (hasTag(child, 'button')) {
           const cid = child.getAttribute('data-as-option-id');
           if (cid !== null) {
-            existingById.set(cid, child);
+            existingById.set(cid, child as HTMLButtonElement);
           }
         }
       }
 
       const desiredBtns: HTMLButtonElement[] = [];
-      for (const opt of optionsList) {
+      for (let i = 0; i < optionsList.length; i++) {
+        const opt = optionsList[i]!;
         const id = asString(opt.id);
-        const label = asString(opt.label, id);
+        const label = resolveTextFromNode(node, `/props/options/${i}/label`, opt.label) || id;
         const isSelected = selected.includes(id);
         let btn = existingById.get(id);
         if (!btn) {
@@ -1916,7 +2214,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         setAttrIfChanged(el, 'data-as-align', typeof props.align === 'string' ? props.align : null);
         setAttrIfChanged(el, 'data-as-wrap', props.wrap === true ? 'true' : null);
         setAttrIfChanged(el, 'data-as-scroll', props.scroll === true ? 'true' : null);
-        setAttrIfChanged(el, 'aria-label', typeof node.name === 'string' ? node.name : null);
+        const stackName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(el, 'aria-label', stackName || null);
         reconcileChildren(el, node.children, seenKeys, rec);
         break;
       }
@@ -1935,7 +2234,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           el.style.setProperty('--as-grid-min', minPx);
           setAttrIfChanged(el, 'data-as-grid-mode', 'auto');
         }
-        setAttrIfChanged(el, 'aria-label', typeof node.name === 'string' ? node.name : null);
+        const gridName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(el, 'aria-label', gridName || null);
         reconcileChildren(el, node.children, seenKeys, rec);
         break;
       }
@@ -1948,11 +2248,15 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         rec.listSelectionMode = selectionMode;
         rec.listSelected = selectedArr;
         rec.listMovable = props.movable === true;
+        if (typeof props.dragGroup === 'string' && props.dragGroup.length > 0) {
+          emitUnsupportedOnce(rec, 'list.dragGroup');
+        }
 
         setAttrIfChanged(el, 'role', ariaRole);
         setAttrIfChanged(el, 'data-as-selection', selectionMode);
         setAttrIfChanged(el, 'data-as-movable', rec.listMovable ? 'true' : null);
-        setAttrIfChanged(el, 'aria-label', typeof node.name === 'string' ? node.name : null);
+        const listName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(el, 'aria-label', listName || null);
         if (selectionMode === 'many') {
           setAttrIfChanged(el, 'aria-multiselectable', 'true');
         } else {
@@ -1962,15 +2266,15 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const selectedIds = new Set(selectedArr);
         let hasZeroTabStop = false;
         const childEls: HTMLElement[] = [];
-        for (let i = 0; i < node.children.length; i++) {
-          const child = node.children[i]!;
-          const childEl = el.children[i] as HTMLElement | undefined;
-          if (!childEl) continue;
+        for (const child of node.children) {
+          const childRec = records.get(child.key);
+          const childEl = childRec?.el;
+          if (!childEl || childEl.parentElement !== el) continue;
           childEls.push(childEl);
           const rowId = child.row?.id ?? child.key;
           setAttrIfChanged(childEl, 'data-as-row-id', rowId);
           // Do not overwrite native <button> role with a generic listitem role
-          const isNativeButton = childEl.tagName.toLowerCase() === 'button';
+          const isNativeButton = hasTag(childEl, 'button');
           if (!isNativeButton) {
             if (ariaRole === 'tree') {
               setAttrIfChanged(childEl, 'role', 'treeitem');
@@ -2001,13 +2305,16 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const selected = props.selected === true;
         setAttrIfChanged(el, 'data-as-selected', selected ? 'true' : null);
         setAttrIfChanged(el, 'data-as-tone', normalizeTone(props.tone));
-        setAttrIfChanged(el, 'aria-label', typeof node.name === 'string' ? node.name : null);
+        const cardName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(el, 'aria-label', cardName || null);
         if (rec.on?.press) {
           setAttrIfChanged(el, 'role', 'button');
+          setAttrIfChanged(el, 'data-as-interactive', 'true');
           setAttrIfChanged(el, 'tabindex', '0');
           setAttrIfChanged(el, 'aria-pressed', selected ? 'true' : 'false');
         } else {
           setAttrIfChanged(el, 'role', null);
+          setAttrIfChanged(el, 'data-as-interactive', null);
           setAttrIfChanged(el, 'tabindex', null);
           setAttrIfChanged(el, 'aria-pressed', null);
         }
@@ -2015,7 +2322,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         break;
       }
       case 'group': {
-        const label = typeof props.label === 'string' ? props.label : typeof node.name === 'string' ? node.name : '';
+        const label =
+          resolveTextFromNode(node, '/props/label', props.label) ||
+          resolveTextFromNode(node, '/name', node.name);
         const heading = rec.refs.heading as HTMLElement | undefined;
         if (heading) {
           heading.hidden = !label;
@@ -2036,23 +2345,24 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const activeId = asString(props.active, items[0] ? asString(items[0].id) : '');
         const tablist = rec.refs.tablist as HTMLElement;
         const panels = rec.refs.panels as HTMLElement;
-        setAttrIfChanged(tablist, 'aria-label', typeof node.name === 'string' ? node.name : 'Tabs');
+        const tabsName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(tablist, 'aria-label', tabsName || 'Tabs');
 
         // Reconcile tab buttons in place by item id so focus is preserved across updates
         const existingTabs = new Map<string, HTMLButtonElement>();
         for (const child of Array.from(tablist.children)) {
-          if (child instanceof HTMLButtonElement) {
+          if (hasTag(child, 'button')) {
             const tid = child.getAttribute('data-as-tab-id');
             if (tid !== null) {
-              existingTabs.set(tid, child);
+              existingTabs.set(tid, child as HTMLButtonElement);
             }
           }
         }
 
         const desiredTabs: HTMLButtonElement[] = [];
-        items.forEach((item) => {
+        items.forEach((item, idx) => {
           const id = asString(item.id);
-          const label = asString(item.label, id);
+          const label = resolveTextFromNode(node, `/props/items/${idx}/label`, item.label) || id;
           const isActive = id === activeId;
           const tabDomId = makeScopedId('tab', `${node.key}_${id}`);
           const panelDomId = makeScopedId('panel', `${node.key}_${id}`);
@@ -2064,14 +2374,18 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
             btn.className = 'as-tab';
             btn.setAttribute('role', 'tab');
             btn.setAttribute('data-as-tab-id', id);
+            const onPointerDown = () => {
+              captureAction(rec, 'change');
+            };
             const onClick = () => {
-              fireActions(rec, 'change', id, false);
+              fireActions(rec, 'change', id, true);
             };
             const onKeyDown = (ev: KeyboardEvent) => {
               if (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft' || ev.key === 'Home' || ev.key === 'End') {
                 ev.preventDefault();
+                ev.stopPropagation();
                 const allTabs = Array.from(tablist.children).filter(
-                  (c): c is HTMLElement => c instanceof HTMLElement,
+                  (c): c is HTMLElement => isHtmlElementNode(c),
                 );
                 if (allTabs.length === 0) return;
                 const curIdx = allTabs.indexOf(btn!);
@@ -2088,14 +2402,20 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
                   targetTab.focus();
                   const targetId = targetTab.getAttribute('data-as-tab-id');
                   if (targetId !== null) {
-                    fireActions(rec, 'change', targetId, false);
+                    captureAction(rec, 'change');
+                    fireActions(rec, 'change', targetId, true);
                   }
                 }
+              } else if (ev.key === 'Enter' || ev.key === ' ') {
+                if (ev.repeat) return;
+                captureAction(rec, 'change');
               }
             };
+            btn.addEventListener('pointerdown', onPointerDown);
             btn.addEventListener('click', onClick);
             btn.addEventListener('keydown', onKeyDown);
             rec.tabCleanup.push(() => {
+              btn?.removeEventListener('pointerdown', onPointerDown);
               btn?.removeEventListener('click', onClick);
               btn?.removeEventListener('keydown', onKeyDown);
             });
@@ -2124,14 +2444,20 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         }
 
         reconcileChildren(panels, node.children, seenKeys, rec);
-        Array.from(panels.children).forEach((child, idx) => {
-          const item = items[idx];
-          const itemId = item ? asString(item.id) : String(idx);
-          const isActive = item ? itemId === activeId : idx === 0;
-          setAttrIfChanged(child, 'role', 'tabpanel');
-          setAttrIfChanged(child, 'id', makeScopedId('panel', `${node.key}_${itemId}`));
-          setAttrIfChanged(child, 'aria-labelledby', makeScopedId('tab', `${node.key}_${itemId}`));
-          (child as HTMLElement).hidden = !isActive;
+        node.children.forEach((childNode, idx) => {
+          const childEl = records.get(childNode.key)?.el;
+          if (!childEl || childEl.parentElement !== panels) return;
+          const matchedItem =
+            items.find((it) => {
+              const id = asString(it.id);
+              return id === childNode.key || id === childNode.row?.id;
+            }) ?? items[idx];
+          const itemId = matchedItem ? asString(matchedItem.id) : childNode.key;
+          const isActive = matchedItem ? itemId === activeId : idx === 0;
+          setAttrIfChanged(childEl, 'role', 'tabpanel');
+          setAttrIfChanged(childEl, 'id', makeScopedId('panel', `${node.key}_${itemId}`));
+          setAttrIfChanged(childEl, 'aria-labelledby', makeScopedId('tab', `${node.key}_${itemId}`));
+          childEl.hidden = !isActive;
         });
         break;
       }
@@ -2145,7 +2471,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           content.hidden = !propOpen;
           rec.disclosureLastPropOpen = propOpen;
         }
-        setAttrIfChanged(summary, 'aria-label', typeof node.name === 'string' ? node.name : null);
+        const disclosureName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(summary, 'aria-label', disclosureName || null);
         const firstChild = node.children[0];
         const restChildren = node.children.slice(1);
         reconcileChildren(summary, firstChild ? [firstChild] : [], seenKeys, rec);
@@ -2167,7 +2494,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           setAttrIfChanged(panel, 'aria-modal', null);
           setAttrIfChanged(panel, 'tabindex', null);
         }
-        setAttrIfChanged(panel, 'aria-label', typeof node.name === 'string' ? node.name : kind);
+        const overlayName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(panel, 'aria-label', overlayName || kind);
         const wasOpen = rec.overlayWasOpen;
         panel.hidden = !open;
         const firstChild = node.children[0];
@@ -2177,15 +2505,18 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         if (kind === 'dialog') {
           if (open && !wasOpen) {
             const prev = getActiveElement();
-            rec.overlayReturnFocus = prev instanceof HTMLElement ? prev : null;
-            const focusables = Array.from(panel.querySelectorAll('*')).filter((c) =>
-              isInteractiveSelector(c, panel),
-            ) as HTMLElement[];
-            if (focusables.length > 0) {
-              focusables[0]!.focus();
-            } else {
-              panel.focus();
-            }
+            rec.overlayReturnFocus = isHtmlElementNode(prev) ? prev : null;
+            scheduleFocus(() => {
+              if (!panel.isConnected || panel.hidden) return;
+              const focusables = Array.from(panel.querySelectorAll('*')).filter((c) =>
+                isInteractiveSelector(c, panel),
+              ) as HTMLElement[];
+              if (focusables.length > 0) {
+                focusables[0]!.focus();
+              } else {
+                panel.focus();
+              }
+            });
           } else if (!open && wasOpen) {
             const ret = rec.overlayReturnFocus;
             rec.overlayReturnFocus = null;
@@ -2247,6 +2578,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         langEl.hidden = !lang;
         copyBtn.hidden = props.copyable !== true;
         setAttrIfChanged(pre, 'data-as-wrap', props.wrap === true ? 'true' : null);
+        if (props.ansi === true) {
+          emitUnsupportedOnce(rec, 'code.ansi');
+        }
         setAttrIfChanged(codeEl, 'data-language', lang || null);
         setTextIfChanged(codeEl, revealBidiControls(raw));
         break;
@@ -2258,19 +2592,28 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const fit = asString(props.fit, 'contain');
         const ratio = typeof props.ratio === 'number' && Number.isFinite(props.ratio) && props.ratio > 0 ? props.ratio : null;
         const marks = Array.isArray(props.marks) ? props.marks.map(asRecord) : [];
-        const sig = JSON.stringify({ safeUrl, alt, fit, ratio, region: props.region ?? null, marks });
+        const regionObj = props.region ? asRecord(props.region) : null;
+        const markLabels = marks.map((m, idx) =>
+          resolveTextFromNode(node, `/props/marks/${idx}/label`, m.label) || asString(m.id),
+        );
+        const sig = JSON.stringify({ safeUrl, alt, fit, ratio, region: regionObj, marks, markLabels });
 
         if (ratio !== null) {
           frame.style.aspectRatio = String(ratio);
         } else {
           frame.style.removeProperty('aspect-ratio');
         }
-        setAttrIfChanged(frame, 'data-as-region', props.region ? 'true' : null);
+        setAttrIfChanged(frame, 'data-as-region', regionObj ? 'true' : null);
 
         if (rec.imageSignature === sig) {
           break;
         }
         rec.imageSignature = sig;
+
+        if (rec.imageMarksCleanup) {
+          rec.imageMarksCleanup();
+          rec.imageMarksCleanup = null;
+        }
 
         if (safeUrl) {
           let img = rec.refs.img as HTMLImageElement | undefined;
@@ -2289,7 +2632,48 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           setAttrIfChanged(img, 'alt', alt);
           setAttrIfChanged(img, 'data-as-fit', fit);
 
-          // Render interactive image marks if present
+          // Render region overlay / crop indicator if present
+          let regionEl = rec.refs.regionEl as HTMLElement | undefined;
+          if (regionObj && typeof regionObj.kind === 'string') {
+            if (!regionEl || regionEl.parentElement !== frame) {
+              regionEl = doc.createElement('div');
+              regionEl.className = 'as-image-region';
+              regionEl.setAttribute('aria-hidden', 'true');
+              frame.appendChild(regionEl);
+              rec.refs.regionEl = regionEl;
+            }
+            const rKind = regionObj.kind;
+            setAttrIfChanged(regionEl, 'data-as-region-kind', rKind);
+            if (rKind === 'box') {
+              const x = clamp01(asNumber(regionObj.x, 0)) * 100;
+              const y = clamp01(asNumber(regionObj.y, 0)) * 100;
+              const w = clamp01(asNumber(regionObj.w, 1)) * 100;
+              const h = clamp01(asNumber(regionObj.h, 1)) * 100;
+              regionEl.style.left = `${x}%`;
+              regionEl.style.top = `${y}%`;
+              regionEl.style.width = `${w}%`;
+              regionEl.style.height = `${h}%`;
+              img.style.objectPosition = `${x + w / 2}% ${y + h / 2}%`;
+            } else if (rKind === 'point') {
+              const x = clamp01(asNumber(regionObj.x, 0.5)) * 100;
+              const y = clamp01(asNumber(regionObj.y, 0.5)) * 100;
+              regionEl.style.left = `${x}%`;
+              regionEl.style.top = `${y}%`;
+              regionEl.style.width = '12px';
+              regionEl.style.height = '12px';
+              img.style.objectPosition = `${x}% ${y}%`;
+            } else {
+              emitUnsupportedOnce(rec, `image.region.${rKind}`);
+            }
+          } else if (regionEl) {
+            regionEl.remove();
+            delete rec.refs.regionEl;
+            img.style.removeProperty('object-position');
+          } else {
+            img.style.removeProperty('object-position');
+          }
+
+          // Render interactive image marks with swap guard and place positioning
           let marksLayer = rec.refs.marksLayer as HTMLElement | undefined;
           if (marks.length > 0) {
             if (!marksLayer || marksLayer.parentElement !== frame) {
@@ -2299,9 +2683,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
               rec.refs.marksLayer = marksLayer;
             }
             while (marksLayer.firstChild) marksLayer.removeChild(marksLayer.firstChild);
-            for (const m of marks) {
+            const markDisposers: (() => void)[] = [];
+            for (let idx = 0; idx < marks.length; idx++) {
+              const m = marks[idx]!;
               const mid = asString(m.id);
-              const mlabel = asString(m.label, mid);
+              const mlabel = markLabels[idx] || mid;
               const mbtn = doc.createElement('button');
               mbtn.type = 'button';
               mbtn.className = 'as-image-mark';
@@ -2313,17 +2699,57 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
               }
               mbtn.setAttribute('aria-label', mlabel);
               mbtn.textContent = mlabel;
-              mbtn.addEventListener('click', () => {
-                fireActions(rec, 'mark', mid, false);
+
+              const place = m.place ? asRecord(m.place) : null;
+              if (place && place.kind === 'region') {
+                const shape = asRecord(place.shape);
+                if (shape.kind === 'point') {
+                  mbtn.style.left = `${clamp01(asNumber(shape.x, 0)) * 100}%`;
+                  mbtn.style.top = `${clamp01(asNumber(shape.y, 0)) * 100}%`;
+                  mbtn.setAttribute('data-as-place-kind', 'region:point');
+                } else if (shape.kind === 'box') {
+                  mbtn.style.left = `${clamp01(asNumber(shape.x, 0)) * 100}%`;
+                  mbtn.style.top = `${clamp01(asNumber(shape.y, 0)) * 100}%`;
+                  mbtn.style.width = `${clamp01(asNumber(shape.w, 0)) * 100}%`;
+                  mbtn.style.height = `${clamp01(asNumber(shape.h, 0)) * 100}%`;
+                  mbtn.setAttribute('data-as-place-kind', 'region:box');
+                } else if (typeof shape.kind === 'string') {
+                  emitUnsupportedOnce(rec, `image.mark.place.shape.${shape.kind}`);
+                }
+              } else if (place && typeof place.kind === 'string' && place.kind !== 'whole') {
+                emitUnsupportedOnce(rec, `image.mark.place.${place.kind}`);
+              }
+
+              const onPointerDown = () => captureAction(rec, 'mark');
+              const onKeyDown = (ev: KeyboardEvent) => {
+                if (ev.repeat) return;
+                if (ev.key === 'Enter' || ev.key === ' ') {
+                  captureAction(rec, 'mark');
+                }
+              };
+              const onClick = () => {
+                fireActions(rec, 'mark', mid, true);
+              };
+              mbtn.addEventListener('pointerdown', onPointerDown);
+              mbtn.addEventListener('keydown', onKeyDown);
+              mbtn.addEventListener('click', onClick);
+              markDisposers.push(() => {
+                mbtn.removeEventListener('pointerdown', onPointerDown);
+                mbtn.removeEventListener('keydown', onKeyDown);
+                mbtn.removeEventListener('click', onClick);
               });
               marksLayer.appendChild(mbtn);
             }
+            rec.imageMarksCleanup = () => {
+              for (const fn of markDisposers) fn();
+            };
           } else if (marksLayer) {
             marksLayer.remove();
             delete rec.refs.marksLayer;
           }
         } else {
           delete rec.refs.img;
+          delete rec.refs.regionEl;
           delete rec.refs.marksLayer;
           while (frame.firstChild) {
             frame.removeChild(frame.firstChild);
@@ -2361,7 +2787,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           }
           rec.lastPropValue = iconName;
         }
-        const label = typeof node.name === 'string' ? node.name : null;
+        const label = resolveTextFromNode(node, '/name', node.name) || null;
         setAttrIfChanged(el, 'aria-label', label);
         setAttrIfChanged(el, 'aria-hidden', label ? null : 'true');
         if (label) {
@@ -2380,8 +2806,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           ? resolveSafeMediaUrl(props.captions, options.imagePolicy)
           : null;
         const rangeObj = props.range ? asRecord(props.range) : null;
-        const rangeStart = rangeObj && typeof rangeObj.start === 'number' ? rangeObj.start : null;
-        const rangeEnd = rangeObj && typeof rangeObj.end === 'number' ? rangeObj.end : null;
+        const rangeStart = rangeObj && typeof rangeObj.start === 'number' && Number.isFinite(rangeObj.start) ? rangeObj.start : null;
+        const rangeEnd = rangeObj && typeof rangeObj.end === 'number' && Number.isFinite(rangeObj.end) ? rangeObj.end : null;
         const label = resolveTextFromNode(node, '/name', node.name) || (kind === 'audio' ? 'Audio' : 'Video');
         const sig = JSON.stringify({ kind, safeUrl, safePoster, safeCaptions, rangeStart, rangeEnd, label });
 
@@ -2389,6 +2815,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           break;
         }
         rec.mediaSignature = sig;
+
+        if (rec.mediaRangeCleanup) {
+          rec.mediaRangeCleanup();
+          rec.mediaRangeCleanup = null;
+        }
 
         if (safeUrl) {
           let mediaEl = rec.refs.mediaEl as HTMLMediaElement | undefined;
@@ -2411,6 +2842,36 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           }
           setAttrIfChanged(mediaEl, 'data-as-range-start', rangeStart !== null ? String(rangeStart) : null);
           setAttrIfChanged(mediaEl, 'data-as-range-end', rangeEnd !== null ? String(rangeEnd) : null);
+
+          if (rangeStart !== null || rangeEnd !== null) {
+            const startSec = rangeStart !== null ? Math.max(0, rangeStart / 1000) : 0;
+            const endSec = rangeEnd !== null ? Math.max(startSec, rangeEnd / 1000) : null;
+            try {
+              mediaEl.currentTime = startSec;
+            } catch {
+              // Some environments disallow setting currentTime before loadedmetadata
+            }
+            const onLoadedMetadata = () => {
+              if (rangeStart !== null && mediaEl!.currentTime < startSec) {
+                mediaEl!.currentTime = startSec;
+              }
+            };
+            const onTimeUpdate = () => {
+              if (endSec !== null && mediaEl!.currentTime >= endSec) {
+                if (typeof mediaEl!.pause === 'function') {
+                  mediaEl!.pause();
+                }
+                mediaEl!.currentTime = endSec;
+              }
+            };
+            mediaEl.addEventListener('loadedmetadata', onLoadedMetadata);
+            mediaEl.addEventListener('timeupdate', onTimeUpdate);
+            rec.mediaRangeCleanup = () => {
+              mediaEl?.removeEventListener('loadedmetadata', onLoadedMetadata);
+              mediaEl?.removeEventListener('timeupdate', onTimeUpdate);
+            };
+          }
+
           // Reconcile captions track
           const existingTrack = mediaEl.querySelector('track[kind="captions"]');
           if (safeCaptions) {
@@ -2453,7 +2914,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         break;
       }
       case 'status': {
-        const meta = resolveStatusMeta(props.kind, props.value, props.text, props.tone);
+        const resolvedCustomText = resolveTextFromNode(node, '/props/text', props.text);
+        const meta = resolveStatusMeta(props.kind, props.value, resolvedCustomText || props.text, props.tone);
         setAttrIfChanged(el, 'role', node.announce ? 'status' : null);
         setAttrIfChanged(el, 'data-as-tone', meta.tone);
         setAttrIfChanged(el, 'data-as-status-value', asString(props.value));
@@ -2517,6 +2979,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           resolveTextFromNode(node, '/props/label', props.label) || asString(props.href);
         const label = revealBidiControls(rawLabel);
         const safeHref = resolveSafeLinkUrl(props.href);
+        if (rec.lastHref !== null && rec.lastHref !== (safeHref ?? null)) {
+          rec.hrefChangedAt = Date.now();
+        }
+        rec.lastHref = safeHref ?? null;
         if (safeHref) {
           let anchor = rec.refs.anchor as HTMLAnchorElement | undefined;
           if (!anchor) {
@@ -2524,22 +2990,62 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
             anchor = doc.createElement('a');
             anchor.className = 'as-link';
             anchor.setAttribute('rel', 'noopener noreferrer');
-            const onPointerDown = () => captureAction(rec, 'open');
+            const captureLinkPress = () => {
+              captureAction(rec, 'open');
+              rec.capturedHref = anchor!.getAttribute('href');
+              rec.capturedHrefActive = true;
+            };
+            const onPointerDown = () => captureLinkPress();
             const onKeyDown = (ev: KeyboardEvent) => {
               if (ev.repeat) return;
               if (ev.key === 'Enter' || ev.key === ' ') {
-                captureAction(rec, 'open');
+                captureLinkPress();
               }
             };
             const onClick = (ev: MouseEvent) => {
               const currentHref = anchor!.getAttribute('href');
-              const hadCaptured = rec.captured !== null && rec.captured.active && rec.captured.eventName === 'open';
-              const actionSwapped = hadCaptured && rec.captured!.signature !== rec.actionSignature;
-              if (actionSwapped) {
+              const hadCapturedHref = rec.capturedHrefActive;
+              const capturedHref = rec.capturedHref;
+              rec.capturedHrefActive = false;
+              rec.capturedHref = null;
+
+              const hadCapturedAction =
+                rec.captured !== null && rec.captured.active && rec.captured.eventName === 'open';
+              const actionSwapped =
+                hadCapturedAction && rec.captured!.signature !== rec.actionSignature;
+              const hrefSwapped = hadCapturedHref && capturedHref !== currentHref;
+
+              if (actionSwapped || hrefSwapped) {
                 ev.preventDefault();
-                fireActions(rec, 'open', null, true);
+                if (actionSwapped) {
+                  fireActions(rec, 'open', null, true);
+                } else {
+                  rec.captured = null;
+                  emitDiagnostic({
+                    code: 'action_swapped',
+                    nodeKey: rec.key,
+                    detail: 'Link href changed before release.',
+                  });
+                }
                 return;
               }
+
+              const cooldown = options.actionSwapCooldownMs ?? 250;
+              const actionCooling =
+                cooldown > 0 && rec.actionChangedAt > 0 && Date.now() - rec.actionChangedAt < cooldown;
+              const hrefCooling =
+                cooldown > 0 && rec.hrefChangedAt > 0 && Date.now() - rec.hrefChangedAt < cooldown;
+              if (actionCooling || hrefCooling) {
+                ev.preventDefault();
+                rec.captured = null;
+                emitDiagnostic({
+                  code: 'action_cooldown',
+                  nodeKey: rec.key,
+                  detail: 'Link navigation ignored during swap cooldown.',
+                });
+                return;
+              }
+
               if (options.onOpenLink && currentHref) {
                 ev.preventDefault();
                 options.onOpenLink(currentHref, node.key);
@@ -2598,25 +3104,55 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           parts.push(`${failed} failed`);
         }
         const label = parts.join(', ');
+        const progressName = resolveTextFromNode(node, '/name', node.name);
         setAttrIfChanged(el, 'aria-valuemin', '0');
         setAttrIfChanged(el, 'aria-valuemax', String(safeTotal));
         setAttrIfChanged(el, 'aria-valuenow', String(done));
-        setAttrIfChanged(el, 'aria-label', asString(node.name, label));
+        setAttrIfChanged(el, 'aria-label', progressName || label);
         (rec.refs.fill as HTMLElement).style.width = `${donePct}%`;
         (rec.refs.failedFill as HTMLElement).style.width = `${failedPct}%`;
+
+        const limitMarker = rec.refs.limitMarker as HTMLElement | undefined;
         if (typeof props.limit === 'number' && Number.isFinite(props.limit)) {
           setAttrIfChanged(el, 'data-as-limit', String(props.limit));
           const limitPct = Math.min(100, Math.max(0, (props.limit / safeTotal) * 100));
           (rec.refs.track as HTMLElement).style.setProperty('--as-progress-limit', `${limitPct}%`);
+          if (limitMarker) {
+            limitMarker.hidden = false;
+            limitMarker.style.left = `${limitPct}%`;
+          }
         } else {
           setAttrIfChanged(el, 'data-as-limit', null);
           (rec.refs.track as HTMLElement).style.removeProperty('--as-progress-limit');
+          if (limitMarker) {
+            limitMarker.hidden = true;
+          }
         }
+
         const rawParts = Array.isArray(props.parts) ? props.parts.map(asRecord) : [];
+        const partsWrap = rec.refs.partsWrap as HTMLElement | undefined;
         if (rawParts.length > 0) {
           setAttrIfChanged(el, 'data-as-parts', String(rawParts.length));
+          if (partsWrap) {
+            partsWrap.hidden = false;
+            while (partsWrap.firstChild) partsWrap.removeChild(partsWrap.firstChild);
+            rawParts.forEach((p, idx) => {
+              const pid = asString(p.id, String(idx));
+              const plabel = resolveTextFromNode(node, `/props/parts/${idx}/label`, p.label) || pid;
+              const pval = asNumber(p.value, 0);
+              const chip = doc.createElement('span');
+              chip.className = 'as-progress-part';
+              chip.setAttribute('data-as-part-id', pid);
+              chip.textContent = `${plabel}: ${pval}${unit ? ` ${unit}` : ''}`;
+              partsWrap.appendChild(chip);
+            });
+          }
         } else {
           setAttrIfChanged(el, 'data-as-parts', null);
+          if (partsWrap) {
+            partsWrap.hidden = true;
+            while (partsWrap.firstChild) partsWrap.removeChild(partsWrap.firstChild);
+          }
         }
         setTextIfChanged(rec.refs.label as Element, label);
         break;
@@ -2632,22 +3168,32 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           values.length > 0
             ? `${values.length} points, latest ${values[values.length - 1]}${unit ? ` ${unit}` : ''}`
             : 'No data';
-        setAttrIfChanged(el, 'aria-label', asString(node.name, summary));
+        const sparkName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(el, 'aria-label', sparkName || summary);
         const polyline = rec.refs.polyline as SVGPolylineElement;
         if (values.length === 0) {
           setAttrIfChanged(polyline, 'points', '');
         } else {
-          const min = Math.min(...values);
-          const max = Math.max(...values);
+          let min = values[0]!;
+          let max = values[0]!;
+          for (let i = 1; i < values.length; i++) {
+            const v = values[i]!;
+            if (v < min) min = v;
+            if (v > max) max = v;
+          }
           const span = max - min || 1;
-          const pts = values
-            .map((v, i) => {
-              const x = values.length === 1 ? 50 : (i / (values.length - 1)) * 100;
-              const y = 20 - ((v - min) / span) * 16;
-              return `${x.toFixed(1)},${y.toFixed(1)}`;
-            })
-            .join(' ');
-          setAttrIfChanged(polyline, 'points', pts);
+          const maxPoints = 512;
+          const step = values.length > maxPoints ? (values.length - 1) / (maxPoints - 1) : 1;
+          const count = values.length > maxPoints ? maxPoints : values.length;
+          const ptsArr = new Array<string>(count);
+          for (let k = 0; k < count; k++) {
+            const idx = values.length > maxPoints ? Math.round(k * step) : k;
+            const v = values[idx]!;
+            const x = count === 1 ? 50 : (k / (count - 1)) * 100;
+            const y = 20 - ((v - min) / span) * 16;
+            ptsArr[k] = `${x.toFixed(1)},${y.toFixed(1)}`;
+          }
+          setAttrIfChanged(polyline, 'points', ptsArr.join(' '));
         }
         break;
       }
@@ -2662,9 +3208,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const thead = rec.refs.thead as HTMLElement;
         const tbody = rec.refs.tbody as HTMLElement;
         const table = rec.refs.table as HTMLElement;
-        setAttrIfChanged(table, 'aria-label', typeof node.name === 'string' ? node.name : 'Data table');
+        const tableName = resolveTextFromNode(node, '/name', node.name);
+        setAttrIfChanged(table, 'aria-label', tableName || 'Data table');
 
-        // Reconcile thead row and column <th> elements in place by column id
+        // Reconcile thead row and column <th> elements in place by column id (delegated listeners on <table>)
         let headRow = thead.firstElementChild as HTMLTableRowElement | null;
         if (!headRow) {
           headRow = doc.createElement('tr');
@@ -2672,60 +3219,30 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         }
         const existingThById = new Map<string, HTMLTableCellElement>();
         for (const cell of Array.from(headRow.children)) {
-          if (cell instanceof HTMLTableCellElement) {
+          if (hasTag(cell, 'th') || hasTag(cell, 'td')) {
             const cid = cell.getAttribute('data-as-col-id');
             if (cid !== null) {
-              existingThById.set(cid, cell);
+              existingThById.set(cid, cell as HTMLTableCellElement);
             }
           }
         }
         const desiredThs: HTMLTableCellElement[] = [];
-        for (const col of columns) {
+        let hasSortableCol = false;
+        columns.forEach((col, colIdx) => {
           const colId = asString(col.id);
-          const colLabel = asString(col.label, colId);
+          const colLabel = resolveTextFromNode(node, `/props/columns/${colIdx}/label`, col.label) || colId;
           const sortable = col.sortable === true;
+          if (sortable) hasSortableCol = true;
           let th = existingThById.get(colId);
           if (!th) {
             th = doc.createElement('th');
             th.scope = 'col';
             th.setAttribute('data-as-col-id', colId);
-            const triggerSort = () => {
-              if (th!.getAttribute('data-as-sortable') !== 'true') return;
-              const nextDir: 'up' | 'down' =
-                rec.tableSort && rec.tableSort.column === colId && rec.tableSort.direction === 'up'
-                  ? 'down'
-                  : 'up';
-              fireActions(rec, 'sort', { column: colId, direction: nextDir }, true);
-            };
-            const onPointerDown = () => {
-              if (th!.getAttribute('data-as-sortable') === 'true') {
-                captureAction(rec, 'sort');
-              }
-            };
-            const onKeyDown = (ev: KeyboardEvent) => {
-              if (th!.getAttribute('data-as-sortable') !== 'true') return;
-              if (ev.repeat) return;
-              if (ev.key === 'Enter' || ev.key === ' ') {
-                ev.preventDefault();
-                captureAction(rec, 'sort');
-                triggerSort();
-              }
-            };
-            const onClick = () => {
-              triggerSort();
-            };
-            th.addEventListener('pointerdown', onPointerDown);
-            th.addEventListener('keydown', onKeyDown);
-            th.addEventListener('click', onClick);
-            rec.tableCleanup.push(() => {
-              th?.removeEventListener('pointerdown', onPointerDown);
-              th?.removeEventListener('keydown', onKeyDown);
-              th?.removeEventListener('click', onClick);
-            });
           }
           setTextIfChanged(th, colLabel);
           setAttrIfChanged(th, 'data-as-align', col.align === 'end' ? 'end' : null);
           setAttrIfChanged(th, 'data-as-sortable', sortable ? 'true' : null);
+          setAttrIfChanged(th, 'data-as-interactive', sortable ? 'true' : null);
           if (sortable) {
             setAttrIfChanged(th, 'tabindex', '0');
             if (th.className !== 'as-table-sortable') th.className = 'as-table-sortable';
@@ -2738,7 +3255,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
             setAttrIfChanged(th, 'aria-sort', null);
           }
           desiredThs.push(th);
-        }
+        });
         const desiredThSet = new Set<Node>(desiredThs);
         for (const child of Array.from(headRow.childNodes)) {
           if (!desiredThSet.has(child)) headRow.removeChild(child);
@@ -2751,17 +3268,20 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         }
 
         // Reconcile tbody: either data `rows` OR child rows (`node.children`)
+        const isPressableTable = Boolean(rec.on?.press);
         if (rows.length > 0 || node.children.length === 0) {
           const existingTrById = new Map<string, HTMLTableRowElement>();
           for (const child of Array.from(tbody.children)) {
-            if (child instanceof HTMLTableRowElement) {
+            if (hasTag(child, 'tr')) {
               const rid = child.getAttribute('data-as-row-id');
               if (rid !== null) {
-                existingTrById.set(rid, child);
+                existingTrById.set(rid, child as HTMLTableRowElement);
               }
             }
           }
           const desiredTrs: HTMLTableRowElement[] = [];
+          let firstCell: HTMLTableCellElement | null = null;
+          let hasZeroCellTabStop = false;
           for (const row of rows) {
             const rowId = asString(row.id);
             let tr = existingTrById.get(rowId);
@@ -2773,9 +3293,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
             const cells = asRecord(row.cells);
             const existingCellByCol = new Map<string, HTMLTableCellElement>();
             for (const cell of Array.from(tr.children)) {
-              if (cell instanceof HTMLTableCellElement) {
+              if (hasTag(cell, 'th') || hasTag(cell, 'td')) {
                 const cid = cell.getAttribute('data-as-col-id');
-                if (cid !== null) existingCellByCol.set(cid, cell);
+                if (cid !== null) existingCellByCol.set(cid, cell as HTMLTableCellElement);
               }
             }
             const desiredCells: HTMLTableCellElement[] = [];
@@ -2786,34 +3306,18 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
               if (!cell || cell.tagName.toLowerCase() !== desiredTag) {
                 cell = doc.createElement(desiredTag) as HTMLTableCellElement;
                 cell.setAttribute('data-as-col-id', colId);
+                cell.setAttribute('data-as-table-cell', 'true');
                 cell.setAttribute('tabindex', '-1');
                 cell.setAttribute('dir', 'auto');
                 if (cIdx === 0) {
                   cell.setAttribute('scope', 'row');
                 }
-                const onPointerDown = () => captureAction(rec, 'press');
-                const onKeyDown = (ev: KeyboardEvent) => {
-                  if (ev.repeat) return;
-                  if (ev.key === 'Enter' || ev.key === ' ') {
-                    ev.preventDefault();
-                    captureAction(rec, 'press');
-                    fireActions(rec, 'press', { row: rowId, column: colId }, true);
-                  }
-                };
-                const onClick = () => {
-                  fireActions(rec, 'press', { row: rowId, column: colId }, true);
-                };
-                cell.addEventListener('pointerdown', onPointerDown);
-                cell.addEventListener('keydown', onKeyDown);
-                cell.addEventListener('click', onClick);
-                rec.tableCleanup.push(() => {
-                  cell?.removeEventListener('pointerdown', onPointerDown);
-                  cell?.removeEventListener('keydown', onKeyDown);
-                  cell?.removeEventListener('click', onClick);
-                });
               }
+              setAttrIfChanged(cell, 'data-as-interactive', isPressableTable ? 'true' : null);
               setAttrIfChanged(cell, 'data-as-align', col.align === 'end' ? 'end' : null);
               setTextIfChanged(cell, asString(cells[colId]));
+              if (!firstCell) firstCell = cell;
+              if (cell.getAttribute('tabindex') === '0') hasZeroCellTabStop = true;
               desiredCells.push(cell);
             });
             const desiredCellSet = new Set<Node>(desiredCells);
@@ -2838,22 +3342,29 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
               tbody.insertBefore(desired, tbody.childNodes[i] ?? null);
             }
           }
+          // Ensure pressable tables without sortable columns have a reachable keyboard tab stop
+          if (isPressableTable && !hasSortableCol && !hasZeroCellTabStop && firstCell) {
+            setAttrIfChanged(firstCell, 'tabindex', '0');
+          }
         } else {
           // Child rows mode: each child of table is a row, each child of that row is a cell
           const existingTrByKey = new Map<string, HTMLTableRowElement>();
           for (const child of Array.from(tbody.children)) {
-            if (child instanceof HTMLTableRowElement) {
+            if (hasTag(child, 'tr')) {
               const rkey = child.getAttribute('data-as-row-key');
-              if (rkey !== null) existingTrByKey.set(rkey, child);
+              if (rkey !== null) existingTrByKey.set(rkey, child as HTMLTableRowElement);
             }
           }
           const desiredTrs: HTMLTableRowElement[] = [];
+          let firstCell: HTMLTableCellElement | null = null;
+          let hasZeroCellTabStop = false;
           for (const rowNode of node.children) {
             seenKeys.add(rowNode.key);
             let tr = existingTrByKey.get(rowNode.key);
             if (!tr) {
               tr = doc.createElement('tr');
               tr.setAttribute('data-as-row-key', rowNode.key);
+              tr.setAttribute('data-as-row-id', rowNode.row?.id ?? rowNode.key);
             }
             const cellNodes = rowNode.children.length > 0 ? rowNode.children : [rowNode];
             const desiredCells: HTMLTableCellElement[] = [];
@@ -2865,9 +3376,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
               if (!td || td.tagName.toLowerCase() !== desiredTag) {
                 td = doc.createElement(desiredTag) as HTMLTableCellElement;
                 if (cIdx === 0) td.setAttribute('scope', 'row');
+                td.setAttribute('data-as-table-cell', 'true');
                 td.setAttribute('tabindex', '-1');
               }
               setAttrIfChanged(td, 'data-as-col-id', colId);
+              setAttrIfChanged(td, 'data-as-interactive', isPressableTable ? 'true' : null);
               if (col?.align === 'end') {
                 setAttrIfChanged(td, 'data-as-align', 'end');
               }
@@ -2876,6 +3389,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
                 while (td.firstChild) td.removeChild(td.firstChild);
                 td.appendChild(cellRec.el);
               }
+              if (!firstCell) firstCell = td;
+              if (td.getAttribute('tabindex') === '0') hasZeroCellTabStop = true;
               desiredCells.push(td);
             });
             const desiredCellSet = new Set<Node>(desiredCells);
@@ -2899,6 +3414,9 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
             if (tbody.childNodes[i] !== desired) {
               tbody.insertBefore(desired, tbody.childNodes[i] ?? null);
             }
+          }
+          if (isPressableTable && !hasSortableCol && !hasZeroCellTabStop && firstCell) {
+            setAttrIfChanged(firstCell, 'tabindex', '0');
           }
         }
         break;
@@ -2933,7 +3451,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         const locked = props.locked === true;
         const busy = props.busy === true;
         const incompleteBlocked = !surfaceComplete && hasMutateAction(node.on);
-        const reason = locked && typeof props.reason === 'string' ? props.reason : '';
+        const reason = locked ? resolveTextFromNode(node, '/props/reason', props.reason) : '';
+        if (props.pick) {
+          emitUnsupportedOnce(rec, 'button.pick');
+        }
 
         if (blankLabel) {
           emitDiagnostic({
@@ -3012,6 +3533,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         input.disabled = locked;
         setAttrIfChanged(input, 'role', style === 'switch' ? 'switch' : 'checkbox');
         // Always sync toggle to authoritative server state, even while focused (handles refused toggles)
+        rec.lastPropValue = on;
         if (input.checked !== on) {
           input.checked = on;
         }
@@ -3019,7 +3541,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         setAttrIfChanged(input, 'aria-label', labelText || 'Toggle');
         setTextIfChanged(rec.refs.label as Element, resolveTextFromNode(node, '/props/label', props.label));
         const lockEl = rec.refs.lockEl as HTMLElement;
-        const reason = props.locked === true && typeof props.reason === 'string' ? props.reason : '';
+        const reason = props.locked === true ? resolveTextFromNode(node, '/props/reason', props.reason) : '';
         lockEl.hidden = !reason;
         if (reason) {
           setTextIfChanged(lockEl, reason);
@@ -3087,8 +3609,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   };
 
   const render = (tree: Resolved | null, updateOpts?: SurfaceRenderUpdateOptions) => {
-    if (updateOpts?.page) {
-      pageData = { ...updateOpts.page };
+    if (updateOpts && Object.prototype.hasOwnProperty.call(updateOpts, 'page')) {
+      pageData = updateOpts.page ? { ...updateOpts.page } : {};
     }
     if (updateOpts?.complete !== undefined) {
       surfaceComplete = updateOpts.complete;
@@ -3120,6 +3642,23 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         destroyRecord(rec);
       }
     }
+
+    if (pendingFocus.length > 0) {
+      const fns = pendingFocus.splice(0, pendingFocus.length);
+      if (root.isConnected) {
+        for (const fn of fns) {
+          fn();
+        }
+      } else {
+        queueMicrotask(() => {
+          if (root.isConnected) {
+            for (const fn of fns) {
+              fn();
+            }
+          }
+        });
+      }
+    }
   };
 
   return {
@@ -3127,6 +3666,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     render,
     update: render,
     setOptions(next: WebRendererOptionsUpdate) {
+      const prevImagePolicy = options.imagePolicy;
+      const prevOnOpenLink = options.onOpenLink;
       const merged: Record<string, unknown> = { ...options };
       for (const [k, v] of Object.entries(next)) {
         if (v === undefined) {
@@ -3136,9 +3677,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         }
       }
       options = merged as unknown as WebRendererOptions;
-      optionsRevision += 1;
-      if (next.page) {
-        pageData = { ...next.page };
+      if (options.imagePolicy !== prevImagePolicy || options.onOpenLink !== prevOnOpenLink) {
+        optionsRevision += 1;
+      }
+      if (Object.prototype.hasOwnProperty.call(next, 'page')) {
+        pageData = next.page ? { ...next.page } : {};
       }
       applyRootAttrs();
     },
