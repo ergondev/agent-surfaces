@@ -1,5 +1,4 @@
 {
-  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
   "name": "agnostic",
   "version": "2025.10",
   "innerCornerRule": "outer - padding - border",
@@ -343,6 +342,12 @@
         "value": "#ffffff",
         "cssVar": "--as-action-contrast"
       },
+      "action.hover": {
+        "type": "color",
+        "value": "#1e3a8a",
+        "cssVar": "--as-action-hover",
+        "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+      },
       "bg.elevated": {
         "type": "color",
         "value": "#f8fafc",
@@ -357,6 +362,12 @@
         "type": "color",
         "value": "#ffffff",
         "cssVar": "--as-bg-surface"
+      },
+      "border.control": {
+        "type": "color",
+        "value": "#7b8a9d",
+        "cssVar": "--as-border-control",
+        "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
       },
       "border.focus": {
         "type": "color",
@@ -636,6 +647,12 @@
         "value": "#0f172a",
         "cssVar": "--as-action-contrast"
       },
+      "action.hover": {
+        "type": "color",
+        "value": "#bfdbfe",
+        "cssVar": "--as-action-hover",
+        "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+      },
       "bg.elevated": {
         "type": "color",
         "value": "#1e293b",
@@ -650,6 +667,12 @@
         "type": "color",
         "value": "#0f172a",
         "cssVar": "--as-bg-surface"
+      },
+      "border.control": {
+        "type": "color",
+        "value": "#64748b",
+        "cssVar": "--as-border-control",
+        "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
       },
       "border.focus": {
         "type": "color",
@@ -668,9 +691,9 @@
       },
       "glass.opacity": {
         "type": "number",
-        "value": 0.83,
+        "value": 0.86,
         "cssVar": "--as-glass-opacity",
-        "description": "Minimum panel opacity on dark mode for >= 7:1 primary and secondary text over arbitrary backdrops."
+        "description": "Minimum panel opacity on dark mode for >= 7:1 primary and secondary text over arbitrary backdrops (including selected accent.subtle glass)."
       },
       "participant.1": {
         "type": "color",
@@ -1151,9 +1174,9 @@
           "radius": "radius.sm"
         },
         "hover": {
-          "background": "accent.hover",
+          "background": "action.hover",
           "text": "action.contrast",
-          "border": "accent.hover"
+          "border": "action.hover"
         },
         "pressed": {
           "background": "action",
@@ -1163,6 +1186,7 @@
         "focused": {
           "background": "action",
           "text": "action.contrast",
+          "border": "border.focus",
           "ring": "border.focus"
         },
         "selected": {
@@ -1180,14 +1204,14 @@
         "normal": {
           "background": "bg.elevated",
           "text": "text.primary",
-          "border": "border.strong",
+          "border": "border.control",
           "space": "space.3",
           "radius": "radius.sm"
         },
         "hover": {
           "background": "bg.subtle",
           "text": "text.primary",
-          "border": "border.strong"
+          "border": "border.control"
         },
         "pressed": {
           "background": "bg.subtle",
@@ -1197,6 +1221,7 @@
         "focused": {
           "background": "bg.elevated",
           "text": "text.primary",
+          "border": "border.focus",
           "ring": "border.focus"
         },
         "selected": {
@@ -1241,7 +1266,7 @@
         "normal": {
           "background": "bg.surface",
           "text": "text.primary",
-          "border": "border.strong",
+          "border": "border.control",
           "space": "space.3",
           "radius": "radius.sm"
         },
@@ -1293,6 +1318,7 @@
         "focused": {
           "background": "bg.elevated",
           "text": "text.primary",
+          "border": "border.focus",
           "ring": "border.focus"
         },
         "selected": {
@@ -1318,27 +1344,33 @@
         "hover": {
           "background": "bg.subtle",
           "text": "text.primary",
-          "mark": "tone.info"
+          "mark": "tone.info",
+          "border": "border.strong"
         },
         "pressed": {
           "background": "bg.subtle",
           "text": "text.primary",
-          "mark": "tone.info"
+          "mark": "tone.info",
+          "border": "border.strong"
         },
         "focused": {
           "background": "bg.subtle",
           "text": "text.primary",
+          "mark": "tone.neutral",
+          "border": "border.focus",
           "ring": "border.focus"
         },
         "selected": {
           "background": "accent.subtle",
           "text": "text.primary",
-          "mark": "accent"
+          "mark": "accent",
+          "border": "accent"
         },
         "locked": {
           "background": "bg.subtle",
           "text": "text.secondary",
-          "mark": "tone.neutral"
+          "mark": "tone.neutral",
+          "border": "border.hairline"
         }
       },
       "status-mark": {
@@ -1350,16 +1382,17 @@
         "hover": {
           "background": "bg.elevated",
           "text": "text.primary",
-          "mark": "tone.info"
+          "mark": "tone.neutral"
         },
         "pressed": {
           "background": "bg.subtle",
           "text": "text.primary",
-          "mark": "tone.progress"
+          "mark": "tone.neutral"
         },
         "focused": {
           "background": "bg.surface",
           "text": "text.primary",
+          "mark": "tone.neutral",
           "ring": "border.focus"
         },
         "selected": {
@@ -1397,6 +1430,7 @@
         "focused": {
           "background": "bg.surface",
           "text": "text.primary",
+          "border": "border.focus",
           "ring": "border.focus",
           "opacity": "glass.opacity"
         },
@@ -1408,7 +1442,8 @@
         },
         "locked": {
           "background": "bg.subtle",
-          "text": "text.secondary",
+          "text": "text.primary",
+          "border": "border.hairline",
           "opacity": "glass.opacity"
         }
       },

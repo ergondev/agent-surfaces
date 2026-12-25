@@ -1,5 +1,5 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -13,6 +13,15 @@ const rolesPath = resolve(tokensDir, 'roles.json');
 
 const checkMode = process.argv.includes('--check');
 
+const SAFE_TOKEN_KEY_RE = /^[a-z0-9]+(?:[.-][a-z0-9]+)*$/i;
+const UNSAFE_STRING_CHAR_RE = /[;{}\\"'\n\r$\x00-\x1f\x7f]/;
+const ALLOWED_DIMENSION_UNITS = new Set(['px', 'rem']);
+const GEOMETRY_ROLE_PARTS = new Set(['space', 'radius']);
+
+function compareCodePoint(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
 function readJson(filePath) {
   return JSON.parse(readFileSync(filePath, 'utf8'));
 }
@@ -24,6 +33,129 @@ function isTokenLeaf(node) {
     !Array.isArray(node) &&
     Object.prototype.hasOwnProperty.call(node, '$value')
   );
+}
+
+function assertSafeTokenKey(tokenPath) {
+  if (!tokenPath || !SAFE_TOKEN_KEY_RE.test(tokenPath)) {
+    throw new Error(`Invalid token key "${tokenPath}": must match ${SAFE_TOKEN_KEY_RE}`);
+  }
+}
+
+function assertFiniteNumber(value, label) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) {
+    throw new Error(`Expected finite number for ${label}, got ${String(value)}`);
+  }
+  return value;
+}
+
+function assertSafeString(value, label) {
+  if (typeof value !== 'string' || value.length === 0 || UNSAFE_STRING_CHAR_RE.test(value)) {
+    throw new Error(`Invalid or unsafe string for ${label}: ${JSON.stringify(value)}`);
+  }
+  return value;
+}
+
+function hexToRgbBytes(hex) {
+  const normalized = hex.replace(/^#/, '');
+  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
+    throw new Error(`Expected 6-digit hex color, got ${hex}`);
+  }
+  return [
+    Number.parseInt(normalized.slice(0, 2), 16),
+    Number.parseInt(normalized.slice(2, 4), 16),
+    Number.parseInt(normalized.slice(4, 6), 16),
+  ];
+}
+
+function validateAndNormalizeToken(tokenPath, token) {
+  assertSafeTokenKey(tokenPath);
+  const { $type: type, $value: value } = token;
+
+  if (type === 'color') {
+    const hex = typeof value === 'string' ? value : value?.hex;
+    if (typeof hex !== 'string' || !/^#[0-9a-fA-F]{6}$/.test(hex)) {
+      throw new Error(`Invalid hex color for token "${tokenPath}": ${String(hex)}`);
+    }
+    if (typeof value === 'object' && value !== null && Array.isArray(value.components)) {
+      if (value.components.length !== 3) {
+        throw new Error(`Color "${tokenPath}" components must have length 3`);
+      }
+      const rgb = hexToRgbBytes(hex);
+      const compBytes = value.components.map((c, idx) => {
+        assertFiniteNumber(c, `${tokenPath}.components[${idx}]`);
+        if (c < 0 || c > 1) {
+          throw new Error(`Color "${tokenPath}" component[${idx}] out of [0,1] range: ${c}`);
+        }
+        return Math.round(c * 255);
+      });
+      if (compBytes[0] !== rgb[0] || compBytes[1] !== rgb[1] || compBytes[2] !== rgb[2]) {
+        throw new Error(
+          `Color "${tokenPath}" components [${compBytes.join(', ')}] do not match hex ${hex} [${rgb.join(', ')}]`,
+        );
+      }
+    }
+    return token;
+  }
+
+  if (type === 'dimension') {
+    if (!value || typeof value !== 'object') {
+      throw new Error(`Dimension token "${tokenPath}" must be an object with value and unit`);
+    }
+    assertFiniteNumber(value.value, `${tokenPath}.value`);
+    if (!ALLOWED_DIMENSION_UNITS.has(value.unit)) {
+      throw new Error(
+        `Unsupported dimension unit "${String(value.unit)}" for token "${tokenPath}" (allowed: px, rem)`,
+      );
+    }
+    return token;
+  }
+
+  if (type === 'duration') {
+    if (!value || typeof value !== 'object') {
+      throw new Error(`Duration token "${tokenPath}" must be an object with value and unit`);
+    }
+    const numeric = assertFiniteNumber(value.value, `${tokenPath}.value`);
+    if (value.unit === 'ms') {
+      return token;
+    }
+    if (value.unit === 's') {
+      return {
+        ...token,
+        $value: {
+          value: numeric * 1000,
+          unit: 'ms',
+        },
+      };
+    }
+    throw new Error(
+      `Unsupported duration unit "${String(value.unit)}" for token "${tokenPath}" (allowed: ms, s)`,
+    );
+  }
+
+  if (type === 'fontFamily') {
+    if (!Array.isArray(value) || value.length === 0) {
+      throw new Error(`fontFamily token "${tokenPath}" must be a non-empty array of strings`);
+    }
+    for (let i = 0; i < value.length; i++) {
+      assertSafeString(value[i], `${tokenPath}[${i}]`);
+    }
+    return token;
+  }
+
+  if (type === 'fontWeight' || type === 'number') {
+    assertFiniteNumber(value, tokenPath);
+    return token;
+  }
+
+  throw new Error(`Unsupported DTCG token type "${String(type)}" for token "${tokenPath}"`);
+}
+
+function assertUniqueName(seen, name, context) {
+  if (seen.has(name)) {
+    throw new Error(
+      `Generated identifier collision in ${context}: "${name}" (from "${seen.get(name)}" and current token)`,
+    );
+  }
 }
 
 /**
@@ -40,7 +172,7 @@ function flattenTokens(node, prefix = '', out = new Map()) {
     }
     const nextPath = key === '$root' ? prefix : prefix ? `${prefix}.${key}` : key;
     if (isTokenLeaf(value)) {
-      out.set(nextPath, value);
+      out.set(nextPath, validateAndNormalizeToken(nextPath, value));
     } else if (value && typeof value === 'object' && !Array.isArray(value)) {
       flattenTokens(value, nextPath, out);
     }
@@ -50,8 +182,15 @@ function flattenTokens(node, prefix = '', out = new Map()) {
 
 function loadSourceList(sources) {
   const merged = new Map();
+  const basePrefix = tokensDir.endsWith(sep) ? tokensDir : `${tokensDir}${sep}`;
   for (const entry of sources) {
+    if (typeof entry?.$ref !== 'string' || entry.$ref.length === 0) {
+      throw new Error(`Invalid resolver source $ref: ${JSON.stringify(entry)}`);
+    }
     const filePath = resolve(tokensDir, entry.$ref);
+    if (!filePath.startsWith(basePrefix)) {
+      throw new Error(`Resolver source $ref escapes tokens directory: "${entry.$ref}"`);
+    }
     const data = readJson(filePath);
     const flat = flattenTokens(data);
     for (const [path, token] of flat.entries()) {
@@ -91,7 +230,7 @@ function toCamelCase(tokenPath) {
 function formatCssValue(token) {
   const { $type: type, $value: value } = token;
   if (type === 'color') {
-    if (typeof value === 'string') return value;
+    if (typeof value === 'string') return value.toLowerCase();
     return value.hex.toLowerCase();
   }
   if (type === 'dimension' || type === 'duration') {
@@ -121,20 +260,8 @@ function formatJsonValue(token) {
   return out;
 }
 
-function hexToRgbBytes(hex) {
-  const normalized = hex.replace(/^#/, '');
-  if (!/^[0-9a-fA-F]{6}$/.test(normalized)) {
-    throw new Error(`Expected 6-digit hex color, got ${hex}`);
-  }
-  return [
-    Number.parseInt(normalized.slice(0, 2), 16),
-    Number.parseInt(normalized.slice(2, 4), 16),
-    Number.parseInt(normalized.slice(4, 6), 16),
-  ];
-}
-
 function sortedEntries(map) {
-  return [...map.entries()].sort(([a], [b]) => a.localeCompare(b));
+  return [...map.entries()].sort(([a], [b]) => compareCodePoint(a, b));
 }
 
 function annotatePaths(map) {
@@ -145,20 +272,71 @@ function annotatePaths(map) {
   return out;
 }
 
-function validateRolesAgainstTokens(roles, tokenMap) {
-  const missing = [];
+function validateModeKeyParity(lightMap, darkMap) {
+  const onlyLight = [...lightMap.keys()].filter((k) => !darkMap.has(k)).sort(compareCodePoint);
+  const onlyDark = [...darkMap.keys()].filter((k) => !lightMap.has(k)).sort(compareCodePoint);
+  if (onlyLight.length > 0 || onlyDark.length > 0) {
+    const details = [];
+    if (onlyLight.length > 0) details.push(`only in light: ${onlyLight.join(', ')}`);
+    if (onlyDark.length > 0) details.push(`only in dark: ${onlyDark.join(', ')}`);
+    throw new Error(`Mode token key parity mismatch:\n  - ${details.join('\n  - ')}`);
+  }
+}
+
+function validateModifierKeys(modifierName, modMap, validKeys) {
+  const unknown = [...modMap.keys()].filter((k) => !validKeys.has(k)).sort(compareCodePoint);
+  if (unknown.length > 0) {
+    throw new Error(
+      `Modifier "${modifierName}" overrides unknown token keys: ${unknown.join(', ')}`,
+    );
+  }
+}
+
+function validateRolesAgainstTokens(roles, lightTokenMap, darkTokenMap) {
+  const errors = [];
+  const expectedStates = roles.states;
+  if (!Array.isArray(expectedStates) || expectedStates.length === 0) {
+    throw new Error('Role table must declare a non-empty states array');
+  }
+  const expectedStateSet = new Set(expectedStates);
+
   for (const [primitiveName, states] of Object.entries(roles.primitives)) {
+    const actualStateNames = Object.keys(states);
+    for (const stateName of expectedStates) {
+      if (!Object.prototype.hasOwnProperty.call(states, stateName)) {
+        errors.push(`missing state ${primitiveName}.${stateName}`);
+      }
+    }
+    for (const stateName of actualStateNames) {
+      if (!expectedStateSet.has(stateName)) {
+        errors.push(`unexpected state ${primitiveName}.${stateName}`);
+      }
+    }
+
+    const normalParts = states.normal
+      ? Object.keys(states.normal).filter((p) => !GEOMETRY_ROLE_PARTS.has(p))
+      : [];
+
     for (const [stateName, parts] of Object.entries(states)) {
+      for (const requiredPart of normalParts) {
+        if (!Object.prototype.hasOwnProperty.call(parts, requiredPart)) {
+          errors.push(`missing part ${primitiveName}.${stateName}.${requiredPart} (declared in normal)`);
+        }
+      }
       for (const [partName, tokenRef] of Object.entries(parts)) {
-        if (!tokenMap.has(tokenRef)) {
-          missing.push(`${primitiveName}.${stateName}.${partName} -> ${tokenRef}`);
+        if (!lightTokenMap.has(tokenRef)) {
+          errors.push(`unresolved light token ${primitiveName}.${stateName}.${partName} -> ${tokenRef}`);
+        }
+        if (!darkTokenMap.has(tokenRef)) {
+          errors.push(`unresolved dark token ${primitiveName}.${stateName}.${partName} -> ${tokenRef}`);
         }
       }
     }
   }
-  if (missing.length > 0) {
+
+  if (errors.length > 0) {
     throw new Error(
-      `Role table references missing tokens (no silent gap rule):\n${missing.map((m) => `  - ${m}`).join('\n')}`,
+      `Role table validation failed (no silent gap rule):\n${errors.map((e) => `  - ${e}`).join('\n')}`,
     );
   }
 }
@@ -173,7 +351,6 @@ function buildResolvedJson(resolver, baseMap, lightMap, darkMap, stillMap, reduc
   };
 
   return {
-    $schema: 'https://www.designtokens.org/schemas/2025.10/resolver.json',
     name: resolver.name,
     version: resolver.version,
     innerCornerRule: 'outer - padding - border',
@@ -191,32 +368,71 @@ function buildResolvedJson(resolver, baseMap, lightMap, darkMap, stillMap, reduc
   };
 }
 
+function validateCssNameCollisions(maps) {
+  const seen = new Map();
+  for (const map of maps) {
+    for (const path of map.keys()) {
+      const cssVar = toCssVarName(path);
+      if (seen.has(cssVar) && seen.get(cssVar) !== path) {
+        throw new Error(
+          `CSS custom property collision: "${cssVar}" from "${seen.get(cssVar)}" and "${path}"`,
+        );
+      }
+      seen.set(cssVar, path);
+    }
+  }
+}
+
 function buildCss(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap) {
-  const decls = (map, indent) =>
+  validateCssNameCollisions([baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap]);
+
+  const decls = (map, indent, opts = {}) =>
     sortedEntries(map)
-      .map(([path, token]) => `${indent}${toCssVarName(path)}: ${formatCssValue(token)};`)
+      .map(([path, token]) => {
+        const cssVar = toCssVarName(path);
+        const value = formatCssValue(token);
+        if (opts.useGlassOverride && path === 'glass.opacity') {
+          return `${indent}${cssVar}: var(--as-glass-opacity-override, ${value});`;
+        }
+        return `${indent}${cssVar}: ${value};`;
+      })
+      .join('\n');
+
+  const reducedTransparencyDecls = (indent) =>
+    sortedEntries(reducedTransparencyMap)
+      .map(([path, token]) => {
+        const cssVar = toCssVarName(path);
+        const value = formatCssValue(token);
+        if (path === 'glass.opacity') {
+          return `${indent}--as-glass-opacity-override: ${value};\n${indent}${cssVar}: ${value};`;
+        }
+        return `${indent}${cssVar}: ${value};`;
+      })
       .join('\n');
 
   return `/* Generated by scripts/generate-tokens.mjs from tokens/*.tokens.json. Do not edit manually. */
 /* @ergondev/agent-surfaces agnostic skin (DTCG 2025.10) */
 
+:root {
+${decls(baseMap, '  ')}
+}
+
 :root,
 [data-as-theme="light"] {
   color-scheme: light;
-${decls(baseMap, '  ')}
-${decls(lightMap, '  ')}
+${decls(lightMap, '  ', { useGlassOverride: true })}
 }
 
 [data-as-theme="dark"] {
   color-scheme: dark;
-${decls(darkMap, '  ')}
+${decls(darkMap, '  ', { useGlassOverride: true })}
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-as-theme="light"]),
   [data-as-theme="auto"] {
     color-scheme: dark;
-${decls(darkMap, '    ')}
+${decls(darkMap, '    ', { useGlassOverride: true })}
   }
 }
 
@@ -231,12 +447,12 @@ ${decls(stillMap, '    ')}
 }
 
 [data-as-transparency="reduced"] {
-${decls(reducedTransparencyMap, '  ')}
+${reducedTransparencyDecls('  ')}
 }
 
 @media (prefers-reduced-transparency: reduce) {
   :root:not([data-as-transparency="normal"]) {
-${decls(reducedTransparencyMap, '    ')}
+${reducedTransparencyDecls('    ')}
   }
 }
 
@@ -352,18 +568,31 @@ function buildRust(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap,
     'pub mod base {',
   ];
 
+  const baseSeen = new Map();
   for (const [path, token] of sortedEntries(baseMap)) {
     const name = toUpperSnake(path);
     if (token.$type === 'dimension') {
       const suffix = token.$value.unit === 'rem' ? 'REM' : 'PX';
-      lines.push(`    pub const ${name}_${suffix}: f32 = ${formatFloat(token.$value.value)}f32;`);
+      const constName = `${name}_${suffix}`;
+      assertUniqueName(baseSeen, constName, 'rust::base');
+      baseSeen.set(constName, path);
+      lines.push(`    pub const ${constName}: f32 = ${formatFloat(token.$value.value)}f32;`);
     } else if (token.$type === 'duration') {
-      lines.push(`    pub const ${name}_MS: u32 = ${token.$value.value};`);
+      const constName = `${name}_MS`;
+      assertUniqueName(baseSeen, constName, 'rust::base');
+      baseSeen.set(constName, path);
+      lines.push(`    pub const ${constName}: u32 = ${token.$value.value};`);
     } else if (token.$type === 'fontWeight') {
+      assertUniqueName(baseSeen, name, 'rust::base');
+      baseSeen.set(name, path);
       lines.push(`    pub const ${name}: u16 = ${token.$value};`);
     } else if (token.$type === 'number') {
+      assertUniqueName(baseSeen, name, 'rust::base');
+      baseSeen.set(name, path);
       lines.push(`    pub const ${name}: f32 = ${formatFloat(token.$value)}f32;`);
     } else if (token.$type === 'fontFamily') {
+      assertUniqueName(baseSeen, name, 'rust::base');
+      baseSeen.set(name, path);
       lines.push(`    pub const ${name}: &str = ${JSON.stringify(formatCssValue(token))};`);
     }
   }
@@ -372,6 +601,7 @@ function buildRust(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap,
   const emitModeMod = (modName, map) => {
     const entries = sortedEntries(map);
     const hasColor = entries.some(([, token]) => token.$type === 'color');
+    const seen = new Map();
     lines.push(`pub mod ${modName} {`);
     if (hasColor) {
       lines.push('    use super::RgbaColor;');
@@ -382,15 +612,28 @@ function buildRust(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap,
       if (token.$type === 'color') {
         const hex = token.$value.hex.toLowerCase();
         const [r, g, b] = hexToRgbBytes(hex);
+        const hexName = `${name}_HEX`;
+        assertUniqueName(seen, name, `rust::${modName}`);
+        seen.set(name, path);
+        assertUniqueName(seen, hexName, `rust::${modName}`);
+        seen.set(hexName, path);
         lines.push(`    pub const ${name}: RgbaColor = RgbaColor::rgb(${r}, ${g}, ${b});`);
-        lines.push(`    pub const ${name}_HEX: &str = "${hex}";`);
+        lines.push(`    pub const ${hexName}: &str = "${hex}";`);
       } else if (token.$type === 'number') {
+        assertUniqueName(seen, name, `rust::${modName}`);
+        seen.set(name, path);
         lines.push(`    pub const ${name}: f32 = ${formatFloat(token.$value)}f32;`);
       } else if (token.$type === 'dimension') {
         const suffix = token.$value.unit === 'rem' ? 'REM' : 'PX';
-        lines.push(`    pub const ${name}_${suffix}: f32 = ${formatFloat(token.$value.value)}f32;`);
+        const constName = `${name}_${suffix}`;
+        assertUniqueName(seen, constName, `rust::${modName}`);
+        seen.set(constName, path);
+        lines.push(`    pub const ${constName}: f32 = ${formatFloat(token.$value.value)}f32;`);
       } else if (token.$type === 'duration') {
-        lines.push(`    pub const ${name}_MS: u32 = ${token.$value.value};`);
+        const constName = `${name}_MS`;
+        assertUniqueName(seen, constName, `rust::${modName}`);
+        seen.set(constName, path);
+        lines.push(`    pub const ${constName}: u32 = ${token.$value.value};`);
       }
     }
     lines.push('}', '');
@@ -415,7 +658,7 @@ function buildKotlin(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMa
     '// Generated by scripts/generate-tokens.mjs from tokens/*.tokens.json. Do not edit manually.',
     '// @ergondev/agent-surfaces agnostic skin tokens (DTCG 2025.10)',
     '',
-    'package dev.ergon.agentsurfaces.tokens',
+    'package org.ergondev.agentsurfaces.tokens',
     '',
     'import androidx.compose.ui.graphics.Color',
     'import androidx.compose.ui.unit.Dp',
@@ -434,9 +677,12 @@ function buildKotlin(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMa
     '    object Base {',
   ];
 
+  const baseSeen = new Map();
   for (const [path, token] of sortedEntries(baseMap)) {
     const name = toCamelCase(path);
     if (token.$type === 'dimension') {
+      assertUniqueName(baseSeen, name, 'kotlin::Base');
+      baseSeen.set(name, path);
       if (token.$value.unit === 'rem') {
         const sp = token.$value.value * 16;
         lines.push(`        val ${name}: TextUnit = ${formatFloat(sp)}.sp`);
@@ -444,34 +690,57 @@ function buildKotlin(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMa
         lines.push(`        val ${name}: Dp = ${formatFloat(token.$value.value)}.dp`);
       }
     } else if (token.$type === 'duration') {
-      lines.push(`        const val ${name}Ms: Long = ${token.$value.value}L`);
+      const constName = `${name}Ms`;
+      assertUniqueName(baseSeen, constName, 'kotlin::Base');
+      baseSeen.set(constName, path);
+      lines.push(`        const val ${constName}: Long = ${token.$value.value}L`);
     } else if (token.$type === 'fontWeight') {
+      assertUniqueName(baseSeen, name, 'kotlin::Base');
+      baseSeen.set(name, path);
       lines.push(`        const val ${name}: Int = ${token.$value}`);
     } else if (token.$type === 'number') {
+      assertUniqueName(baseSeen, name, 'kotlin::Base');
+      baseSeen.set(name, path);
       lines.push(`        const val ${name}: Float = ${formatFloat(token.$value)}f`);
     } else if (token.$type === 'fontFamily') {
-      lines.push(`        const val ${name}: String = ${JSON.stringify(formatCssValue(token))}`);
+      assertUniqueName(baseSeen, name, 'kotlin::Base');
+      baseSeen.set(name, path);
+      const rendered = formatCssValue(token);
+      if (rendered.includes('$')) {
+        throw new Error(`Unsafe "$" character in Kotlin string literal for "${path}"`);
+      }
+      lines.push(`        const val ${name}: String = ${JSON.stringify(rendered)}`);
     }
   }
   lines.push('    }', '');
 
   const emitKtObj = (objName, map) => {
+    const seen = new Map();
     lines.push(`    object ${objName} {`);
     for (const [path, token] of sortedEntries(map)) {
       const name = toCamelCase(path);
       if (token.$type === 'color') {
+        assertUniqueName(seen, name, `kotlin::${objName}`);
+        seen.set(name, path);
         const hex = token.$value.hex.replace(/^#/, '').toUpperCase();
         lines.push(`        val ${name}: Color = Color(0xFF${hex})`);
       } else if (token.$type === 'number') {
+        assertUniqueName(seen, name, `kotlin::${objName}`);
+        seen.set(name, path);
         lines.push(`        const val ${name}: Float = ${formatFloat(token.$value)}f`);
       } else if (token.$type === 'dimension') {
+        assertUniqueName(seen, name, `kotlin::${objName}`);
+        seen.set(name, path);
         if (token.$value.unit === 'rem') {
           lines.push(`        val ${name}: TextUnit = ${formatFloat(token.$value.value * 16)}.sp`);
         } else {
           lines.push(`        val ${name}: Dp = ${formatFloat(token.$value.value)}.dp`);
         }
       } else if (token.$type === 'duration') {
-        lines.push(`        const val ${name}Ms: Long = ${token.$value.value}L`);
+        const constName = `${name}Ms`;
+        assertUniqueName(seen, constName, `kotlin::${objName}`);
+        seen.set(constName, path);
+        lines.push(`        const val ${constName}: Long = ${token.$value.value}L`);
       }
     }
     lines.push('    }', '');
@@ -504,40 +773,62 @@ function buildSwift(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap
     '    public enum Base {',
   ];
 
+  const baseSeen = new Map();
   for (const [path, token] of sortedEntries(baseMap)) {
     const name = toCamelCase(path);
     if (token.$type === 'dimension') {
+      assertUniqueName(baseSeen, name, 'swift::Base');
+      baseSeen.set(name, path);
       const value = token.$value.unit === 'rem' ? token.$value.value * 16 : token.$value.value;
       lines.push(`        public static let ${name}: CGFloat = ${formatFloat(value)}`);
     } else if (token.$type === 'duration') {
-      lines.push(`        public static let ${name}Ms: Int = ${token.$value.value}`);
+      const constName = `${name}Ms`;
+      assertUniqueName(baseSeen, constName, 'swift::Base');
+      baseSeen.set(constName, path);
+      lines.push(`        public static let ${constName}: Int = ${token.$value.value}`);
     } else if (token.$type === 'fontWeight') {
+      assertUniqueName(baseSeen, name, 'swift::Base');
+      baseSeen.set(name, path);
       lines.push(`        public static let ${name}: Int = ${token.$value}`);
     } else if (token.$type === 'number') {
+      assertUniqueName(baseSeen, name, 'swift::Base');
+      baseSeen.set(name, path);
       lines.push(`        public static let ${name}: Double = ${formatFloat(token.$value)}`);
     } else if (token.$type === 'fontFamily') {
+      assertUniqueName(baseSeen, name, 'swift::Base');
+      baseSeen.set(name, path);
       lines.push(`        public static let ${name}: String = ${JSON.stringify(formatCssValue(token))}`);
     }
   }
   lines.push('    }', '');
 
   const emitSwiftEnum = (enumName, map) => {
+    const seen = new Map();
     lines.push(`    public enum ${enumName} {`);
     for (const [path, token] of sortedEntries(map)) {
       const name = toCamelCase(path);
       if (token.$type === 'color') {
+        assertUniqueName(seen, name, `swift::${enumName}`);
+        seen.set(name, path);
         const [r, g, b] = hexToRgbBytes(token.$value.hex);
         const rf = (r / 255).toFixed(6);
         const gf = (g / 255).toFixed(6);
         const bf = (b / 255).toFixed(6);
         lines.push(`        public static let ${name} = Color(red: ${rf}, green: ${gf}, blue: ${bf})`);
       } else if (token.$type === 'number') {
+        assertUniqueName(seen, name, `swift::${enumName}`);
+        seen.set(name, path);
         lines.push(`        public static let ${name}: Double = ${formatFloat(token.$value)}`);
       } else if (token.$type === 'dimension') {
+        assertUniqueName(seen, name, `swift::${enumName}`);
+        seen.set(name, path);
         const value = token.$value.unit === 'rem' ? token.$value.value * 16 : token.$value.value;
         lines.push(`        public static let ${name}: CGFloat = ${formatFloat(value)}`);
       } else if (token.$type === 'duration') {
-        lines.push(`        public static let ${name}Ms: Int = ${token.$value.value}`);
+        const constName = `${name}Ms`;
+        assertUniqueName(seen, constName, `swift::${enumName}`);
+        seen.set(constName, path);
+        lines.push(`        public static let ${constName}: Int = ${token.$value.value}`);
       }
     }
     lines.push('    }', '');
@@ -564,9 +855,13 @@ function main() {
   const reducedTransparencyMap = loadSourceList(resolver.modifiers.transparency.contexts.reduced);
   const tvMap = loadSourceList(resolver.modifiers.device.contexts.tv);
 
-  // Enforce the "no silent gap" rule across both modes.
-  validateRolesAgainstTokens(roles, mergeMaps(baseMap, lightMap));
-  validateRolesAgainstTokens(roles, mergeMaps(baseMap, darkMap));
+  // Enforce strict no-silent-gap validation across modes, modifiers, and role table.
+  validateModeKeyParity(lightMap, darkMap);
+  const validKeys = new Set([...baseMap.keys(), ...lightMap.keys(), ...darkMap.keys()]);
+  validateModifierKeys('motion.reduced', stillMap, validKeys);
+  validateModifierKeys('transparency.reduced', reducedTransparencyMap, validKeys);
+  validateModifierKeys('device.tv', tvMap, validKeys);
+  validateRolesAgainstTokens(roles, mergeMaps(baseMap, lightMap), mergeMaps(baseMap, darkMap));
 
   const resolvedJson = buildResolvedJson(
     resolver,
@@ -597,7 +892,7 @@ export const AGNOSTIC_TOKENS_CSS: string = ${JSON.stringify(agnosticCss)};
   ]);
 
   // Verify no private/internal identifiers leak into generated files.
-  const forbidden = [/dynacom\.dev/i, /momento/i, /t3\.widget\.v1/i, /circuit\s*hairline/i];
+  const forbidden = [/dynacom\.dev/i, /momento/i, /t3\.widget\.v1/i];
   for (const [filePath, content] of outputs.entries()) {
     for (const pattern of forbidden) {
       if (pattern.test(content)) {

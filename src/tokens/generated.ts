@@ -2,7 +2,6 @@
 // @ergondev/agent-surfaces agnostic skin tokens (DTCG 2025.10)
 
 export const AGNOSTIC_TOKENS = {
-  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
   "name": "agnostic",
   "version": "2025.10",
   "innerCornerRule": "outer - padding - border",
@@ -346,6 +345,12 @@ export const AGNOSTIC_TOKENS = {
         "value": "#ffffff",
         "cssVar": "--as-action-contrast"
       },
+      "action.hover": {
+        "type": "color",
+        "value": "#1e3a8a",
+        "cssVar": "--as-action-hover",
+        "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+      },
       "bg.elevated": {
         "type": "color",
         "value": "#f8fafc",
@@ -360,6 +365,12 @@ export const AGNOSTIC_TOKENS = {
         "type": "color",
         "value": "#ffffff",
         "cssVar": "--as-bg-surface"
+      },
+      "border.control": {
+        "type": "color",
+        "value": "#7b8a9d",
+        "cssVar": "--as-border-control",
+        "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
       },
       "border.focus": {
         "type": "color",
@@ -639,6 +650,12 @@ export const AGNOSTIC_TOKENS = {
         "value": "#0f172a",
         "cssVar": "--as-action-contrast"
       },
+      "action.hover": {
+        "type": "color",
+        "value": "#bfdbfe",
+        "cssVar": "--as-action-hover",
+        "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+      },
       "bg.elevated": {
         "type": "color",
         "value": "#1e293b",
@@ -653,6 +670,12 @@ export const AGNOSTIC_TOKENS = {
         "type": "color",
         "value": "#0f172a",
         "cssVar": "--as-bg-surface"
+      },
+      "border.control": {
+        "type": "color",
+        "value": "#64748b",
+        "cssVar": "--as-border-control",
+        "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
       },
       "border.focus": {
         "type": "color",
@@ -671,9 +694,9 @@ export const AGNOSTIC_TOKENS = {
       },
       "glass.opacity": {
         "type": "number",
-        "value": 0.83,
+        "value": 0.86,
         "cssVar": "--as-glass-opacity",
-        "description": "Minimum panel opacity on dark mode for >= 7:1 primary and secondary text over arbitrary backdrops."
+        "description": "Minimum panel opacity on dark mode for >= 7:1 primary and secondary text over arbitrary backdrops (including selected accent.subtle glass)."
       },
       "participant.1": {
         "type": "color",
@@ -1154,9 +1177,9 @@ export const AGNOSTIC_TOKENS = {
           "radius": "radius.sm"
         },
         "hover": {
-          "background": "accent.hover",
+          "background": "action.hover",
           "text": "action.contrast",
-          "border": "accent.hover"
+          "border": "action.hover"
         },
         "pressed": {
           "background": "action",
@@ -1166,6 +1189,7 @@ export const AGNOSTIC_TOKENS = {
         "focused": {
           "background": "action",
           "text": "action.contrast",
+          "border": "border.focus",
           "ring": "border.focus"
         },
         "selected": {
@@ -1183,14 +1207,14 @@ export const AGNOSTIC_TOKENS = {
         "normal": {
           "background": "bg.elevated",
           "text": "text.primary",
-          "border": "border.strong",
+          "border": "border.control",
           "space": "space.3",
           "radius": "radius.sm"
         },
         "hover": {
           "background": "bg.subtle",
           "text": "text.primary",
-          "border": "border.strong"
+          "border": "border.control"
         },
         "pressed": {
           "background": "bg.subtle",
@@ -1200,6 +1224,7 @@ export const AGNOSTIC_TOKENS = {
         "focused": {
           "background": "bg.elevated",
           "text": "text.primary",
+          "border": "border.focus",
           "ring": "border.focus"
         },
         "selected": {
@@ -1244,7 +1269,7 @@ export const AGNOSTIC_TOKENS = {
         "normal": {
           "background": "bg.surface",
           "text": "text.primary",
-          "border": "border.strong",
+          "border": "border.control",
           "space": "space.3",
           "radius": "radius.sm"
         },
@@ -1296,6 +1321,7 @@ export const AGNOSTIC_TOKENS = {
         "focused": {
           "background": "bg.elevated",
           "text": "text.primary",
+          "border": "border.focus",
           "ring": "border.focus"
         },
         "selected": {
@@ -1321,27 +1347,33 @@ export const AGNOSTIC_TOKENS = {
         "hover": {
           "background": "bg.subtle",
           "text": "text.primary",
-          "mark": "tone.info"
+          "mark": "tone.info",
+          "border": "border.strong"
         },
         "pressed": {
           "background": "bg.subtle",
           "text": "text.primary",
-          "mark": "tone.info"
+          "mark": "tone.info",
+          "border": "border.strong"
         },
         "focused": {
           "background": "bg.subtle",
           "text": "text.primary",
+          "mark": "tone.neutral",
+          "border": "border.focus",
           "ring": "border.focus"
         },
         "selected": {
           "background": "accent.subtle",
           "text": "text.primary",
-          "mark": "accent"
+          "mark": "accent",
+          "border": "accent"
         },
         "locked": {
           "background": "bg.subtle",
           "text": "text.secondary",
-          "mark": "tone.neutral"
+          "mark": "tone.neutral",
+          "border": "border.hairline"
         }
       },
       "status-mark": {
@@ -1353,16 +1385,17 @@ export const AGNOSTIC_TOKENS = {
         "hover": {
           "background": "bg.elevated",
           "text": "text.primary",
-          "mark": "tone.info"
+          "mark": "tone.neutral"
         },
         "pressed": {
           "background": "bg.subtle",
           "text": "text.primary",
-          "mark": "tone.progress"
+          "mark": "tone.neutral"
         },
         "focused": {
           "background": "bg.surface",
           "text": "text.primary",
+          "mark": "tone.neutral",
           "ring": "border.focus"
         },
         "selected": {
@@ -1400,6 +1433,7 @@ export const AGNOSTIC_TOKENS = {
         "focused": {
           "background": "bg.surface",
           "text": "text.primary",
+          "border": "border.focus",
           "ring": "border.focus",
           "opacity": "glass.opacity"
         },
@@ -1411,7 +1445,8 @@ export const AGNOSTIC_TOKENS = {
         },
         "locked": {
           "background": "bg.subtle",
-          "text": "text.secondary",
+          "text": "text.primary",
+          "border": "border.hairline",
           "opacity": "glass.opacity"
         }
       },
@@ -1500,4 +1535,4 @@ export const AGNOSTIC_TOKENS = {
   }
 } as const;
 
-export const AGNOSTIC_TOKENS_CSS: string = "/* Generated by scripts/generate-tokens.mjs from tokens/*.tokens.json. Do not edit manually. */\n/* @ergondev/agent-surfaces agnostic skin (DTCG 2025.10) */\n\n:root,\n[data-as-theme=\"light\"] {\n  color-scheme: light;\n  --as-focus-distance: 2px;\n  --as-focus-width: 3px;\n  --as-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\n  --as-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  --as-font-size-lg: 1.125rem;\n  --as-font-size-md: 1rem;\n  --as-font-size-sm: 0.875rem;\n  --as-font-size-xs: 0.75rem;\n  --as-font-weight-medium: 500;\n  --as-font-weight-regular: 400;\n  --as-font-weight-semibold: 600;\n  --as-line-height-normal: 1.5;\n  --as-line-height-tight: 1.3;\n  --as-motion-fast: 120ms;\n  --as-motion-normal: 200ms;\n  --as-motion-skeleton-delay: 150ms;\n  --as-motion-slow: 320ms;\n  --as-motion-stagger-delay: 20ms;\n  --as-motion-stagger-offset: 6px;\n  --as-motion-tool-group-fold: 450ms;\n  --as-radius-lg: 14px;\n  --as-radius-md: 10px;\n  --as-radius-pill: 9999px;\n  --as-radius-sm: 6px;\n  --as-radius-xs: 4px;\n  --as-size-control: 36px;\n  --as-size-icon: 16px;\n  --as-size-target: 44px;\n  --as-space-1: 4px;\n  --as-space-10: 40px;\n  --as-space-12: 48px;\n  --as-space-16: 64px;\n  --as-space-2: 8px;\n  --as-space-3: 12px;\n  --as-space-4: 16px;\n  --as-space-5: 20px;\n  --as-space-6: 24px;\n  --as-space-8: 32px;\n  --as-accent: #2563eb;\n  --as-accent-contrast: #ffffff;\n  --as-accent-hover: #1d4ed8;\n  --as-accent-subtle: #dbeafe;\n  --as-action: #1e40af;\n  --as-action-contrast: #ffffff;\n  --as-bg-elevated: #f8fafc;\n  --as-bg-subtle: #f1f5f9;\n  --as-bg-surface: #ffffff;\n  --as-border-focus: #2563eb;\n  --as-border-hairline: #e2e8f0;\n  --as-border-strong: #cbd5e1;\n  --as-glass-opacity: 0.84;\n  --as-participant-1: #2f5fae;\n  --as-participant-2: #5e6426;\n  --as-participant-3: #9c3f7c;\n  --as-participant-4: #1f6f6b;\n  --as-participant-5: #6a4fb0;\n  --as-participant-6: #2b6782;\n  --as-participant-7: #475569;\n  --as-participant-8: #7a5230;\n  --as-severity-critical: #b91c1c;\n  --as-severity-critical-bg: #fee2e2;\n  --as-severity-high: #c2410c;\n  --as-severity-high-bg: #ffedd5;\n  --as-severity-info: #475569;\n  --as-severity-info-bg: #f1f5f9;\n  --as-severity-low: #1d4ed8;\n  --as-severity-low-bg: #dbeafe;\n  --as-severity-medium: #a16207;\n  --as-severity-medium-bg: #fef9c3;\n  --as-skeleton-fill: #ebebeb;\n  --as-status-auto-fixed: #0f766e;\n  --as-status-auto-fixed-bg: #ccfbf1;\n  --as-status-deferred: #64748b;\n  --as-status-deferred-bg: #f1f5f9;\n  --as-status-fixed: #15803d;\n  --as-status-fixed-bg: #dcfce7;\n  --as-status-in-progress: #6d28d9;\n  --as-status-in-progress-bg: #ede9fe;\n  --as-status-needs-decision: #b45309;\n  --as-status-needs-decision-bg: #fef3c7;\n  --as-status-open: #1d4ed8;\n  --as-status-open-bg: #dbeafe;\n  --as-status-parked: #475569;\n  --as-status-parked-bg: #e2e8f0;\n  --as-text-inverse: #ffffff;\n  --as-text-muted: #485465;\n  --as-text-primary: #0f172a;\n  --as-text-secondary: #334155;\n  --as-tone-danger: #b91c1c;\n  --as-tone-info: #1d4ed8;\n  --as-tone-neutral: #475569;\n  --as-tone-progress: #6d28d9;\n  --as-tone-success: #15803d;\n  --as-tone-warning: #b45309;\n}\n\n[data-as-theme=\"dark\"] {\n  color-scheme: dark;\n  --as-accent: #60a5fa;\n  --as-accent-contrast: #0f172a;\n  --as-accent-hover: #93c5fd;\n  --as-accent-subtle: #1e3a5f;\n  --as-action: #93c5fd;\n  --as-action-contrast: #0f172a;\n  --as-bg-elevated: #1e293b;\n  --as-bg-subtle: #162033;\n  --as-bg-surface: #0f172a;\n  --as-border-focus: #60a5fa;\n  --as-border-hairline: #334155;\n  --as-border-strong: #475569;\n  --as-glass-opacity: 0.83;\n  --as-participant-1: #8fb4e6;\n  --as-participant-2: #bfc58a;\n  --as-participant-3: #dd9cc4;\n  --as-participant-4: #7fc4bd;\n  --as-participant-5: #b5a3e6;\n  --as-participant-6: #8fc3da;\n  --as-participant-7: #9fb0c5;\n  --as-participant-8: #d0aa86;\n  --as-severity-critical: #f87171;\n  --as-severity-critical-bg: #450a0a;\n  --as-severity-high: #fb923c;\n  --as-severity-high-bg: #431407;\n  --as-severity-info: #94a3b8;\n  --as-severity-info-bg: #1e293b;\n  --as-severity-low: #60a5fa;\n  --as-severity-low-bg: #172554;\n  --as-severity-medium: #facc15;\n  --as-severity-medium-bg: #422006;\n  --as-skeleton-fill: #1d2537;\n  --as-status-auto-fixed: #2dd4bf;\n  --as-status-auto-fixed-bg: #134e4a;\n  --as-status-deferred: #94a3b8;\n  --as-status-deferred-bg: #1e293b;\n  --as-status-fixed: #4ade80;\n  --as-status-fixed-bg: #14532d;\n  --as-status-in-progress: #c084fc;\n  --as-status-in-progress-bg: #3b0764;\n  --as-status-needs-decision: #fbbf24;\n  --as-status-needs-decision-bg: #451a03;\n  --as-status-open: #60a5fa;\n  --as-status-open-bg: #1e3a8a;\n  --as-status-parked: #cbd5e1;\n  --as-status-parked-bg: #334155;\n  --as-text-inverse: #0f172a;\n  --as-text-muted: #a8b5c6;\n  --as-text-primary: #f8fafc;\n  --as-text-secondary: #cbd5e1;\n  --as-tone-danger: #f87171;\n  --as-tone-info: #60a5fa;\n  --as-tone-neutral: #94a3b8;\n  --as-tone-progress: #c084fc;\n  --as-tone-success: #4ade80;\n  --as-tone-warning: #fbbf24;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root:not([data-as-theme=\"light\"]),\n  [data-as-theme=\"auto\"] {\n    color-scheme: dark;\n    --as-accent: #60a5fa;\n    --as-accent-contrast: #0f172a;\n    --as-accent-hover: #93c5fd;\n    --as-accent-subtle: #1e3a5f;\n    --as-action: #93c5fd;\n    --as-action-contrast: #0f172a;\n    --as-bg-elevated: #1e293b;\n    --as-bg-subtle: #162033;\n    --as-bg-surface: #0f172a;\n    --as-border-focus: #60a5fa;\n    --as-border-hairline: #334155;\n    --as-border-strong: #475569;\n    --as-glass-opacity: 0.83;\n    --as-participant-1: #8fb4e6;\n    --as-participant-2: #bfc58a;\n    --as-participant-3: #dd9cc4;\n    --as-participant-4: #7fc4bd;\n    --as-participant-5: #b5a3e6;\n    --as-participant-6: #8fc3da;\n    --as-participant-7: #9fb0c5;\n    --as-participant-8: #d0aa86;\n    --as-severity-critical: #f87171;\n    --as-severity-critical-bg: #450a0a;\n    --as-severity-high: #fb923c;\n    --as-severity-high-bg: #431407;\n    --as-severity-info: #94a3b8;\n    --as-severity-info-bg: #1e293b;\n    --as-severity-low: #60a5fa;\n    --as-severity-low-bg: #172554;\n    --as-severity-medium: #facc15;\n    --as-severity-medium-bg: #422006;\n    --as-skeleton-fill: #1d2537;\n    --as-status-auto-fixed: #2dd4bf;\n    --as-status-auto-fixed-bg: #134e4a;\n    --as-status-deferred: #94a3b8;\n    --as-status-deferred-bg: #1e293b;\n    --as-status-fixed: #4ade80;\n    --as-status-fixed-bg: #14532d;\n    --as-status-in-progress: #c084fc;\n    --as-status-in-progress-bg: #3b0764;\n    --as-status-needs-decision: #fbbf24;\n    --as-status-needs-decision-bg: #451a03;\n    --as-status-open: #60a5fa;\n    --as-status-open-bg: #1e3a8a;\n    --as-status-parked: #cbd5e1;\n    --as-status-parked-bg: #334155;\n    --as-text-inverse: #0f172a;\n    --as-text-muted: #a8b5c6;\n    --as-text-primary: #f8fafc;\n    --as-text-secondary: #cbd5e1;\n    --as-tone-danger: #f87171;\n    --as-tone-info: #60a5fa;\n    --as-tone-neutral: #94a3b8;\n    --as-tone-progress: #c084fc;\n    --as-tone-success: #4ade80;\n    --as-tone-warning: #fbbf24;\n  }\n}\n\n[data-as-motion=\"reduced\"] {\n  --as-motion-fast: 0ms;\n  --as-motion-normal: 0ms;\n  --as-motion-skeleton-delay: 0ms;\n  --as-motion-slow: 0ms;\n  --as-motion-stagger-delay: 0ms;\n  --as-motion-stagger-offset: 0px;\n  --as-motion-tool-group-fold: 0ms;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  :root:not([data-as-motion=\"normal\"]) {\n    --as-motion-fast: 0ms;\n    --as-motion-normal: 0ms;\n    --as-motion-skeleton-delay: 0ms;\n    --as-motion-slow: 0ms;\n    --as-motion-stagger-delay: 0ms;\n    --as-motion-stagger-offset: 0px;\n    --as-motion-tool-group-fold: 0ms;\n  }\n}\n\n[data-as-transparency=\"reduced\"] {\n  --as-glass-opacity: 1;\n}\n\n@media (prefers-reduced-transparency: reduce) {\n  :root:not([data-as-transparency=\"normal\"]) {\n    --as-glass-opacity: 1;\n  }\n}\n\n[data-as-device=\"tv\"] {\n  --as-focus-width: 6px;\n  --as-font-size-lg: 2.25rem;\n  --as-font-size-md: 1.8125rem;\n  --as-font-size-sm: 1.625rem;\n  --as-font-size-xs: 1.5rem;\n  --as-size-target: 64px;\n}\n\n.as-surface {\n  box-sizing: border-box;\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n  word-break: break-word;\n  background-color: var(--as-bg-surface);\n  color: var(--as-text-primary);\n  border: 1px solid var(--as-border-hairline);\n  border-radius: var(--as-radius-md);\n  padding: var(--as-space-4);\n  font-family: var(--as-font-sans);\n  font-size: var(--as-font-size-sm);\n  line-height: var(--as-line-height-normal);\n}\n\n.as-surface *,\n.as-surface *::before,\n.as-surface *::after {\n  box-sizing: border-box;\n  min-width: 0;\n}\n\n.as-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: var(--as-space-2);\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n}\n\n.as-divider {\n  display: block;\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  height: 1px;\n  border: 0;\n  margin: var(--as-space-3) 0;\n  background-color: var(--as-border-hairline);\n  flex-shrink: 0;\n}\n\n.as-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: var(--as-space-1);\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n  white-space: normal;\n  padding: calc(var(--as-space-1) * 0.5) var(--as-space-2);\n  border-radius: var(--as-radius-pill);\n  border: 1px solid var(--as-border-hairline);\n  background-color: var(--as-bg-elevated);\n  color: var(--as-text-secondary);\n  font-size: var(--as-font-size-xs);\n  font-weight: var(--as-font-weight-medium);\n  line-height: var(--as-line-height-tight);\n}\n\n@media (max-width: 480px) {\n  .as-surface {\n    padding: var(--as-space-3);\n  }\n\n  .as-row {\n    gap: var(--as-space-2);\n  }\n}\n";
+export const AGNOSTIC_TOKENS_CSS: string = "/* Generated by scripts/generate-tokens.mjs from tokens/*.tokens.json. Do not edit manually. */\n/* @ergondev/agent-surfaces agnostic skin (DTCG 2025.10) */\n\n:root {\n  --as-focus-distance: 2px;\n  --as-focus-width: 3px;\n  --as-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\n  --as-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  --as-font-size-lg: 1.125rem;\n  --as-font-size-md: 1rem;\n  --as-font-size-sm: 0.875rem;\n  --as-font-size-xs: 0.75rem;\n  --as-font-weight-medium: 500;\n  --as-font-weight-regular: 400;\n  --as-font-weight-semibold: 600;\n  --as-line-height-normal: 1.5;\n  --as-line-height-tight: 1.3;\n  --as-motion-fast: 120ms;\n  --as-motion-normal: 200ms;\n  --as-motion-skeleton-delay: 150ms;\n  --as-motion-slow: 320ms;\n  --as-motion-stagger-delay: 20ms;\n  --as-motion-stagger-offset: 6px;\n  --as-motion-tool-group-fold: 450ms;\n  --as-radius-lg: 14px;\n  --as-radius-md: 10px;\n  --as-radius-pill: 9999px;\n  --as-radius-sm: 6px;\n  --as-radius-xs: 4px;\n  --as-size-control: 36px;\n  --as-size-icon: 16px;\n  --as-size-target: 44px;\n  --as-space-1: 4px;\n  --as-space-10: 40px;\n  --as-space-12: 48px;\n  --as-space-16: 64px;\n  --as-space-2: 8px;\n  --as-space-3: 12px;\n  --as-space-4: 16px;\n  --as-space-5: 20px;\n  --as-space-6: 24px;\n  --as-space-8: 32px;\n}\n\n:root,\n[data-as-theme=\"light\"] {\n  color-scheme: light;\n  --as-accent: #2563eb;\n  --as-accent-contrast: #ffffff;\n  --as-accent-hover: #1d4ed8;\n  --as-accent-subtle: #dbeafe;\n  --as-action: #1e40af;\n  --as-action-contrast: #ffffff;\n  --as-action-hover: #1e3a8a;\n  --as-bg-elevated: #f8fafc;\n  --as-bg-subtle: #f1f5f9;\n  --as-bg-surface: #ffffff;\n  --as-border-control: #7b8a9d;\n  --as-border-focus: #2563eb;\n  --as-border-hairline: #e2e8f0;\n  --as-border-strong: #cbd5e1;\n  --as-glass-opacity: var(--as-glass-opacity-override, 0.84);\n  --as-participant-1: #2f5fae;\n  --as-participant-2: #5e6426;\n  --as-participant-3: #9c3f7c;\n  --as-participant-4: #1f6f6b;\n  --as-participant-5: #6a4fb0;\n  --as-participant-6: #2b6782;\n  --as-participant-7: #475569;\n  --as-participant-8: #7a5230;\n  --as-severity-critical: #b91c1c;\n  --as-severity-critical-bg: #fee2e2;\n  --as-severity-high: #c2410c;\n  --as-severity-high-bg: #ffedd5;\n  --as-severity-info: #475569;\n  --as-severity-info-bg: #f1f5f9;\n  --as-severity-low: #1d4ed8;\n  --as-severity-low-bg: #dbeafe;\n  --as-severity-medium: #a16207;\n  --as-severity-medium-bg: #fef9c3;\n  --as-skeleton-fill: #ebebeb;\n  --as-status-auto-fixed: #0f766e;\n  --as-status-auto-fixed-bg: #ccfbf1;\n  --as-status-deferred: #64748b;\n  --as-status-deferred-bg: #f1f5f9;\n  --as-status-fixed: #15803d;\n  --as-status-fixed-bg: #dcfce7;\n  --as-status-in-progress: #6d28d9;\n  --as-status-in-progress-bg: #ede9fe;\n  --as-status-needs-decision: #b45309;\n  --as-status-needs-decision-bg: #fef3c7;\n  --as-status-open: #1d4ed8;\n  --as-status-open-bg: #dbeafe;\n  --as-status-parked: #475569;\n  --as-status-parked-bg: #e2e8f0;\n  --as-text-inverse: #ffffff;\n  --as-text-muted: #485465;\n  --as-text-primary: #0f172a;\n  --as-text-secondary: #334155;\n  --as-tone-danger: #b91c1c;\n  --as-tone-info: #1d4ed8;\n  --as-tone-neutral: #475569;\n  --as-tone-progress: #6d28d9;\n  --as-tone-success: #15803d;\n  --as-tone-warning: #b45309;\n}\n\n[data-as-theme=\"dark\"] {\n  color-scheme: dark;\n  --as-accent: #60a5fa;\n  --as-accent-contrast: #0f172a;\n  --as-accent-hover: #93c5fd;\n  --as-accent-subtle: #1e3a5f;\n  --as-action: #93c5fd;\n  --as-action-contrast: #0f172a;\n  --as-action-hover: #bfdbfe;\n  --as-bg-elevated: #1e293b;\n  --as-bg-subtle: #162033;\n  --as-bg-surface: #0f172a;\n  --as-border-control: #64748b;\n  --as-border-focus: #60a5fa;\n  --as-border-hairline: #334155;\n  --as-border-strong: #475569;\n  --as-glass-opacity: var(--as-glass-opacity-override, 0.86);\n  --as-participant-1: #8fb4e6;\n  --as-participant-2: #bfc58a;\n  --as-participant-3: #dd9cc4;\n  --as-participant-4: #7fc4bd;\n  --as-participant-5: #b5a3e6;\n  --as-participant-6: #8fc3da;\n  --as-participant-7: #9fb0c5;\n  --as-participant-8: #d0aa86;\n  --as-severity-critical: #f87171;\n  --as-severity-critical-bg: #450a0a;\n  --as-severity-high: #fb923c;\n  --as-severity-high-bg: #431407;\n  --as-severity-info: #94a3b8;\n  --as-severity-info-bg: #1e293b;\n  --as-severity-low: #60a5fa;\n  --as-severity-low-bg: #172554;\n  --as-severity-medium: #facc15;\n  --as-severity-medium-bg: #422006;\n  --as-skeleton-fill: #1d2537;\n  --as-status-auto-fixed: #2dd4bf;\n  --as-status-auto-fixed-bg: #134e4a;\n  --as-status-deferred: #94a3b8;\n  --as-status-deferred-bg: #1e293b;\n  --as-status-fixed: #4ade80;\n  --as-status-fixed-bg: #14532d;\n  --as-status-in-progress: #c084fc;\n  --as-status-in-progress-bg: #3b0764;\n  --as-status-needs-decision: #fbbf24;\n  --as-status-needs-decision-bg: #451a03;\n  --as-status-open: #60a5fa;\n  --as-status-open-bg: #1e3a8a;\n  --as-status-parked: #cbd5e1;\n  --as-status-parked-bg: #334155;\n  --as-text-inverse: #0f172a;\n  --as-text-muted: #a8b5c6;\n  --as-text-primary: #f8fafc;\n  --as-text-secondary: #cbd5e1;\n  --as-tone-danger: #f87171;\n  --as-tone-info: #60a5fa;\n  --as-tone-neutral: #94a3b8;\n  --as-tone-progress: #c084fc;\n  --as-tone-success: #4ade80;\n  --as-tone-warning: #fbbf24;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root:not([data-as-theme=\"light\"]),\n  [data-as-theme=\"auto\"] {\n    color-scheme: dark;\n    --as-accent: #60a5fa;\n    --as-accent-contrast: #0f172a;\n    --as-accent-hover: #93c5fd;\n    --as-accent-subtle: #1e3a5f;\n    --as-action: #93c5fd;\n    --as-action-contrast: #0f172a;\n    --as-action-hover: #bfdbfe;\n    --as-bg-elevated: #1e293b;\n    --as-bg-subtle: #162033;\n    --as-bg-surface: #0f172a;\n    --as-border-control: #64748b;\n    --as-border-focus: #60a5fa;\n    --as-border-hairline: #334155;\n    --as-border-strong: #475569;\n    --as-glass-opacity: var(--as-glass-opacity-override, 0.86);\n    --as-participant-1: #8fb4e6;\n    --as-participant-2: #bfc58a;\n    --as-participant-3: #dd9cc4;\n    --as-participant-4: #7fc4bd;\n    --as-participant-5: #b5a3e6;\n    --as-participant-6: #8fc3da;\n    --as-participant-7: #9fb0c5;\n    --as-participant-8: #d0aa86;\n    --as-severity-critical: #f87171;\n    --as-severity-critical-bg: #450a0a;\n    --as-severity-high: #fb923c;\n    --as-severity-high-bg: #431407;\n    --as-severity-info: #94a3b8;\n    --as-severity-info-bg: #1e293b;\n    --as-severity-low: #60a5fa;\n    --as-severity-low-bg: #172554;\n    --as-severity-medium: #facc15;\n    --as-severity-medium-bg: #422006;\n    --as-skeleton-fill: #1d2537;\n    --as-status-auto-fixed: #2dd4bf;\n    --as-status-auto-fixed-bg: #134e4a;\n    --as-status-deferred: #94a3b8;\n    --as-status-deferred-bg: #1e293b;\n    --as-status-fixed: #4ade80;\n    --as-status-fixed-bg: #14532d;\n    --as-status-in-progress: #c084fc;\n    --as-status-in-progress-bg: #3b0764;\n    --as-status-needs-decision: #fbbf24;\n    --as-status-needs-decision-bg: #451a03;\n    --as-status-open: #60a5fa;\n    --as-status-open-bg: #1e3a8a;\n    --as-status-parked: #cbd5e1;\n    --as-status-parked-bg: #334155;\n    --as-text-inverse: #0f172a;\n    --as-text-muted: #a8b5c6;\n    --as-text-primary: #f8fafc;\n    --as-text-secondary: #cbd5e1;\n    --as-tone-danger: #f87171;\n    --as-tone-info: #60a5fa;\n    --as-tone-neutral: #94a3b8;\n    --as-tone-progress: #c084fc;\n    --as-tone-success: #4ade80;\n    --as-tone-warning: #fbbf24;\n  }\n}\n\n[data-as-motion=\"reduced\"] {\n  --as-motion-fast: 0ms;\n  --as-motion-normal: 0ms;\n  --as-motion-skeleton-delay: 0ms;\n  --as-motion-slow: 0ms;\n  --as-motion-stagger-delay: 0ms;\n  --as-motion-stagger-offset: 0px;\n  --as-motion-tool-group-fold: 0ms;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  :root:not([data-as-motion=\"normal\"]) {\n    --as-motion-fast: 0ms;\n    --as-motion-normal: 0ms;\n    --as-motion-skeleton-delay: 0ms;\n    --as-motion-slow: 0ms;\n    --as-motion-stagger-delay: 0ms;\n    --as-motion-stagger-offset: 0px;\n    --as-motion-tool-group-fold: 0ms;\n  }\n}\n\n[data-as-transparency=\"reduced\"] {\n  --as-glass-opacity-override: 1;\n  --as-glass-opacity: 1;\n}\n\n@media (prefers-reduced-transparency: reduce) {\n  :root:not([data-as-transparency=\"normal\"]) {\n    --as-glass-opacity-override: 1;\n    --as-glass-opacity: 1;\n  }\n}\n\n[data-as-device=\"tv\"] {\n  --as-focus-width: 6px;\n  --as-font-size-lg: 2.25rem;\n  --as-font-size-md: 1.8125rem;\n  --as-font-size-sm: 1.625rem;\n  --as-font-size-xs: 1.5rem;\n  --as-size-target: 64px;\n}\n\n.as-surface {\n  box-sizing: border-box;\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n  word-break: break-word;\n  background-color: var(--as-bg-surface);\n  color: var(--as-text-primary);\n  border: 1px solid var(--as-border-hairline);\n  border-radius: var(--as-radius-md);\n  padding: var(--as-space-4);\n  font-family: var(--as-font-sans);\n  font-size: var(--as-font-size-sm);\n  line-height: var(--as-line-height-normal);\n}\n\n.as-surface *,\n.as-surface *::before,\n.as-surface *::after {\n  box-sizing: border-box;\n  min-width: 0;\n}\n\n.as-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: var(--as-space-2);\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n}\n\n.as-divider {\n  display: block;\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  height: 1px;\n  border: 0;\n  margin: var(--as-space-3) 0;\n  background-color: var(--as-border-hairline);\n  flex-shrink: 0;\n}\n\n.as-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: var(--as-space-1);\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n  white-space: normal;\n  padding: calc(var(--as-space-1) * 0.5) var(--as-space-2);\n  border-radius: var(--as-radius-pill);\n  border: 1px solid var(--as-border-hairline);\n  background-color: var(--as-bg-elevated);\n  color: var(--as-text-secondary);\n  font-size: var(--as-font-size-xs);\n  font-weight: var(--as-font-weight-medium);\n  line-height: var(--as-line-height-tight);\n}\n\n@media (max-width: 480px) {\n  .as-surface {\n    padding: var(--as-space-3);\n  }\n\n  .as-row {\n    gap: var(--as-space-2);\n  }\n}\n";
