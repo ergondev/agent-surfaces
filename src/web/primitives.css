@@ -1,0 +1,1469 @@
+/* @ergondev/agent-surfaces web renderer primitive styles
+ * Built strictly on --as-* DTCG tokens from generated/tokens.css.
+ * Quiet surface rules: no box-in-a-box, no tinted boxes with borders,
+ * no borders on icon buttons/tabs/pills, colour in small marks only,
+ * sentence case, strict anti-overflow (min-width: 0, overflow-x: clip).
+ */
+
+/* The frame of the surface. Nothing inside can leave it, and its layers never mix with the host. */
+.as-surface {
+  container-type: inline-size;
+  container-name: as-surface;
+  box-sizing: border-box;
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  /* The colour behind the content. A part that stays in view covers the rest with it. */
+  --as-ground: var(--as-bg-surface);
+  background-color: var(--as-ground);
+  color: var(--as-text-primary);
+  font-family: var(--as-font-sans);
+  font-size: var(--as-font-size-sm);
+  line-height: var(--as-line-height-normal);
+  padding: 0;
+}
+
+.as-surface *,
+.as-surface *::before,
+.as-surface *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.as-surface [hidden] {
+  display: none !important;
+}
+
+/* PlacementV1 helpers */
+.as-surface [data-as-grow="true"] {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.as-surface [data-as-stick="start"] {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.as-surface [data-as-stick="end"] {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+}
+
+/* A part with its own colour keeps that one. */
+:where(.as-surface [data-as-stick]) {
+  background-color: var(--as-ground);
+}
+
+.as-surface-root {
+  grid-area: 2 / 1;
+  align-self: start;
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-3);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  padding: var(--as-space-4);
+}
+
+.as-incomplete-banner {
+  grid-area: 1 / 1;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  padding: var(--as-space-2) var(--as-space-3);
+  margin-bottom: var(--as-space-3);
+  background-color: var(--as-bg-elevated);
+  color: var(--as-text-primary);
+  border-radius: var(--as-radius-sm);
+  font-size: var(--as-font-size-xs);
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+}
+
+/* Focus-visible ring outside controls (3px desktop, 6px TV via tokens) */
+.as-surface :focus-visible {
+  outline: var(--as-focus-width) solid var(--as-border-focus);
+  outline-offset: var(--as-focus-distance);
+}
+
+/* Layout primitives */
+.as-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-3);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+}
+
+.as-stack[data-as-direction="row"] {
+  flex-direction: row;
+  align-items: center;
+}
+
+.as-stack[data-as-direction="auto"] {
+  flex-direction: row;
+  align-items: center;
+}
+
+.as-stack[data-as-gap="none"] { gap: 0; }
+.as-stack[data-as-gap="small"] { gap: var(--as-space-2); }
+.as-stack[data-as-gap="medium"] { gap: var(--as-space-3); }
+.as-stack[data-as-gap="large"] { gap: var(--as-space-4); }
+
+.as-stack[data-as-align="start"] { align-items: flex-start; }
+.as-stack[data-as-align="center"] { align-items: center; }
+.as-stack[data-as-align="end"] { align-items: flex-end; }
+.as-stack[data-as-align="stretch"] { align-items: stretch; }
+.as-stack[data-as-align="baseline"] { align-items: baseline; }
+
+.as-stack[data-as-wrap="true"] { flex-wrap: wrap; }
+
+/* The scroll area cuts everything outside of it, so there is room for the ring of the focus. */
+.as-stack[data-as-scroll="true"] {
+  overflow-x: auto;
+  padding: calc(var(--as-focus-width) + var(--as-focus-distance));
+}
+
+.as-stack[data-as-scroll="true"] > * {
+  flex-shrink: 0;
+}
+
+/* A part that fills the line has no width of its own here. The next one shows at the edge. */
+.as-stack[data-as-scroll="true"]
+  > :is(.as-stack, .as-grid, .as-list, .as-card, .as-group, .as-tabs, .as-disclosure, .as-markdown,
+    .as-code, .as-table-wrap, .as-progress, .as-field, .as-slider) {
+  width: min(280px, 85%);
+}
+
+.as-stack[data-as-scroll="true"] > .as-divider {
+  align-self: stretch;
+  width: 1px;
+  height: auto;
+  margin: 0;
+}
+
+.as-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(var(--as-grid-min, 240px), 100%), 1fr));
+  gap: var(--as-space-3);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-grid[data-as-grid-mode="fixed"] {
+  grid-template-columns: repeat(var(--as-grid-cols, 1), minmax(0, 1fr));
+}
+
+.as-grid[data-as-gap="none"] { gap: 0; }
+.as-grid[data-as-gap="small"] { gap: var(--as-space-2); }
+.as-grid[data-as-gap="medium"] { gap: var(--as-space-3); }
+.as-grid[data-as-gap="large"] { gap: var(--as-space-4); }
+
+.as-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-1);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-surface [data-as-selectable="true"] {
+  cursor: pointer;
+  border-radius: var(--as-radius-sm);
+}
+
+/* A row that opens has the colour on its own line, and not on the rows inside it. */
+.as-list > [aria-selected="true"]:not(.as-disclosure),
+.as-list > [data-as-active="true"]:not(.as-disclosure),
+.as-disclosure[aria-selected="true"] > .as-disclosure-summary,
+.as-disclosure[data-as-active="true"] > .as-disclosure-summary {
+  --as-ground: var(--as-accent-subtle);
+  background-color: var(--as-ground);
+}
+
+.as-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-2);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  --as-ground: var(--as-bg-elevated);
+  background-color: var(--as-ground);
+  color: var(--as-text-primary);
+  border-radius: var(--as-radius-lg);
+  padding: var(--as-space-4);
+}
+
+.as-card[data-as-selected="true"] {
+  --as-ground: var(--as-accent-subtle);
+}
+
+/* The tone of a card, of a table row and of a button is a small mark at the start edge. */
+.as-card[data-as-tone]:not([data-as-tone="neutral"]),
+.as-table tr[data-as-tone]:not([data-as-tone="neutral"]) > :first-child,
+.as-button[data-as-kind="danger"] {
+  border-inline-start: 3px solid var(--as-tone-danger);
+}
+
+.as-card[data-as-tone="info"],
+.as-table tr[data-as-tone="info"] > :first-child { border-inline-start-color: var(--as-tone-info); }
+.as-card[data-as-tone="progress"],
+.as-table tr[data-as-tone="progress"] > :first-child { border-inline-start-color: var(--as-tone-progress); }
+.as-card[data-as-tone="success"],
+.as-table tr[data-as-tone="success"] > :first-child { border-inline-start-color: var(--as-tone-success); }
+.as-card[data-as-tone="warning"],
+.as-table tr[data-as-tone="warning"] > :first-child { border-inline-start-color: var(--as-tone-warning); }
+
+.as-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-2);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-group-heading {
+  margin: 0;
+  font-size: var(--as-font-size-md);
+  font-weight: var(--as-font-weight-semibold);
+  line-height: var(--as-line-height-tight);
+  color: var(--as-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.as-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-2);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-2);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-tablist {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-1);
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-tab {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: var(--as-text-secondary);
+  font-family: inherit;
+  font-size: var(--as-font-size-sm);
+  font-weight: var(--as-font-weight-medium);
+  padding: var(--as-space-2) var(--as-space-3);
+  min-height: var(--as-size-target);
+  border-radius: var(--as-radius-sm);
+  cursor: pointer;
+}
+
+.as-tab[aria-selected="true"] {
+  background-color: var(--as-bg-elevated);
+  color: var(--as-text-primary);
+  font-weight: var(--as-font-weight-semibold);
+}
+
+.as-disclosure {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-1);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-disclosure-summary[role="button"] {
+  cursor: pointer;
+}
+
+.as-disclosure-summary {
+  min-height: var(--as-size-target);
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  color: var(--as-text-primary);
+}
+
+.as-disclosure-content {
+  padding-inline-start: var(--as-space-4);
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-overlay {
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* The layer shares one grid cell with the content. So the frame grows with a panel that is taller
+ * than the content, and a panel never covers anything of the host. The renderer sets the margin of
+ * a menu, a popover and a hint, and puts them beside their anchor. */
+.as-overlay-layer {
+  grid-area: 2 / 1;
+  z-index: 40;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  max-width: 100%;
+  min-width: 0;
+  pointer-events: none;
+}
+
+.as-overlay-layer[data-as-modal] {
+  align-content: stretch;
+  pointer-events: auto;
+}
+
+/* The veil below the topmost dialog */
+.as-overlay-layer[data-as-modal]::before {
+  content: '';
+  grid-area: 1 / 1;
+  z-index: var(--as-dialog-order, 0);
+  background-color: var(--as-bg-surface);
+  opacity: 0.72;
+}
+
+.as-overlay-panel {
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: left;
+  box-sizing: border-box;
+  width: max-content;
+  /* As far from the edge of the frame as the content */
+  max-width: calc(100% - 2 * var(--as-space-3));
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  padding: var(--as-space-3);
+  --as-ground: var(--as-bg-surface);
+  background-color: var(--as-ground);
+  color: var(--as-text-primary);
+  /* In a dark theme nobody sees the shadow. */
+  border: 1px solid var(--as-border-hairline);
+  border-radius: var(--as-radius-lg);
+  box-shadow: var(--as-shadow-overlay, 0 8px 24px rgba(0, 0, 0, 0.24));
+  pointer-events: auto;
+}
+
+/* A dialog stays in view while the page scrolls, but only inside the frame. */
+.as-overlay-panel[data-as-overlay-kind="dialog"] {
+  position: sticky;
+  inset-block: var(--as-space-3);
+  justify-self: center;
+  width: min(560px, 100% - 2 * var(--as-space-3));
+  max-height: calc(100vh - var(--as-space-6));
+  margin: var(--as-space-3);
+  overflow-y: auto;
+}
+
+.as-overlay-panel[data-as-overlay-kind="dialog"][data-as-size="wide"] {
+  width: min(880px, 100% - 2 * var(--as-space-3));
+}
+
+.as-overlay-panel[data-as-overlay-kind="dialog"][data-as-size="full"] {
+  width: calc(100% - 2 * var(--as-space-3));
+}
+
+.as-overlay-panel[data-as-overlay-kind="hint"] {
+  padding: var(--as-space-1) var(--as-space-2);
+  font-size: var(--as-font-size-xs);
+}
+
+.as-divider {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  height: 1px;
+  border: 0;
+  margin: var(--as-space-2) 0;
+  background-color: var(--as-border-hairline);
+}
+
+/* Content primitives */
+.as-text {
+  color: var(--as-text-primary);
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  unicode-bidi: isolate;
+}
+
+.as-text[data-as-text-tone="muted"] { color: var(--as-text-muted); }
+.as-text[data-as-text-role="title"] { font-size: var(--as-font-size-lg); font-weight: var(--as-font-weight-semibold); line-height: var(--as-line-height-tight); }
+.as-text[data-as-text-role="heading"] { font-size: var(--as-font-size-md); font-weight: var(--as-font-weight-semibold); line-height: var(--as-line-height-tight); }
+.as-text[data-as-text-role="caption"] { font-size: var(--as-font-size-xs); color: var(--as-text-muted); }
+.as-text[data-as-text-role="number"] { font-variant-numeric: tabular-nums; }
+.as-text[data-as-text-role="mono"] { font-family: var(--as-font-mono); font-size: var(--as-font-size-xs); }
+
+.as-text[data-as-lines] {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--as-line-clamp, 3);
+  overflow: hidden;
+}
+
+.as-markdown {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-2);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.as-markdown p,
+.as-markdown ul,
+.as-markdown ol,
+.as-markdown blockquote,
+.as-markdown h2,
+.as-markdown h3,
+.as-markdown h4 {
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.as-md-inline-code {
+  font-family: var(--as-font-mono);
+  font-size: var(--as-font-size-xs);
+  background-color: var(--as-bg-subtle);
+  padding: 0 var(--as-space-1);
+  border-radius: var(--as-radius-xs);
+  overflow-wrap: anywhere;
+}
+
+.as-md-quote {
+  padding-inline-start: var(--as-space-3);
+  color: var(--as-text-secondary);
+}
+
+.as-code {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-1);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  background-color: var(--as-bg-subtle);
+  border-radius: var(--as-radius-md);
+  padding: var(--as-space-2) var(--as-space-3);
+}
+
+.as-code-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--as-space-2);
+  min-width: 0;
+}
+
+/* The parts around a scroll area cut its ring, so the ring is inside. */
+[data-as-scroll-stop]:focus-visible {
+  outline-offset: calc(-1 * var(--as-focus-width));
+}
+
+/* The renderer sets the number of lines that are visible. The rest scrolls. */
+.as-code-pre[data-as-lines] {
+  max-height: calc(var(--as-code-lines) * var(--as-line-height-normal) * 1em);
+  overflow-y: auto;
+}
+
+.as-code-pre[data-as-wrap="false"] {
+  overflow-x: auto;
+  overflow-wrap: normal;
+  white-space: pre;
+}
+
+/* A line of a diff has its own sign, so the colour of the mark is never the only difference. */
+.as-diff-line {
+  display: block;
+  padding-inline-start: var(--as-space-2);
+  border-inline-start: 3px solid transparent;
+}
+
+.as-diff-line[data-as-diff="added"] {
+  background-color: var(--as-bg-elevated);
+  border-inline-start-color: var(--as-tone-success);
+}
+
+.as-diff-line[data-as-diff="removed"] {
+  background-color: var(--as-bg-elevated);
+  border-inline-start-color: var(--as-tone-danger);
+}
+
+.as-diff-line[data-as-diff="header"] {
+  color: var(--as-text-muted);
+}
+
+.as-diff-word {
+  background-color: transparent;
+  color: inherit;
+  font-weight: var(--as-font-weight-semibold);
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 2px;
+}
+
+.as-diff-line[data-as-diff="added"] .as-diff-word { text-decoration-color: var(--as-tone-success); }
+.as-diff-line[data-as-diff="removed"] .as-diff-word { text-decoration-color: var(--as-tone-danger); }
+
+.as-code-lang {
+  font-family: var(--as-font-mono);
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-muted);
+}
+
+.as-code-pre {
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  font-family: var(--as-font-mono);
+  font-size: var(--as-font-size-xs);
+  line-height: var(--as-line-height-normal);
+  color: var(--as-text-primary);
+}
+
+.as-image,
+.as-media {
+  margin: 0;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.as-image-frame {
+  position: relative;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  border-radius: var(--as-radius-md);
+}
+
+.as-image-picture[data-as-interactive="true"] {
+  cursor: pointer;
+}
+
+/* The frame cuts everything outside of it, so the ring is inside. */
+.as-image-picture:focus-visible {
+  outline-offset: calc(-1 * var(--as-focus-width));
+}
+
+.as-image-region {
+  position: absolute;
+  pointer-events: none;
+  border: 2px solid var(--as-accent);
+  border-radius: var(--as-radius-xs);
+}
+
+.as-image-region[data-as-region-kind="point"] {
+  width: 12px;
+  height: 12px;
+  transform: translate(-50%, -50%);
+  border-radius: var(--as-radius-pill);
+}
+
+.as-image-marks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.as-image-mark {
+  position: absolute;
+  pointer-events: auto;
+  appearance: none;
+  border: 1px solid var(--as-accent);
+  background-color: var(--as-bg-elevated);
+  color: var(--as-text-primary);
+  font-family: inherit;
+  font-size: var(--as-font-size-xs);
+  border-radius: var(--as-radius-pill);
+  padding: 2px var(--as-space-2);
+  cursor: pointer;
+}
+
+/* One corner of a pin is on its point. At least half of the picture is free on this side. */
+.as-image-mark[data-as-place-kind="region:point"] {
+  width: max-content;
+  max-width: 50%;
+  transform: translate(var(--as-mark-x, 0), var(--as-mark-y, 0));
+}
+
+.as-image-mark[data-as-to-left] { --as-mark-x: -100%; }
+.as-image-mark[data-as-to-top] { --as-mark-y: -100%; }
+
+.as-image-mark[data-as-mark-state="dashed"] {
+  border-style: dashed;
+}
+
+.as-image-mark[data-as-selected="true"] {
+  background-color: var(--as-accent-subtle);
+  font-weight: var(--as-font-weight-semibold);
+}
+
+.as-image-el,
+.as-media-el {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: var(--as-radius-md);
+}
+
+.as-image-frame[data-as-ratio="true"] > .as-image-picture,
+.as-image-frame[data-as-ratio="true"] > .as-image-picture > .as-image-el {
+  width: 100%;
+  height: 100%;
+}
+
+.as-image-el[data-as-fit="contain"] { object-fit: contain; }
+.as-image-el[data-as-fit="cover"] { width: 100%; object-fit: cover; }
+
+.as-media-blocked {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--as-space-2) var(--as-space-3);
+  background-color: var(--as-bg-subtle);
+  color: var(--as-text-secondary);
+  border-radius: var(--as-radius-sm);
+  font-size: var(--as-font-size-xs);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.as-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--as-size-icon);
+  height: var(--as-size-icon);
+  flex-shrink: 0;
+  color: var(--as-text-secondary);
+}
+
+/* Tone colours apply to marks/icons ONLY, never to accompanying words */
+[data-as-tone="info"] > .as-status-mark,
+[data-as-tone="info"] > .as-badge-mark,
+.as-icon[data-as-tone="info"],
+.as-sparkline[data-as-tone="info"] { color: var(--as-tone-info); }
+
+[data-as-tone="progress"] > .as-status-mark,
+[data-as-tone="progress"] > .as-badge-mark,
+.as-icon[data-as-tone="progress"],
+.as-sparkline[data-as-tone="progress"] { color: var(--as-tone-progress); }
+
+[data-as-tone="success"] > .as-status-mark,
+[data-as-tone="success"] > .as-badge-mark,
+.as-icon[data-as-tone="success"],
+.as-sparkline[data-as-tone="success"] { color: var(--as-tone-success); }
+
+[data-as-tone="warning"] > .as-status-mark,
+[data-as-tone="warning"] > .as-badge-mark,
+.as-icon[data-as-tone="warning"],
+.as-sparkline[data-as-tone="warning"] { color: var(--as-tone-warning); }
+
+[data-as-tone="danger"] > .as-status-mark,
+[data-as-tone="danger"] > .as-badge-mark,
+.as-icon[data-as-tone="danger"],
+.as-sparkline[data-as-tone="danger"] { color: var(--as-tone-danger); }
+
+[data-as-tone="neutral"] > .as-status-mark,
+[data-as-tone="neutral"] > .as-badge-mark,
+.as-icon[data-as-tone="neutral"],
+.as-sparkline[data-as-tone="neutral"] { color: var(--as-tone-neutral); }
+
+.as-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  padding: 2px var(--as-space-2);
+  border-radius: var(--as-radius-pill);
+  background-color: var(--as-bg-subtle);
+  color: var(--as-text-primary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.as-badge-mark {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--as-radius-pill);
+  background-color: currentColor;
+  flex-shrink: 0;
+}
+
+.as-diagnostic-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px var(--as-space-2);
+  border-radius: var(--as-radius-xs);
+  background-color: var(--as-bg-subtle);
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+}
+
+.as-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  color: var(--as-text-primary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+/* What a status or an actor needs now, beside the main word */
+.as-status-attention,
+.as-avatar-activity {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  color: var(--as-text-secondary);
+}
+
+.as-status-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.as-avatar {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  color: var(--as-text-primary);
+  font-size: var(--as-font-size-xs);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.as-avatar-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--as-space-6);
+  height: var(--as-space-6);
+  background-color: var(--as-bg-subtle);
+  color: var(--as-text-primary);
+  font-weight: var(--as-font-weight-semibold);
+  border-radius: var(--as-radius-pill);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.as-avatar[data-as-actor-kind="agent"] .as-avatar-badge {
+  border-radius: var(--as-radius-xs);
+}
+
+.as-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+/* A link does not change the order of the text or of the link beside it. */
+.as-link-wrap {
+  unicode-bidi: isolate;
+}
+
+.as-link {
+  color: var(--as-action);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.as-link-blocked {
+  color: var(--as-text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* Data primitives */
+.as-progress {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-1);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.as-progress-track {
+  position: relative;
+  direction: ltr;
+  display: flex;
+  width: 100%;
+  height: 6px;
+  background-color: var(--as-bg-subtle);
+  border-radius: var(--as-radius-pill);
+  overflow: hidden;
+}
+
+/* The bar and the mark of its limit start at the side where the text starts. */
+.as-progress-track:dir(rtl) {
+  transform: scaleX(-1);
+}
+
+.as-progress-limit {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: var(--as-text-primary);
+  pointer-events: none;
+}
+
+.as-progress-parts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-2);
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.as-progress-part {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+}
+
+.as-progress-fill {
+  height: 100%;
+  background-color: var(--as-tone-success);
+  transition: width var(--as-motion-normal) ease;
+}
+
+.as-progress-failed {
+  height: 100%;
+  background-color: var(--as-tone-danger);
+  transition: width var(--as-motion-normal) ease;
+}
+
+/* These words of the renderer go from left to right, also in a page that starts at the right. */
+.as-progress-label {
+  direction: ltr;
+  text-align: match-parent;
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.as-sparkline {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  color: var(--as-accent);
+}
+
+/* The rows scroll in this area. The headings stay at its top, and the first column at its side. */
+.as-table-wrap {
+  --as-first-column: min(320px, 40cqi);
+  width: 100%;
+  max-width: 100%;
+  max-height: calc(100vh - var(--as-space-6));
+  min-width: 0;
+  overflow: auto;
+  /* A cell that gets the focus does not stop behind the cells that stay. */
+  scroll-padding-block-start: calc(var(--as-size-target) + var(--as-space-2));
+  scroll-padding-inline-start: var(--as-first-column);
+}
+
+/* Each cell has its own lines, because a line between two cells does not stay with them. */
+.as-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-primary);
+}
+
+.as-table th,
+.as-table td {
+  max-width: 320px;
+  text-align: start;
+  padding: var(--as-space-2);
+  border-bottom: 1px solid var(--as-border-hairline);
+}
+
+/* A column is as wide as its longest word or wider, so a table with many columns scrolls. */
+.as-table :is(th, td),
+.as-table :is(th, td) * {
+  overflow-wrap: break-word;
+  word-break: normal;
+}
+
+.as-table thead th {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 2;
+  background-color: var(--as-ground);
+}
+
+.as-table tr > :first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  z-index: 1;
+  max-width: var(--as-first-column);
+  background-color: var(--as-ground);
+}
+
+.as-table thead tr > :first-child {
+  z-index: 3;
+}
+
+/* The area cuts the ring of a cell at its edge, so the ring is inside. */
+.as-table :is(th, td):focus-visible {
+  outline-offset: calc(-1 * var(--as-focus-width));
+}
+
+.as-table [data-as-align="end"] {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The arrow tells the order. A screen reader gets it from `aria-sort`, so its text is empty there. */
+.as-table-sortable {
+  cursor: pointer;
+}
+
+.as-table-sortable::after {
+  content: '\a0\2195\fe0e';
+  content: '\a0\2195\fe0e' / '';
+  color: var(--as-text-muted);
+}
+
+.as-table-sortable[aria-sort="ascending"]::after {
+  content: '\a0\2191';
+  content: '\a0\2191' / '';
+  color: inherit;
+}
+
+.as-table-sortable[aria-sort="descending"]::after {
+  content: '\a0\2193';
+  content: '\a0\2193' / '';
+  color: inherit;
+}
+
+.as-time {
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Input primitives */
+.as-button {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--as-space-2);
+  border: 0;
+  background-color: var(--as-bg-elevated);
+  color: var(--as-text-primary);
+  font-family: inherit;
+  font-size: var(--as-font-size-sm);
+  font-weight: var(--as-font-weight-medium);
+  line-height: var(--as-line-height-tight);
+  min-height: var(--as-size-target);
+  padding: var(--as-space-2) var(--as-space-3);
+  border-radius: var(--as-radius-sm);
+  cursor: pointer;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  transition: background-color var(--as-motion-fast) ease;
+}
+
+.as-button[data-as-kind="primary"] {
+  background-color: var(--as-action);
+  color: var(--as-action-contrast);
+}
+
+.as-button[data-as-kind="primary"]:hover:not(:disabled) {
+  background-color: var(--as-action-hover);
+}
+
+.as-button[data-as-kind="quiet"],
+.as-button[data-as-icon-only="true"] {
+  background-color: transparent;
+  color: var(--as-text-primary);
+  border: 0;
+  min-width: var(--as-size-target);
+  min-height: var(--as-size-target);
+  padding: var(--as-space-2);
+}
+
+.as-button[data-as-kind="quiet"]:hover:not(:disabled),
+.as-button[data-as-icon-only="true"]:hover:not(:disabled) {
+  background-color: var(--as-bg-subtle);
+}
+
+.as-button[data-as-kind="pill"] {
+  border-radius: var(--as-radius-pill);
+  border: 0;
+}
+
+.as-button[data-as-kind="row"] {
+  width: 100%;
+  justify-content: flex-start;
+  text-align: start;
+}
+
+/* A button that is on, and the item that is open now. The line at the edge needs no colour. */
+.as-button[aria-pressed="true"],
+.as-button[aria-current="true"] {
+  font-weight: var(--as-font-weight-semibold);
+}
+
+.as-button:is([aria-pressed="true"], [aria-current="true"]):not([data-as-kind="primary"]) {
+  background-color: var(--as-accent-subtle);
+}
+
+.as-button[aria-pressed="true"] {
+  box-shadow: inset 0 -3px 0 currentColor;
+}
+
+.as-button[aria-current="true"] {
+  border-inline-start: 3px solid currentColor;
+}
+
+/* The page behind a full colour can have the colour of the line, so this line is inside. */
+.as-button[data-as-kind="primary"]:is([aria-pressed="true"], [aria-current="true"]) {
+  border-inline-start: 0;
+  box-shadow: none;
+  background-image: linear-gradient(currentColor, currentColor);
+  background-position: center calc(100% - var(--as-space-1));
+  background-size: calc(100% - 2 * var(--as-space-3)) 2px;
+  background-repeat: no-repeat;
+}
+
+/* The host works on the last press. The open ring takes the place of the icon. */
+.as-button[aria-busy="true"] {
+  cursor: progress;
+}
+
+.as-button[aria-busy="true"]::before {
+  content: '';
+  flex-shrink: 0;
+  width: 1em;
+  height: 1em;
+  border: 2px solid currentColor;
+  border-inline-end-color: transparent;
+  border-radius: var(--as-radius-pill);
+  animation: as-turn calc(4 * var(--as-motion-normal)) linear infinite;
+}
+
+.as-button[aria-busy="true"] > .as-button-icon {
+  display: none;
+}
+
+@keyframes as-turn {
+  to {
+    transform: rotate(1turn);
+  }
+}
+
+.as-button:disabled {
+  background-color: var(--as-bg-subtle);
+  color: var(--as-text-secondary);
+  cursor: not-allowed;
+}
+
+.as-lock-reason {
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-muted);
+}
+
+.as-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--as-space-1);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.as-field-label {
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  color: var(--as-text-primary);
+}
+
+.as-field-control-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  padding: calc(var(--as-focus-width) + var(--as-focus-distance));
+}
+
+.as-field-input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  min-height: max(var(--as-size-target), var(--as-size-control));
+  padding: var(--as-space-2) var(--as-space-3);
+  border: 1px solid var(--as-border-control);
+  border-radius: var(--as-radius-sm);
+  background-color: var(--as-bg-surface);
+  color: var(--as-text-primary);
+  font-family: inherit;
+  font-size: var(--as-font-size-sm);
+  line-height: var(--as-line-height-normal);
+}
+
+.as-field-textarea {
+  min-height: 88px;
+  resize: vertical;
+}
+
+.as-field-error {
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-primary);
+}
+
+.as-toggle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  min-height: var(--as-size-target);
+  cursor: pointer;
+  color: var(--as-text-primary);
+  font-size: var(--as-font-size-sm);
+}
+
+/* The picture of a switch. The native control lies over it, and gets the press and the focus. In
+ * forced colours only the native control shows, because the browser draws that one well. */
+.as-toggle-track {
+  display: none;
+}
+
+@media not (forced-colors: active) {
+  .as-toggle[data-as-toggle-style="switch"] > .as-toggle-input {
+    position: absolute;
+    width: 36px;
+    height: 20px;
+    margin: 0;
+    opacity: 0;
+    cursor: inherit;
+  }
+
+  .as-toggle[data-as-toggle-style="switch"] > .as-toggle-track {
+    display: grid;
+    flex-shrink: 0;
+    box-sizing: border-box;
+    width: 36px;
+    height: 20px;
+    padding: 2px;
+    border: 1px solid var(--as-border-control);
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-bg-elevated);
+  }
+
+  .as-toggle-track::before {
+    content: '';
+    justify-self: start;
+    height: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--as-radius-pill);
+    background-color: var(--as-border-control);
+  }
+
+  .as-toggle-input:checked + .as-toggle-track {
+    border-color: var(--as-accent);
+    background-color: var(--as-accent);
+  }
+
+  .as-toggle-input:checked + .as-toggle-track::before {
+    justify-self: end;
+    background-color: var(--as-accent-contrast);
+  }
+
+  .as-toggle-input:disabled + .as-toggle-track {
+    opacity: 0.6;
+  }
+
+  .as-toggle-input:focus-visible + .as-toggle-track {
+    outline: var(--as-focus-width) solid var(--as-border-focus);
+    outline-offset: var(--as-focus-distance);
+  }
+}
+
+.as-select {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.as-select-native {
+  min-height: max(var(--as-size-target), var(--as-size-control));
+  max-width: 100%;
+  padding: var(--as-space-2) var(--as-space-3);
+  border: 1px solid var(--as-border-control);
+  border-radius: var(--as-radius-sm);
+  background-color: var(--as-bg-surface);
+  color: var(--as-text-primary);
+  font-family: inherit;
+  font-size: var(--as-font-size-sm);
+}
+
+.as-select[data-as-view="list"] {
+  flex-direction: column;
+}
+
+.as-select[data-as-view="cards"] {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(160px, 100%), 1fr));
+}
+
+.as-select-option {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: var(--as-font-size-sm);
+  text-align: start;
+  border: 0;
+  background-color: var(--as-bg-elevated);
+  color: var(--as-text-primary);
+  min-height: var(--as-size-target);
+  padding: var(--as-space-2) var(--as-space-3);
+  border-radius: var(--as-radius-sm);
+  cursor: pointer;
+}
+
+.as-select-option[data-as-selected="true"] {
+  background-color: var(--as-accent-subtle);
+  font-weight: var(--as-font-weight-semibold);
+}
+
+.as-select-option-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.as-select-option-description {
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-regular);
+}
+
+.as-select-option-image {
+  flex-shrink: 0;
+  width: var(--as-space-8);
+  height: var(--as-space-8);
+  object-fit: cover;
+  border-radius: var(--as-radius-xs);
+}
+
+.as-slider {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.as-slider-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: var(--as-size-target);
+}
+
+.as-slider-value {
+  font-size: var(--as-font-size-xs);
+  color: var(--as-text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* Container queries: narrow (< 600px) */
+@container as-surface (max-width: 599px) {
+  .as-surface-root {
+    padding: var(--as-space-3);
+  }
+
+  .as-stack[data-as-direction="auto"] {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .as-grid,
+  .as-grid[data-as-grid-mode="fixed"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  [data-as-from="medium"],
+  [data-as-from="wide"] {
+    display: none !important;
+  }
+}
+
+@container as-surface (min-width: 600px) and (max-width: 1099px) {
+  [data-as-from="wide"],
+  [data-as-up-to="narrow"] {
+    display: none !important;
+  }
+}
+
+@container as-surface (min-width: 1100px) {
+  [data-as-up-to="narrow"],
+  [data-as-up-to="medium"] {
+    display: none !important;
+  }
+}
+
+/* Paper does not scroll, so it shows all of the content. */
+@media print {
+  .as-table-wrap,
+  .as-code-pre[data-as-lines],
+  .as-overlay-panel[data-as-overlay-kind="dialog"] {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .as-code-pre[data-as-wrap="false"] {
+    overflow: visible;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+
+  .as-stack[data-as-scroll="true"] {
+    flex-wrap: wrap;
+    overflow: visible;
+  }
+
+  .as-table :is(th, td),
+  .as-table :is(th, td) * {
+    overflow-wrap: anywhere;
+  }
+}
+
+/* Forced colors & reduced motion */
+@media (forced-colors: active) {
+  .as-surface :focus-visible {
+    outline-color: Highlight;
+  }
+
+  .as-card,
+  .as-overlay-panel,
+  .as-field-input,
+  .as-select-native {
+    border: 1px solid CanvasText;
+  }
+
+  /* Not on the element with the focus. Its ring must look different from this mark. */
+  .as-list > [aria-selected="true"]:not(.as-disclosure, :focus-visible),
+  .as-list > [data-as-active="true"]:not(.as-disclosure, :focus-visible),
+  .as-disclosure[aria-selected="true"] > .as-disclosure-summary:not(:focus-visible),
+  .as-disclosure[data-as-active="true"] > .as-disclosure-summary:not(:focus-visible),
+  .as-select-option[data-as-selected="true"]:not(:focus-visible),
+  .as-button:is([aria-pressed="true"], [aria-current="true"]):not(:focus-visible),
+  .as-card[data-as-selected="true"]:not(:focus-visible),
+  .as-tab[aria-selected="true"]:not(:focus-visible),
+  .as-image-mark[data-as-selected="true"]:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  /* The parts of a bar have no text and no line, only their colour. */
+  .as-progress-track {
+    outline: 1px solid CanvasText;
+  }
+
+  .as-progress-fill,
+  .as-progress-failed,
+  .as-progress-limit {
+    forced-color-adjust: none;
+    background-color: Highlight;
+  }
+
+  .as-progress-failed {
+    background: repeating-linear-gradient(45deg, CanvasText 0 2px, Canvas 2px 4px);
+  }
+
+  .as-progress-limit {
+    background-color: CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-button,
+  .as-progress-fill,
+  .as-progress-failed {
+    transition-duration: 0ms;
+  }
+
+  .as-button[aria-busy="true"]::before {
+    animation: none;
+  }
+}

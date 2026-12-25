@@ -795,6 +795,19 @@ impl<'a> Resolver<'a> {
             Some(p) => self.value(p, sc, "/props", &mut out, id).filter(Value::is_object).unwrap_or(json!({})),
         };
         if known
+            && kind == "table"
+            && let Some(rows) = props.get("rows").and_then(Value::as_array)
+            && let Some(cols) = props.get("columns").and_then(Value::as_array)
+        {
+            self.steps = self.steps.saturating_add((rows.len() as u64).saturating_mul(cols.len() as u64));
+            if self.over() {
+                self.cut = true;
+                self.complete = false;
+                self.say("limit", id);
+                return None;
+            }
+        }
+        if known
             && let Some(href_val) = props.get("href").filter(|x| !x.is_null())
             && !href_val.as_str().is_some_and(is_safe_surface_url)
         {

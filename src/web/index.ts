@@ -1,0 +1,26 @@
+export {
+  PRIMITIVE_NAMES_V1,
+  PRIMITIVE_REGISTRY_V1,
+  createSurfaceRenderer,
+  mountSurface,
+} from './renderer.js';
+
+export type {
+  SurfacePressDispatch,
+  SurfaceRenderUpdateOptions,
+  SurfaceWebRenderer,
+  WebRendererDiagnostic,
+  WebRendererOptions,
+} from './renderer.js';
+
+export {
+  resolveSafeLinkUrl,
+  resolveSafeMediaUrl,
+  revealBidiControls,
+} from './security.js';
+
+export { normalizeTone, resolveStatusMeta } from './statuses.js';
+export type { ResolvedStatusMeta, StatusShape } from './statuses.js';
+
+export { ICON_PATHS, createSvgIcon, lookupIconPath } from './icons.js';
+export { renderSafeMarkdown } from './markdown.js';
