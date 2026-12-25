@@ -32,6 +32,10 @@ const REQUIRED_SUBPATHS = [
   './adapters/openui',
   './adapters/a2ui',
   './adapters/ag-ui',
+  './bindings/http-sse',
+  './bindings/channel',
+  './bindings/refetch',
+  './testing',
 ] as const;
 
 const REQUIRED_CSS_SUBPATHS = ['./tokens.css', './core/tokens.css'] as const;
