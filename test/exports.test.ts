@@ -28,12 +28,14 @@ const REQUIRED_SUBPATHS = [
   './core',
   './triage',
   './choice',
+  './tokens',
   './adapters/openui',
   './adapters/a2ui',
   './adapters/ag-ui',
 ] as const;
 
 const REQUIRED_CSS_SUBPATHS = ['./tokens.css', './core/tokens.css'] as const;
+const AGNOSTIC_CSS_SUBPATH = './tokens/agnostic.css' as const;
 
 describe('@ergondev/agent-surfaces subpath exports', () => {
   it('declares all required subpaths in package.json exports', () => {
@@ -54,6 +56,8 @@ describe('@ergondev/agent-surfaces subpath exports', () => {
       const entry = packageJson.exports[cssSubpath];
       expect(entry).toBe('./dist/core/tokens.css');
     }
+
+    expect(packageJson.exports[AGNOSTIC_CSS_SUBPATH]).toBe('./dist/tokens/agnostic.css');
   });
 
   it('exports core metadata and creates typed surface envelopes', () => {
@@ -150,5 +154,15 @@ describe('@ergondev/agent-surfaces subpath exports', () => {
       expect(existsSync(cssPath)).toBe(true);
       expect(readFileSync(cssPath, 'utf8')).toBe(coreModule.getBaseTokensCss());
     }
+
+    const agnosticCssEntry = packageJson.exports[AGNOSTIC_CSS_SUBPATH];
+    if (typeof agnosticCssEntry !== 'string') {
+      throw new Error(`Expected string CSS export for ${AGNOSTIC_CSS_SUBPATH}`);
+    }
+    const agnosticCssPath = resolve(repoRoot, agnosticCssEntry);
+    expect(existsSync(agnosticCssPath)).toBe(true);
+    expect(readFileSync(agnosticCssPath, 'utf8')).toBe(
+      readFileSync(resolve(repoRoot, 'generated/tokens.css'), 'utf8'),
+    );
   });
 });

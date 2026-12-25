@@ -1,0 +1,9 @@
+{
+  "glass": {
+    "opacity": {
+      "$type": "number",
+      "$description": "Solid panel opacity when reduced transparency is requested.",
+      "$value": 1
+    }
+  }
+}
