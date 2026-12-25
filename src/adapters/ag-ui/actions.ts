@@ -445,7 +445,16 @@ export function parseAgUiSurfaceEvent(
       );
     }
     const toolCallId = rawToolCallId;
-    if (!isAllowedToolCallId(toolCallId, options?.allowedToolCallIds)) {
+    if (!options?.allowedToolCallIds) {
+      return fail(
+        'UNTRUSTED_TOOL_CALL_RESULT',
+        `AG-UI TOOL_CALL_RESULT toolCallId "${toolCallId}" is not in allowedToolCallIds`,
+      );
+    }
+    if (
+      typeof options.allowedToolCallIds !== 'function' &&
+      !isAllowedToolCallId(toolCallId, options.allowedToolCallIds)
+    ) {
       return fail(
         'UNTRUSTED_TOOL_CALL_RESULT',
         `AG-UI TOOL_CALL_RESULT toolCallId "${toolCallId}" is not in allowedToolCallIds`,

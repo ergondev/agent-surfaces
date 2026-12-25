@@ -548,4 +548,112 @@ describe('PR #9 security and state-machine regressions', () => {
       }
     });
   });
+
+  describe('H3 & M1 re-check regressions', () => {
+    it('H3: ignores older out-of-order status acceptance after a newer change succeeds', async () => {
+      const store = createMemoryStateStore<TriageListStateV1>();
+      const resolvers: Array<(res: SurfaceDispatchResultV1) => void> = [];
+      const controller = createTriageListController({
+        surfaceId: 't-ooo',
+        items: [{ id: 'i1', title: 'Item 1', status: 'open' }],
+        stateStore: store,
+        adapter: {
+          dispatch: () =>
+            new Promise<SurfaceDispatchResultV1>((resolve) => {
+              resolvers.push(resolve);
+            }),
+        },
+      });
+
+      const p1 = controller.setStatus('i1', 'in_progress');
+      const p2 = controller.setStatus('i1', 'fixed');
+      expect(resolvers.length).toBe(2);
+
+      // Newer change ('fixed') resolves first, older ('in_progress') resolves second.
+      resolvers[1]!({ ok: true, status: 'ok' });
+      await p2;
+      resolvers[0]!({ ok: true, status: 'ok' });
+      await p1;
+
+      expect(controller.getItem('i1')?.status).toBe('fixed');
+      expect(store.loadState('t-ooo')?.statusOverrides['i1']).toBe('fixed');
+    });
+
+    it('H3: keeps newer accepted status when server echoes earlier accepted status mid-flight', async () => {
+      const store = createMemoryStateStore<TriageListStateV1>();
+      const resolvers: Array<(res: SurfaceDispatchResultV1) => void> = [];
+      const controller = createTriageListController({
+        surfaceId: 't-echo',
+        items: [{ id: 'i1', title: 'Item 1', status: 'open' }],
+        stateStore: store,
+        adapter: {
+          dispatch: () =>
+            new Promise<SurfaceDispatchResultV1>((resolve) => {
+              resolvers.push(resolve);
+            }),
+        },
+      });
+
+      const p1 = controller.setStatus('i1', 'in_progress');
+      const p2 = controller.setStatus('i1', 'fixed');
+
+      // Host accepts 'in_progress' and server echoes 'in_progress' while 'fixed' is in flight.
+      resolvers[0]!({ ok: true, status: 'ok' });
+      await p1;
+      controller.setItems([{ id: 'i1', title: 'Item 1', status: 'in_progress' }]);
+
+      // Host then accepts 'fixed'.
+      resolvers[1]!({ ok: true, status: 'ok' });
+      await p2;
+
+      expect(controller.getItem('i1')?.status).toBe('fixed');
+      expect(store.loadState('t-echo')?.statusOverrides['i1']).toBe('fixed');
+      expect(store.loadState('t-echo')?.overrideBases?.['i1']).toBe('in_progress');
+    });
+
+    it('M1: allowedToolCallIds predicate receives parsed surfaceId', async () => {
+      const dispatched: unknown[] = [];
+      const dispatcher = createAgUiActionDispatcher(
+        {
+          dispatch: async (env) => {
+            dispatched.push(env);
+            return { ok: true, status: 'ok' };
+          },
+        },
+        {
+          allowedToolCallIds: (toolCallId, surfaceId) =>
+            toolCallId === 'tc-pred-1' && surfaceId === 'choice-pred',
+        },
+      );
+
+      const goodEvent = {
+        type: 'TOOL_CALL_RESULT',
+        toolCallId: 'tc-pred-1',
+        content: JSON.stringify({
+          type: 'choice.select_option',
+          surfaceId: 'choice-pred',
+          option_ids: ['opt-a'],
+          options: [{ id: 'opt-a', label: 'Option Alpha' }],
+        }),
+      };
+      const badSurfaceEvent = {
+        type: 'TOOL_CALL_RESULT',
+        toolCallId: 'tc-pred-1',
+        content: JSON.stringify({
+          type: 'choice.select_option',
+          surfaceId: 'other-surface',
+          option_ids: ['opt-a'],
+          options: [{ id: 'opt-a', label: 'Option Alpha' }],
+        }),
+      };
+
+      const badRes = await dispatcher.dispatch(badSurfaceEvent);
+      expect(badRes.ok).toBe(false);
+      expect(badRes.error?.code).toBe('UNTRUSTED_TOOL_CALL_RESULT');
+
+      const goodRes = await dispatcher.dispatch(goodEvent);
+      expect(goodRes.ok).toBe(true);
+      expect(dispatched.length).toBe(1);
+    });
+  });
 });
