@@ -126,6 +126,7 @@ describe('A2UI protocol adapter', () => {
         selectedIds: ['item-1'],
         statusOverrides: { 'item-2': 'in_progress' },
       },
+      allowedImageOrigins: ['https://example.org'],
     });
 
     expect(messages).toHaveLength(3);
@@ -171,7 +172,9 @@ describe('A2UI protocol adapter', () => {
   });
 
   it('emits A2UI messages for ChoiceSurface and strips unsafe URLs', () => {
-    const messages = toA2uiChoiceMessages(SAMPLE_CHOICE_SPEC);
+    const messages = toA2uiChoiceMessages(SAMPLE_CHOICE_SPEC, {
+      allowedImageOrigins: ['https://example.org'],
+    });
     expect(messages).toHaveLength(3);
 
     const [surfaceMsg, dataMsg, beginMsg] = messages;

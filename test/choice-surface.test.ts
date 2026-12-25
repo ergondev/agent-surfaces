@@ -202,6 +202,8 @@ describe('createChoiceController selection, persistence, and actions', () => {
       comparedOptionIds: [],
       note: 'Prefer horizontal read scaling',
       committed: true,
+      committedOptionIds: ['opt-beta'],
+      committedNote: 'Prefer horizontal read scaling',
     });
 
     expect(dispatched).toEqual([
@@ -221,6 +223,8 @@ describe('createChoiceController selection, persistence, and actions', () => {
       comparedOptionIds: [],
       note: 'Prefer horizontal read scaling',
       committed: true,
+      committedOptionIds: ['opt-beta'],
+      committedNote: 'Prefer horizontal read scaling',
     });
   });
 
@@ -480,7 +484,13 @@ describe('createChoiceController selection, persistence, and actions', () => {
     expect(typeof firstAction.actionId).toBe('string');
     expect(firstAction.actionId!.length).toBeGreaterThan(0);
 
-    // A subsequent press after completion dispatches with a new unique actionId.
+    // A repeat press for the exact same already-confirmed selection is an idempotent no-op.
+    const repeatResult = await controller.commitSelection();
+    expect(repeatResult?.ok).toBe(true);
+    expect(dispatched).toHaveLength(1);
+
+    // Changing the selection dispatches a new action with a new unique actionId.
+    await controller.selectOption('opt-beta');
     const thirdPromise = controller.commitSelection();
     resolveDispatch({ ok: true, status: 'ok' });
     await thirdPromise;
