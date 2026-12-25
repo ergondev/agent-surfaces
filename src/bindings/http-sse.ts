@@ -186,6 +186,7 @@ export async function* parseSseStream(
   const reader = body.getReader();
   const decoder = new TextDecoder('utf-8');
   let buffer = '';
+  let bufferBytes = 0;
   let pendingCr = false;
   let dataLines: string[] = [];
   let eventBytes = 0;
@@ -242,6 +243,7 @@ export async function* parseSseStream(
         if (code === 10 /* \n */ || code === 13 /* \r */) {
           const line = buffer + chunk.slice(start, i);
           buffer = '';
+          bufferBytes = 0;
           const event = processLine(line);
           if (event !== null) yield event;
           if (code === 13 /* \r */) {
@@ -258,7 +260,8 @@ export async function* parseSseStream(
       if (start < chunk.length) {
         const tail = chunk.slice(start);
         buffer += tail;
-        if (utf8ByteLength(buffer) + eventBytes > maxEventBytes) {
+        bufferBytes += utf8ByteLength(tail);
+        if (bufferBytes + eventBytes > maxEventBytes) {
           throw new SseEventTooLargeError(maxEventBytes);
         }
       }

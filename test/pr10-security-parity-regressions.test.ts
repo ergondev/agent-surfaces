@@ -716,4 +716,26 @@ describe('PR #10 security, parity, and hygiene regressions', () => {
     });
     expect(refetchFrames).toEqual([{ type: 'lost' }]);
   });
+
+  it('R3-M1: parses a 900 KB SSE event in small 256-byte chunks in linear time', async () => {
+    const payload = 'x'.repeat(900 * 1024);
+    const bytes = new TextEncoder().encode(`data: ${payload}\n\n`);
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        for (let offset = 0; offset < bytes.byteLength; offset += 256) {
+          controller.enqueue(bytes.subarray(offset, Math.min(offset + 256, bytes.byteLength)));
+        }
+        controller.close();
+      },
+    });
+    const t0 = Date.now();
+    const events: string[] = [];
+    for await (const ev of parseSseStream(body)) {
+      events.push(ev);
+    }
+    const elapsedMs = Date.now() - t0;
+    expect(events).toHaveLength(1);
+    expect(events[0]).toBe(payload);
+    expect(elapsedMs).toBeLessThan(1000);
+  });
 });
