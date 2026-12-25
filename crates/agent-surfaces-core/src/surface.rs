@@ -21,6 +21,7 @@ fn quiet_event(kind: &str, event: &str) -> bool {
     matches!(
         (kind, event),
         ("field", "change" | "cancel")
+            | ("editable_text", "change" | "cancel" | "reset" | "modeChange")
             | ("slider" | "disclosure" | "tabs", "change")
             | ("overlay", "close")
             | ("group" | "list", "cancel")

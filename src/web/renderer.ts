@@ -108,12 +108,13 @@ export const PRIMITIVE_NAMES_V1: readonly PrimitiveNameV1[] = [
   'sparkline',
   'table',
   'time',
-  // input (5)
+  // input (6)
   'button',
   'field',
   'toggle',
   'select',
   'slider',
+  'editable_text',
 ] as const;
 
 export const PRIMITIVE_REGISTRY_V1: Record<PrimitiveNameV1, number[]> = Object.fromEntries(
@@ -261,6 +262,18 @@ interface WaitingPress extends AcceptedEvent {
 
 type FieldControl = HTMLInputElement | HTMLTextAreaElement;
 
+interface EditableTextState {
+  textarea: HTMLTextAreaElement;
+  hostText: string;
+  draftText: string;
+  known: string;
+  mode: 'edit' | 'preview';
+  hasLocalMode: boolean;
+  isNewer: boolean;
+  isBehind: boolean;
+  previewDrawn: string | null;
+}
+
 interface FieldState {
   control: FieldControl;
   /** Removes the listeners of `control`. */
@@ -309,6 +322,7 @@ interface NodeRecord {
   /** A combobox: the row that the arrow keys reached. */
   activeRow: string | null;
   field: FieldState | null;
+  editableText: EditableTextState | null;
   overlay: Overlay | null;
   releaseRange: (() => void) | null;
 }
@@ -332,6 +346,7 @@ const INTERACTIVE_DESCENDANT_SELECTOR =
 /** Quiet events that carry the work of the person or close something. They never wait after a swap. */
 const IMMEDIATE_EVENTS: Readonly<Record<string, readonly string[]>> = {
   field: ['change', 'commit', 'cancel'],
+  editable_text: ['change', 'cancel', 'reset', 'modeChange'],
   slider: ['change'],
   overlay: ['close'],
   group: ['cancel'],
@@ -355,6 +370,7 @@ const SUPPORTED_EVENTS: Readonly<Record<string, readonly string[]>> = {
   table: ['sort', 'press'],
   button: ['press'],
   field: ['change', 'commit', 'submit', 'cancel'],
+  editable_text: ['change', 'submit', 'cancel', 'reset', 'modeChange'],
   toggle: ['change'],
   select: ['change'],
   slider: ['change', 'commit'],
@@ -363,6 +379,7 @@ const SUPPORTED_EVENTS: Readonly<Record<string, readonly string[]>> = {
 /** The events that send the value of a control. */
 const VALUE_EVENTS: Readonly<Record<string, readonly string[]>> = {
   field: ['change', 'commit'],
+  editable_text: ['change'],
   slider: ['change', 'commit'],
   toggle: ['change'],
   disclosure: ['change'],
@@ -421,7 +438,7 @@ const COMBOBOX_ATTRS = [
   'role', 'aria-autocomplete', 'aria-expanded', 'aria-controls', 'aria-activedescendant',
 ];
 /** The Escape key sends `cancel` to these, and `close` to an overlay. */
-const ESCAPE_CANCELS = new Set(['field', 'list', 'group']);
+const ESCAPE_CANCELS = new Set(['field', 'editable_text', 'list', 'group']);
 const SLIDER_KEYS = new Set([
   'ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Home', 'End', 'PageUp', 'PageDown',
 ]);
@@ -2492,6 +2509,201 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     syncField(rec);
   };
 
+  // -------------------------------------------------------------- editable_text
+
+  const updateEditableDirty = (rec: NodeRecord) => {
+    const state = rec.editableText;
+    if (!state) return;
+    const isDirty = state.draftText !== state.hostText;
+    setAttrIfChanged(rec.el, 'data-as-dirty', isDirty ? 'true' : null);
+    const dirtyEl = rec.refs.dirtyEl as HTMLElement | undefined;
+    if (dirtyEl) dirtyEl.hidden = !isDirty;
+    const resetBtn = rec.refs.resetBtn as HTMLButtonElement | undefined;
+    if (resetBtn) {
+      const props = asRecord(rec.node.props);
+      const allowReset = props.allowReset === true;
+      const locked = isLocked(rec.node, props) || props.disabled === true || props.readOnly === true;
+      resetBtn.hidden = !allowReset || !isDirty;
+      resetBtn.disabled = locked || !isDirty;
+    }
+    const counterEl = rec.refs.counterEl as HTMLElement | undefined;
+    if (counterEl) {
+      const maxLength = asRecord(rec.node.props).maxLength;
+      if (typeof maxLength === 'number' && Number.isFinite(maxLength) && maxLength > 0) {
+        counterEl.hidden = false;
+        setTextIfChanged(counterEl, `${state.draftText.length} / ${Math.floor(maxLength)}`);
+      } else {
+        counterEl.hidden = true;
+      }
+    }
+  };
+
+  const renderEditablePreview = (rec: NodeRecord, force = false) => {
+    const state = rec.editableText;
+    const previewEl = rec.refs.previewEl as HTMLElement | undefined;
+    if (!state || !previewEl) return;
+    const drawKey = `${optionsRevision}:${state.draftText}`;
+    if (!force && state.previewDrawn === drawKey) return;
+    state.previewDrawn = drawKey;
+    renderSafeMarkdown(doc, previewEl, state.draftText, {
+      imagePolicy: options.imagePolicy,
+      onOpenLink: options.onOpenLink ? (href) => options.onOpenLink?.(href, rec.key) : undefined,
+      onDiagnostic: (code, detail) => emitDiagnostic({ code, nodeKey: rec.key, detail }),
+    });
+  };
+
+  const applyEditableMode = (rec: NodeRecord, isMarkdown: boolean) => {
+    const state = rec.editableText;
+    if (!state) return;
+    const effectiveMode: 'edit' | 'preview' = isMarkdown ? state.mode : 'edit';
+    setAttrIfChanged(rec.el, 'data-as-mode', effectiveMode);
+    const editWrap = rec.refs.editWrap as HTMLElement;
+    const previewEl = rec.refs.previewEl as HTMLElement;
+    editWrap.hidden = effectiveMode === 'preview';
+    previewEl.hidden = effectiveMode !== 'preview';
+    const modeToggle = rec.refs.modeToggle as HTMLElement | undefined;
+    if (modeToggle) modeToggle.hidden = !isMarkdown;
+    const editBtn = rec.refs.editModeBtn as HTMLButtonElement | undefined;
+    const previewBtn = rec.refs.previewModeBtn as HTMLButtonElement | undefined;
+    if (editBtn) {
+      setAttrIfChanged(editBtn, 'aria-pressed', effectiveMode === 'edit' ? 'true' : 'false');
+    }
+    if (previewBtn) {
+      setAttrIfChanged(previewBtn, 'aria-pressed', effectiveMode === 'preview' ? 'true' : 'false');
+    }
+    if (effectiveMode === 'preview') {
+      renderEditablePreview(rec);
+    }
+  };
+
+  const syncEditableText = (rec: NodeRecord, prevHostText: string) => {
+    const state = rec.editableText!;
+    if (draftText(state.textarea.value) === draftText(rec.hostValue)) {
+      state.known = state.textarea.value;
+      state.draftText = state.textarea.value;
+      state.isNewer = state.isBehind = false;
+      updateEditableDirty(rec);
+      return;
+    }
+    const isInUse = getActiveElement() === state.textarea;
+    const isDirtyDraft = state.draftText !== prevHostText;
+    if (
+      isInUse ||
+      isDirtyDraft ||
+      rec.isTouched ||
+      drafts.isWaiting(rec.key) ||
+      isHeld(rec) ||
+      drafts.isUnbound(rec.key)
+    ) {
+      updateEditableDirty(rec);
+      return;
+    }
+    if (state.isBehind) {
+      if (state.textarea.value !== state.hostText) {
+        state.textarea.value = state.hostText;
+      }
+      state.draftText = state.hostText;
+      state.known = state.textarea.value;
+      state.isNewer = state.isBehind = false;
+      keepForWaiting(rec.key, 'host');
+      if (drafts.end(rec.key)) guards.replaced(rec.key);
+    }
+    updateEditableDirty(rec);
+  };
+
+  const drawEditableText = (rec: NodeRecord, node: Resolved, props: Record<string, unknown>) => {
+    const format: 'plain' | 'markdown' = props.format === 'markdown' ? 'markdown' : 'plain';
+    const isMarkdown = format === 'markdown';
+    const isNew = !rec.editableText;
+    const textarea = rec.refs.textarea as HTMLTextAreaElement;
+    const state: EditableTextState = rec.editableText ?? {
+      textarea,
+      hostText: '',
+      draftText: '',
+      known: '',
+      mode: props.mode === 'preview' && isMarkdown ? 'preview' : 'edit',
+      hasLocalMode: false,
+      isNewer: false,
+      isBehind: false,
+      previewDrawn: null,
+    };
+    if (isNew) {
+      rec.editableText = state;
+      textarea.id = makeScopedId('editable', rec.key);
+    }
+
+    setAttrIfChanged(rec.el, 'data-as-format', format);
+    setAttrIfChanged(textarea, 'dir', 'auto');
+    const hasSubmitShortcut = hasAction(rec, 'submit');
+    setAttrIfChanged(textarea, 'aria-keyshortcuts', hasSubmitShortcut ? 'Control+Enter Meta+Enter' : null);
+
+    const labelEl = rec.refs.label as HTMLLabelElement;
+    const label = nameOf(node);
+    const placeholder = resolveTextFromNode(node, '/props/placeholder', props.placeholder);
+    labelEl.hidden = !label;
+    setAttrIfChanged(labelEl, 'for', textarea.id);
+    setTextIfChanged(labelEl, label);
+    setAttrIfChanged(textarea, 'aria-label', label ? null : placeholder || (isMarkdown ? 'Markdown editor' : 'Editable text'));
+    setAttrIfChanged(textarea, 'placeholder', placeholder || null);
+
+    const maxLength = props.maxLength;
+    if (typeof maxLength === 'number' && Number.isFinite(maxLength) && maxLength > 0) {
+      setAttrIfChanged(textarea, 'maxlength', String(Math.floor(maxLength)));
+    } else {
+      setAttrIfChanged(textarea, 'maxlength', null);
+    }
+
+    const locked = isLocked(node, props) || props.disabled === true;
+    const readOnly = props.readOnly === true;
+    textarea.disabled = locked;
+    textarea.readOnly = readOnly;
+    drawLockReason(rec, node, props);
+
+    const submitBtn = rec.refs.submitBtn as HTMLButtonElement;
+    const cancelBtn = rec.refs.cancelBtn as HTMLButtonElement;
+    const resetBtn = rec.refs.resetBtn as HTMLButtonElement;
+    const submitLabel = resolveTextFromNode(node, '/props/submitLabel', props.submitLabel);
+    const cancelLabel = resolveTextFromNode(node, '/props/cancelLabel', props.cancelLabel);
+    const showSubmit = Boolean(submitLabel) || hasAction(rec, 'submit');
+    const showCancel = Boolean(cancelLabel) || hasAction(rec, 'cancel');
+    submitBtn.hidden = !showSubmit;
+    submitBtn.disabled = locked || readOnly;
+    setTextIfChanged(submitBtn, submitLabel || 'Save');
+    cancelBtn.hidden = !showCancel;
+    cancelBtn.disabled = locked;
+    setTextIfChanged(cancelBtn, cancelLabel || 'Cancel');
+
+    const footerEl = rec.refs.footerEl as HTMLElement;
+    const hasCounter = typeof maxLength === 'number' && Number.isFinite(maxLength) && maxLength > 0;
+    footerEl.hidden = !showSubmit && !showCancel && props.allowReset !== true && !hasCounter;
+
+    if (props.mode === 'preview' || props.mode === 'edit') {
+      if (!state.hasLocalMode) {
+        state.mode = isMarkdown ? props.mode : 'edit';
+      }
+    } else if (!isMarkdown) {
+      state.mode = 'edit';
+    }
+
+    const text = resolveTextFromNode(node, '/props/value', props.value, 'exact');
+    rec.hostValue = text;
+    if (isNew) {
+      state.hostText = state.draftText = text;
+      textarea.value = text;
+      state.known = textarea.value;
+      updateEditableDirty(rec);
+      applyEditableMode(rec, isMarkdown);
+      return;
+    }
+    const prevHostText = state.hostText;
+    if (state.hostText !== text) {
+      state.hostText = text;
+      state.isBehind = state.isNewer = true;
+    }
+    syncEditableText(rec, prevHostText);
+    applyEditableMode(rec, isMarkdown);
+  };
+
   // -------------------------------------------------------------- choices
 
   const isLocked = (node: Resolved, props: Record<string, unknown>): boolean =>
@@ -3073,6 +3285,107 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         refs.errorEl = errorEl;
         break;
       }
+      case 'editable_text': {
+        el = doc.createElement('div');
+        el.className = 'as-editable-text';
+
+        const header = doc.createElement('div');
+        header.className = 'as-editable-text-header';
+        const label = doc.createElement('label');
+        label.className = 'as-editable-text-label';
+        label.hidden = true;
+        header.appendChild(label);
+
+        const dirtyEl = doc.createElement('span');
+        dirtyEl.className = 'as-editable-text-dirty';
+        dirtyEl.setAttribute('aria-live', 'polite');
+        dirtyEl.hidden = true;
+        dirtyEl.textContent = 'Unsaved';
+        header.appendChild(dirtyEl);
+
+        const modeToggle = doc.createElement('div');
+        modeToggle.className = 'as-editable-text-modes';
+        modeToggle.setAttribute('role', 'group');
+        modeToggle.setAttribute('aria-label', 'Editor mode');
+        modeToggle.hidden = true;
+        const editModeBtn = doc.createElement('button');
+        editModeBtn.type = 'button';
+        editModeBtn.className = 'as-button as-editable-text-mode-btn';
+        editModeBtn.setAttribute('data-as-kind', 'quiet');
+        editModeBtn.setAttribute('aria-pressed', 'true');
+        editModeBtn.textContent = 'Edit';
+        const previewModeBtn = doc.createElement('button');
+        previewModeBtn.type = 'button';
+        previewModeBtn.className = 'as-button as-editable-text-mode-btn';
+        previewModeBtn.setAttribute('data-as-kind', 'quiet');
+        previewModeBtn.setAttribute('aria-pressed', 'false');
+        previewModeBtn.textContent = 'Preview';
+        modeToggle.appendChild(editModeBtn);
+        modeToggle.appendChild(previewModeBtn);
+        header.appendChild(modeToggle);
+        el.appendChild(header);
+
+        const editWrap = doc.createElement('div');
+        editWrap.className = 'as-field-control-wrap as-editable-text-control-wrap';
+        const textarea = doc.createElement('textarea');
+        textarea.className = 'as-field-input as-field-textarea as-editable-text-textarea';
+        editWrap.appendChild(textarea);
+        el.appendChild(editWrap);
+
+        const previewEl = doc.createElement('div');
+        previewEl.className = 'as-markdown as-editable-text-preview';
+        previewEl.setAttribute('role', 'region');
+        previewEl.setAttribute('aria-label', 'Preview');
+        previewEl.hidden = true;
+        el.appendChild(previewEl);
+
+        const footerEl = doc.createElement('div');
+        footerEl.className = 'as-editable-text-footer';
+        const counterEl = doc.createElement('span');
+        counterEl.className = 'as-editable-text-counter';
+        counterEl.hidden = true;
+        footerEl.appendChild(counterEl);
+        const actionsEl = doc.createElement('div');
+        actionsEl.className = 'as-editable-text-actions';
+        const resetBtn = doc.createElement('button');
+        resetBtn.type = 'button';
+        resetBtn.className = 'as-button as-editable-text-reset';
+        resetBtn.setAttribute('data-as-kind', 'quiet');
+        resetBtn.hidden = true;
+        resetBtn.textContent = 'Reset';
+        const cancelBtn = doc.createElement('button');
+        cancelBtn.type = 'button';
+        cancelBtn.className = 'as-button as-editable-text-cancel';
+        cancelBtn.setAttribute('data-as-kind', 'normal');
+        cancelBtn.hidden = true;
+        cancelBtn.textContent = 'Cancel';
+        const submitBtn = doc.createElement('button');
+        submitBtn.type = 'button';
+        submitBtn.className = 'as-button as-editable-text-submit';
+        submitBtn.setAttribute('data-as-kind', 'primary');
+        submitBtn.hidden = true;
+        submitBtn.textContent = 'Save';
+        actionsEl.appendChild(resetBtn);
+        actionsEl.appendChild(cancelBtn);
+        actionsEl.appendChild(submitBtn);
+        footerEl.appendChild(actionsEl);
+        el.appendChild(footerEl);
+
+        refs.label = label;
+        refs.dirtyEl = dirtyEl;
+        refs.modeToggle = modeToggle;
+        refs.editModeBtn = editModeBtn;
+        refs.previewModeBtn = previewModeBtn;
+        refs.editWrap = editWrap;
+        refs.textarea = textarea;
+        refs.previewEl = previewEl;
+        refs.footerEl = footerEl;
+        refs.counterEl = counterEl;
+        refs.resetBtn = resetBtn;
+        refs.cancelBtn = cancelBtn;
+        refs.submitBtn = submitBtn;
+        break;
+      }
       case 'toggle': {
         el = doc.createElement('label');
         el.className = 'as-toggle';
@@ -3144,6 +3457,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       tableSort: null,
       activeRow: null,
       field: null,
+      editableText: null,
       overlay: null,
       releaseRange: null,
     };
@@ -3198,7 +3512,103 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       case 'slider':
         attachSlider(rec);
         break;
+      case 'editable_text':
+        attachEditableText(rec);
+        break;
     }
+  };
+
+  const attachEditableText = (rec: NodeRecord) => {
+    const textarea = rec.refs.textarea as HTMLTextAreaElement;
+    const editModeBtn = rec.refs.editModeBtn as HTMLButtonElement;
+    const previewModeBtn = rec.refs.previewModeBtn as HTMLButtonElement;
+    const resetBtn = rec.refs.resetBtn as HTMLButtonElement;
+    const cancelBtn = rec.refs.cancelBtn as HTMLButtonElement;
+    const submitBtn = rec.refs.submitBtn as HTMLButtonElement;
+
+    const onAccept = (text: string, isStored: boolean) => () => {
+      const state = rec.editableText;
+      if (!state) return;
+      state.known = text;
+      if (isStored) state.isBehind = true;
+    };
+
+    listen(rec, textarea, 'input', () => {
+      const state = rec.editableText;
+      if (!state) return;
+      state.isNewer = false;
+      state.draftText = textarea.value;
+      updateEditableDirty(rec);
+      send(rec, 'change', textarea.value, { onAccept: onAccept(textarea.value, true) });
+    });
+    listen(rec, textarea, 'compositionstart', () => {
+      rec.isTouched = true;
+    });
+    listen(rec, textarea, 'compositionend', () => {
+      rec.isTouched = false;
+      const state = rec.editableText;
+      if (state) syncEditableText(rec, state.hostText);
+    });
+    listen(rec, textarea, 'blur', () => {
+      rec.isTouched = false;
+    });
+    listen(rec, textarea, 'keydown', (ev) => {
+      if (isComposing(ev)) return;
+      if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
+        ev.preventDefault();
+        if (ev.repeat || textarea.disabled || textarea.readOnly) return;
+        const state = rec.editableText;
+        const text = state ? state.draftText : textarea.value;
+        send(rec, 'submit', text, { onAccept: onAccept(text, false) });
+      }
+    });
+
+    const switchMode = (nextMode: 'edit' | 'preview') => {
+      const state = rec.editableText;
+      if (!state) return;
+      const isMarkdown = asRecord(rec.node.props).format === 'markdown';
+      if (!isMarkdown || state.mode === nextMode) return;
+      state.mode = nextMode;
+      state.hasLocalMode = true;
+      applyEditableMode(rec, true);
+      if (nextMode === 'edit') {
+        textarea.focus({ preventScroll: true });
+      }
+      send(rec, 'modeChange', nextMode);
+    };
+
+    listen(rec, editModeBtn, 'click', () => switchMode('edit'));
+    listen(rec, previewModeBtn, 'click', () => switchMode('preview'));
+
+    listen(rec, resetBtn, 'click', () => {
+      const state = rec.editableText;
+      if (!state || resetBtn.disabled) return;
+      textarea.value = state.hostText;
+      state.draftText = state.hostText;
+      state.known = state.hostText;
+      state.isNewer = state.isBehind = false;
+      updateEditableDirty(rec);
+      if (state.mode === 'preview') renderEditablePreview(rec, true);
+      send(rec, 'reset', state.hostText, { onAccept: onAccept(state.hostText, true) });
+    });
+
+    listen(rec, cancelBtn, 'pointerdown', (ev) => {
+      if (ev.button === 0 && !cancelBtn.disabled) guards.begin(rec.key, 'cancel');
+    });
+    listen(rec, cancelBtn, 'click', (ev) => {
+      if (cancelBtn.disabled) return;
+      send(rec, 'cancel', null, releaseOf(ev));
+    });
+
+    listen(rec, submitBtn, 'pointerdown', (ev) => {
+      if (ev.button === 0 && !submitBtn.disabled) guards.begin(rec.key, 'submit');
+    });
+    listen(rec, submitBtn, 'click', (ev) => {
+      if (submitBtn.disabled) return;
+      const state = rec.editableText;
+      const text = state ? state.draftText : textarea.value;
+      send(rec, 'submit', text, { ...releaseOf(ev), onAccept: onAccept(text, false) });
+    });
   };
 
   const destroyRecord = (rec: NodeRecord) => {
@@ -4384,6 +4794,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         return drawButton(rec, node, props, seenKeys);
       case 'field':
         return drawField(rec, node, props);
+      case 'editable_text':
+        return drawEditableText(rec, node, props);
       case 'toggle':
         return drawToggle(rec, node, props);
       case 'select':
@@ -4448,6 +4860,8 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
         if (kind === 'number') return readNumber(text);
         return typeof value === 'number' ? value : text;
       }
+      case 'editable_text':
+        return resolveTextFromNode(node, '/props/value', value, 'exact');
       case 'slider':
         return typeof value === 'number' ? value : null;
       case 'toggle':
@@ -4500,7 +4914,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
           isMissing: raw === undefined && !findText(node, '/props/value'),
           place: findPlace(node.on, isWritten),
           isSaving: hasPendingWrite(node),
-          isText: type === 'field',
+          isText: type === 'field' || type === 'editable_text',
         });
         if (isLost) lost.push(node.key);
       }

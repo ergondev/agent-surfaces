@@ -42,8 +42,8 @@ afterEach(() => {
 });
 
 describe('@ergondev/agent-surfaces/web renderer', () => {
-  it('renders all 28 primitives with expected roles and accessible names', () => {
-    expect(PRIMITIVE_NAMES_V1).toHaveLength(28);
+  it('renders all 29 primitives with expected roles and accessible names', () => {
+    expect(PRIMITIVE_NAMES_V1).toHaveLength(29);
 
     const children: Resolved[] = [
       makeNode('p_stack', 'stack', { direction: 'auto', gap: 'small' }, { children: [makeNode('p_stack_child', 'text', { text: 'Nested' })] }),
@@ -95,6 +95,7 @@ describe('@ergondev/agent-surfaces/web renderer', () => {
       makeNode('p_time', 'time', { ms: 90_000 }),
       makeNode('p_button', 'button', { label: 'Save', kind: 'primary', icon: 'check' }),
       makeNode('p_field', 'field', { value: 'initial', placeholder: 'Type here' }, { name: 'Display name' }),
+      makeNode('p_editable', 'editable_text', { value: 'Draft prompt', format: 'markdown', allowReset: true, submitLabel: 'Send', cancelLabel: 'Cancel' }, { name: 'Prompt editor' }),
       makeNode('p_toggle', 'toggle', { on: true, label: 'Notifications', style: 'switch' }),
       makeNode('p_select', 'select', { options: [{ id: 'opt1', label: 'Option 1' }], value: ['opt1'], view: 'menu' }, { name: 'Mode' }),
       makeNode('p_slider', 'slider', { value: 50, min: 0, max: 100, step: 5, unit: '%' }, { name: 'Volume' }),

@@ -436,6 +436,7 @@ describe('PR #12 round 3: content', () => {
       time: { ms: 5_000 },
       button: { label: '#12' },
       field: { value: '' },
+      editable_text: { value: '' },
       toggle: { on: true, label: 'On' },
       select: { value: [], options: [] },
       slider: { value: 1 },

@@ -140,6 +140,7 @@ const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']),
 /** These events come while a person types, looks or closes something. They never send anything to the host. */
 const QUIET: { [type: string]: string[] } = {
   field: ['change', 'cancel'],
+  editable_text: ['change', 'cancel', 'reset', 'modeChange'],
   slider: ['change'],
   overlay: ['close'],
   disclosure: ['change'],
