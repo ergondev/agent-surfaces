@@ -61,6 +61,10 @@ const KNOWN_STATUSES: Readonly<Record<string, Readonly<Record<string, { readonly
     unconfirmed: { tone: 'warning', label: 'Unconfirmed', shape: 'diamond' },
   },
   delivery: {
+    sending: { tone: 'progress', label: 'Sending', shape: 'ring' },
+    queued: { tone: 'info', label: 'Queued', shape: 'half' },
+    steering: { tone: 'progress', label: 'Steering', shape: 'diamond' },
+    committed: { tone: 'success', label: 'Committed', shape: 'check' },
     saved: { tone: 'neutral', label: 'Saved', shape: 'hollow' },
     delivered: { tone: 'info', label: 'Delivered', shape: 'dot' },
     read: { tone: 'info', label: 'Read', shape: 'check' },

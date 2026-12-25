@@ -1,0 +1,402 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  ALLOWED_DELIVERY_TRANSITIONS_V1,
+  DELIVERY_STATES_V1,
+  MESSAGE_DELIVERY_SCHEMA_VERSION_V1,
+  compareBoundDeliveriesV1,
+  isAllowedDeliveryTransitionV1,
+  isBoundDeliveryStateV1,
+  isDeliveryStateV1,
+  parseDeliveryTransitionEventV1,
+  parseMessageDeliveryEnvelopeV1,
+  validateDeliveryTransitionEventV1,
+  validateMessageDeliveryEnvelopeV1,
+  type CommittedDeliveryEnvelopeV1,
+  type DeliveryStateV1,
+  type SteeringDeliveryEnvelopeV1,
+} from '../src/contracts/message-delivery.v1.js';
+import { resolveStatusMeta } from '../src/web/statuses.js';
+
+// Canonical fixtures aligned 1:1 with `agent-foundry.message-delivery.v1`.
+const VALID_ENVELOPES = {
+  sending: {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9example0001',
+    messageId: null,
+    deliveryState: 'sending',
+    boundRunId: null,
+    sequenceOrdinal: null,
+    queuePosition: null,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:00Z',
+  },
+  queued: {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9example0002',
+    messageId: 'msg_01j9example0002',
+    deliveryState: 'queued',
+    boundRunId: null,
+    sequenceOrdinal: null,
+    queuePosition: 1,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:01Z',
+  },
+  steering: {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9example0003',
+    messageId: 'msg_01j9example0003',
+    deliveryState: 'steering',
+    boundRunId: 'run_01j9example0003',
+    sequenceOrdinal: 7,
+    queuePosition: null,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:02Z',
+  },
+  committed: {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9example0004',
+    messageId: 'msg_01j9example0004',
+    deliveryState: 'committed',
+    boundRunId: 'run_01j9example0004',
+    sequenceOrdinal: 42,
+    queuePosition: null,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:03Z',
+  },
+  failed: {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9example0005',
+    messageId: null,
+    deliveryState: 'failed',
+    boundRunId: null,
+    sequenceOrdinal: null,
+    queuePosition: null,
+    failureReason: 'Transport timeout before server acknowledgement.',
+    updatedAt: '2026-12-26T00:00:04Z',
+  },
+} as const;
+
+const INVALID_ENVELOPES = {
+  'committed-missing-ordinal': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9invalid0002',
+    messageId: 'msg_01j9invalid0002',
+    deliveryState: 'committed',
+    boundRunId: 'run_01j9invalid0002',
+    sequenceOrdinal: null,
+    queuePosition: null,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:06Z',
+  },
+  'failed-missing-reason': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9invalid0003',
+    messageId: null,
+    deliveryState: 'failed',
+    boundRunId: null,
+    sequenceOrdinal: null,
+    queuePosition: null,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:07Z',
+  },
+  'queued-with-bound-run': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9invalid0001',
+    messageId: 'msg_01j9invalid0001',
+    deliveryState: 'queued',
+    boundRunId: 'run_01j9invalid0001',
+    sequenceOrdinal: null,
+    queuePosition: 1,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:05Z',
+  },
+  'sending-with-queue-position': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9invalid0004',
+    messageId: null,
+    deliveryState: 'sending',
+    boundRunId: null,
+    sequenceOrdinal: null,
+    queuePosition: 1,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:08Z',
+  },
+  'unknown-state': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    clientMessageId: 'cmsg_01j9invalid0005',
+    messageId: 'msg_01j9invalid0005',
+    deliveryState: 'pending',
+    boundRunId: null,
+    sequenceOrdinal: null,
+    queuePosition: null,
+    failureReason: null,
+    updatedAt: '2026-12-26T00:00:09Z',
+  },
+} as const;
+
+const VALID_EVENTS = {
+  'initial-to-sending': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    eventId: 'evt_01j9example0001',
+    clientMessageId: 'cmsg_01j9example0001',
+    messageId: null,
+    fromState: null,
+    toState: 'sending',
+    occurredAt: '2026-12-26T00:00:00Z',
+    envelope: {
+      schemaVersion: 'agent-foundry.message-delivery.v1',
+      clientMessageId: 'cmsg_01j9example0001',
+      messageId: null,
+      deliveryState: 'sending',
+      boundRunId: null,
+      sequenceOrdinal: null,
+      queuePosition: null,
+      failureReason: null,
+      updatedAt: '2026-12-26T00:00:00Z',
+    },
+  },
+  'queued-to-steering': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    eventId: 'evt_01j9example0002',
+    clientMessageId: 'cmsg_01j9example0002',
+    messageId: 'msg_01j9example0002',
+    fromState: 'queued',
+    toState: 'steering',
+    occurredAt: '2026-12-26T00:00:02Z',
+    envelope: {
+      schemaVersion: 'agent-foundry.message-delivery.v1',
+      clientMessageId: 'cmsg_01j9example0002',
+      messageId: 'msg_01j9example0002',
+      deliveryState: 'steering',
+      boundRunId: 'run_01j9example0001',
+      sequenceOrdinal: 12,
+      queuePosition: null,
+      failureReason: null,
+      updatedAt: '2026-12-26T00:00:02Z',
+    },
+  },
+  'steering-to-committed': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    eventId: 'evt_01j9example0003',
+    clientMessageId: 'cmsg_01j9example0002',
+    messageId: 'msg_01j9example0002',
+    fromState: 'steering',
+    toState: 'committed',
+    occurredAt: '2026-12-26T00:00:05Z',
+    envelope: {
+      schemaVersion: 'agent-foundry.message-delivery.v1',
+      clientMessageId: 'cmsg_01j9example0002',
+      messageId: 'msg_01j9example0002',
+      deliveryState: 'committed',
+      boundRunId: 'run_01j9example0001',
+      sequenceOrdinal: 12,
+      queuePosition: null,
+      failureReason: null,
+      updatedAt: '2026-12-26T00:00:05Z',
+    },
+  },
+} as const;
+
+const INVALID_EVENTS = {
+  'committed-to-queued': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    eventId: 'evt_01j9invalid0001',
+    clientMessageId: 'cmsg_01j9invalid0001',
+    messageId: 'msg_01j9invalid0001',
+    fromState: 'committed',
+    toState: 'queued',
+    occurredAt: '2026-12-26T00:00:10Z',
+    envelope: {
+      schemaVersion: 'agent-foundry.message-delivery.v1',
+      clientMessageId: 'cmsg_01j9invalid0001',
+      messageId: 'msg_01j9invalid0001',
+      deliveryState: 'queued',
+      boundRunId: null,
+      sequenceOrdinal: null,
+      queuePosition: 1,
+      failureReason: null,
+      updatedAt: '2026-12-26T00:00:10Z',
+    },
+  },
+  'failed-to-committed': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    eventId: 'evt_01j9invalid0003',
+    clientMessageId: 'cmsg_01j9invalid0003',
+    messageId: 'msg_01j9invalid0003',
+    fromState: 'failed',
+    toState: 'committed',
+    occurredAt: '2026-12-26T00:00:12Z',
+    envelope: {
+      schemaVersion: 'agent-foundry.message-delivery.v1',
+      clientMessageId: 'cmsg_01j9invalid0003',
+      messageId: 'msg_01j9invalid0003',
+      deliveryState: 'committed',
+      boundRunId: 'run_01j9invalid0003',
+      sequenceOrdinal: 100,
+      queuePosition: null,
+      failureReason: null,
+      updatedAt: '2026-12-26T00:00:12Z',
+    },
+  },
+  'to-state-envelope-mismatch': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    eventId: 'evt_01j9invalid0002',
+    clientMessageId: 'cmsg_01j9invalid0002',
+    messageId: 'msg_01j9invalid0002',
+    fromState: 'sending',
+    toState: 'queued',
+    occurredAt: '2026-12-26T00:00:11Z',
+    envelope: {
+      schemaVersion: 'agent-foundry.message-delivery.v1',
+      clientMessageId: 'cmsg_01j9invalid0002',
+      messageId: 'msg_01j9invalid0002',
+      deliveryState: 'committed',
+      boundRunId: 'run_01j9invalid0002',
+      sequenceOrdinal: 99,
+      queuePosition: null,
+      failureReason: null,
+      updatedAt: '2026-12-26T00:00:11Z',
+    },
+  },
+} as const;
+
+describe('agent-foundry.message-delivery.v1 contract alignment', () => {
+  it('exports the canonical schema version and five delivery states', () => {
+    expect(MESSAGE_DELIVERY_SCHEMA_VERSION_V1).toBe('agent-foundry.message-delivery.v1');
+    expect(DELIVERY_STATES_V1).toEqual([
+      'sending',
+      'queued',
+      'steering',
+      'committed',
+      'failed',
+    ]);
+    for (const state of DELIVERY_STATES_V1) {
+      expect(isDeliveryStateV1(state)).toBe(true);
+    }
+    expect(isDeliveryStateV1('pending')).toBe(false);
+    expect(isBoundDeliveryStateV1('steering')).toBe(true);
+    expect(isBoundDeliveryStateV1('committed')).toBe(true);
+    expect(isBoundDeliveryStateV1('sending')).toBe(false);
+    expect(isBoundDeliveryStateV1('queued')).toBe(false);
+    expect(isBoundDeliveryStateV1('failed')).toBe(false);
+  });
+
+  it('validates all canonical valid envelope fixtures', () => {
+    for (const [name, fixture] of Object.entries(VALID_ENVELOPES)) {
+      const result = validateMessageDeliveryEnvelopeV1(fixture);
+      expect(result.ok, `Expected ${name} to be valid`).toBe(true);
+      expect(parseMessageDeliveryEnvelopeV1(fixture)).toEqual(fixture);
+    }
+    // Also allows non-null messageId on failed envelopes.
+    const failedWithId = { ...VALID_ENVELOPES.failed, messageId: 'msg_01j9example0005' };
+    expect(validateMessageDeliveryEnvelopeV1(failedWithId).ok).toBe(true);
+  });
+
+  it('rejects all canonical invalid envelope fixtures and edge cases', () => {
+    for (const [name, fixture] of Object.entries(INVALID_ENVELOPES)) {
+      const result = validateMessageDeliveryEnvelopeV1(fixture);
+      expect(result.ok, `Expected ${name} to be invalid`).toBe(false);
+      expect(() => parseMessageDeliveryEnvelopeV1(fixture)).toThrow();
+    }
+
+    // Extra property rejected
+    expect(
+      validateMessageDeliveryEnvelopeV1({ ...VALID_ENVELOPES.sending, extra: true }).ok,
+    ).toBe(false);
+
+    // Missing property rejected
+    const { updatedAt: _omitted, ...missingUpdatedAt } = VALID_ENVELOPES.sending;
+    expect(validateMessageDeliveryEnvelopeV1(missingUpdatedAt).ok).toBe(false);
+
+    // Whitespace-only clientMessageId rejected
+    expect(
+      validateMessageDeliveryEnvelopeV1({ ...VALID_ENVELOPES.sending, clientMessageId: '   ' }).ok,
+    ).toBe(false);
+
+    // Invalid RFC 3339 timestamps rejected
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.sending,
+        updatedAt: '2026-12-26T00:00:00',
+      }).ok,
+    ).toBe(false);
+
+    // queuePosition must be >= 1
+    expect(
+      validateMessageDeliveryEnvelopeV1({ ...VALID_ENVELOPES.queued, queuePosition: 0 }).ok,
+    ).toBe(false);
+
+    // sequenceOrdinal must be integer >= 0
+    expect(
+      validateMessageDeliveryEnvelopeV1({ ...VALID_ENVELOPES.committed, sequenceOrdinal: -1 }).ok,
+    ).toBe(false);
+  });
+
+  it('validates all canonical valid transition event fixtures', () => {
+    for (const [name, fixture] of Object.entries(VALID_EVENTS)) {
+      const result = validateDeliveryTransitionEventV1(fixture);
+      expect(result.ok, `Expected ${name} to be valid`).toBe(true);
+      expect(parseDeliveryTransitionEventV1(fixture)).toEqual(fixture);
+    }
+  });
+
+  it('rejects all canonical invalid transition event fixtures and sibling mismatches', () => {
+    for (const [name, fixture] of Object.entries(INVALID_EVENTS)) {
+      const result = validateDeliveryTransitionEventV1(fixture);
+      expect(result.ok, `Expected ${name} to be invalid`).toBe(false);
+      expect(() => parseDeliveryTransitionEventV1(fixture)).toThrow();
+    }
+
+    // Sibling clientMessageId mismatch
+    expect(
+      validateDeliveryTransitionEventV1({
+        ...VALID_EVENTS['queued-to-steering'],
+        clientMessageId: 'cmsg_different',
+      }).ok,
+    ).toBe(false);
+
+    // Sibling messageId mismatch
+    expect(
+      validateDeliveryTransitionEventV1({
+        ...VALID_EVENTS['queued-to-steering'],
+        messageId: 'msg_different',
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('matches the complete canonical transition matrix', () => {
+    const allFrom: readonly (DeliveryStateV1 | null)[] = [null, ...DELIVERY_STATES_V1];
+    for (const from of allFrom) {
+      const key = from === null ? 'null' : from;
+      const expected = new Set(ALLOWED_DELIVERY_TRANSITIONS_V1[key]);
+      for (const to of DELIVERY_STATES_V1) {
+        expect(isAllowedDeliveryTransitionV1(from, to), `${key} -> ${to}`).toBe(
+          expected.has(to),
+        );
+      }
+    }
+  });
+
+  it('sorts bound messages strictly by sequenceOrdinal ascending', () => {
+    const steering: SteeringDeliveryEnvelopeV1 = { ...VALID_ENVELOPES.steering, sequenceOrdinal: 12 };
+    const committedLow: CommittedDeliveryEnvelopeV1 = {
+      ...VALID_ENVELOPES.committed,
+      sequenceOrdinal: 3,
+    };
+    const committedHigh: CommittedDeliveryEnvelopeV1 = {
+      ...VALID_ENVELOPES.committed,
+      sequenceOrdinal: 42,
+    };
+    const ordered = [committedHigh, steering, committedLow].sort(compareBoundDeliveriesV1);
+    expect(ordered.map((m) => m.sequenceOrdinal)).toEqual([3, 12, 42]);
+  });
+
+  it('maps every canonical delivery state in web resolveStatusMeta', () => {
+    for (const state of DELIVERY_STATES_V1) {
+      const meta = resolveStatusMeta('delivery', state);
+      expect(meta.unknown, `Expected delivery status "${state}" to be known`).toBe(false);
+      expect(meta.label.length).toBeGreaterThan(0);
+    }
+  });
+});
