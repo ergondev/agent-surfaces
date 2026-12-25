@@ -28,6 +28,7 @@ const REQUIRED_SUBPATHS = [
   './core',
   './triage',
   './choice',
+  './tokens',
   './adapters/openui',
   './adapters/a2ui',
   './adapters/ag-ui',

@@ -45,6 +45,10 @@
       "types": "./dist/adapters/ag-ui/index.d.ts",
       "import": "./dist/adapters/ag-ui/index.js"
     },
+    "./tokens": {
+      "types": "./dist/tokens/index.d.ts",
+      "import": "./dist/tokens/index.js"
+    },
     "./tokens.css": "./dist/core/tokens.css",
     "./core/tokens.css": "./dist/core/tokens.css",
     "./package.json": "./package.json"
@@ -52,6 +56,8 @@
   "scripts": {
     "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist', { recursive: true, force: true }))\" && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => fs.copyFileSync('src/core/tokens.css', 'dist/core/tokens.css'))\"",
     "typecheck": "tsc --noEmit",
+    "tokens:generate": "node scripts/generate-tokens.mjs",
+    "tokens:check": "node scripts/generate-tokens.mjs --check",
     "test": "vitest run",
     "test:watch": "vitest"
   },
