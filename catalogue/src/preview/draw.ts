@@ -21,6 +21,8 @@ export interface Drawn<T extends PrimitiveNameV1 = PrimitiveNameV1> {
   readonly key?: string | undefined;
   /** The name for a screen reader. A field also shows it. */
   readonly name?: string | undefined;
+  /** The surface or the page around it. Two groups of radio buttons with the same name in one document would be one group. */
+  readonly scope?: string | undefined;
   readonly on: Handlers;
   readonly children: readonly HTMLElement[];
   readonly place?: PlacementV1 | undefined;
@@ -118,7 +120,7 @@ export const initials = (name: string): string =>
     .toUpperCase();
 
 /** One of eight quiet colours. The same id always gets the same one. */
-const participant = (id: string): number => ([...id].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7) % 8) + 1;
+export const participant = (id: string): number => ([...id].reduce((sum, ch) => (sum * 31 + ch.charCodeAt(0)) >>> 0, 7) % 8) + 1;
 
 const box = (shape: ShapeV1 | undefined): { x: number; y: number; w: number; h: number } =>
   shape?.kind === 'box' ? shape : shape?.kind === 'point' ? { x: shape.x, y: shape.y, w: 0, h: 0 } : { x: 0, y: 0, w: 1, h: 1 };
@@ -680,7 +682,7 @@ const DRAW: Draw = {
       lockNote({ locked: locked === true, ...(reason ? { reason } : {}) }),
     ),
 
-  select: ({ options, value = [], multiple = false, view = 'menu', label, icon: glyph, locked, reason }, { on, name, key }) => {
+  select: ({ options, value = [], multiple = false, view = 'menu', label, icon: glyph, locked, reason }, { on, name, key, scope }) => {
     if (options.length === 0) return h('p', { class: 'as-empty' }, 'No options yet.');
     const title = label ?? name;
     if (view === 'menu' && !multiple) {
@@ -702,7 +704,7 @@ const DRAW: Draw = {
         lockNote({ locked: locked === true, ...(reason ? { reason } : {}) }),
       );
     }
-    const group = `${key ?? title ?? 'select'}-${view}`;
+    const group = [scope, key ?? title ?? 'select', view].filter(Boolean).join('-');
     return h(
       'fieldset',
       { class: 'as-select', 'data-view': view === 'menu' ? 'list' : view, disabled: locked, 'data-locked': locked },
@@ -762,12 +764,12 @@ const DRAW: Draw = {
     ),
 };
 
-function avatar(actor: ActorV1, activity?: string): HTMLElement {
+export function avatar(actor: ActorV1, activity?: string, small = false): HTMLElement {
   const src = actor.avatar ? assets(actor.avatar) : null;
   return h(
     'span',
-    { class: 'as-avatar', 'data-actor': actor.kind, 'data-part': participant(actor.id), role: 'img', 'aria-label': actor.onBehalfOf ? `${actor.name}, for ${actor.onBehalfOf}` : actor.name, title: actor.name },
-    h('span', { class: 'as-face', 'aria-hidden': 'true' }, src ? h('img', { src, alt: '' }) : initials(actor.name)),
+    { class: 'as-avatar', 'data-actor': actor.kind, 'data-small': small, 'data-part': participant(actor.id), role: 'img', 'aria-label': actor.onBehalfOf ? `${actor.name}, for ${actor.onBehalfOf}` : actor.name, title: actor.name },
+    h('span', { class: 'as-face', 'aria-hidden': 'true' }, src ? h('img', { src, alt: '' }) : initials(actor.name).slice(0, small ? 1 : 2)),
     activity ? mark(statusMeta('activity', activity).shape, statusMeta('activity', activity).tone) : null,
   );
 }
@@ -793,14 +795,15 @@ export function draw<T extends PrimitiveNameV1>(node: Drawn<T>, props: Primitive
 export interface More extends PlacementV1 {
   readonly key?: string;
   readonly name?: string;
+  readonly scope?: string;
   readonly on?: Handlers;
   readonly children?: readonly (HTMLElement | null | undefined | false)[];
 }
 
 /** Writes a primitive in code. The compiler checks the props against the contract. */
 export function p<T extends PrimitiveNameV1>(type: T, props: PrimitivesV1[T], more: More = {}): HTMLElement {
-  const { key, name, on = {}, children = [], ...place } = more;
-  return draw({ type, key, name, on, children: children.filter((child): child is HTMLElement => child instanceof HTMLElement), place }, props);
+  const { key, name, scope, on = {}, children = [], ...place } = more;
+  return draw({ type, key, name, scope, on, children: children.filter((child): child is HTMLElement => child instanceof HTMLElement), place }, props);
 }
 
 export { inline };

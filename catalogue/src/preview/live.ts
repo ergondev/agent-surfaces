@@ -22,11 +22,17 @@ export type Mutation = Extract<CoreEvent, { kind: 'mutate' }>['mutation'];
 type Live = { readonly $bind: string; readonly else?: unknown } | { readonly $event: string } | { readonly $map: ValueV1 } | { readonly $is: readonly [ValueV1, ValueV1] };
 export type Bound<P> = { readonly [K in keyof P]: P[K] | Live };
 
+interface Test {
+  readonly value: unknown;
+  readonly equals?: unknown;
+  readonly not?: boolean;
+}
 export interface Tree {
   readonly type: PrimitiveNameV1;
   readonly props: object;
   readonly name?: string;
-  readonly when?: { readonly value: unknown; readonly equals?: unknown; readonly not?: boolean };
+  /** With a list, all of them must be true. */
+  readonly when?: Test | readonly Test[];
   readonly on?: Readonly<Record<string, unknown>>;
   readonly children?: readonly Tree[] | { readonly each: string; readonly node: Tree };
 }
@@ -98,6 +104,19 @@ export class Surfaces {
     this.refused.delete(id);
   }
 
+  /** Opens a document in a state that a person could reach by hand. */
+  start(id: string, local: Json): void {
+    this.reset(id);
+    this.local.set(id, local);
+  }
+
+  /** A text that the person changed in the document, or nothing. */
+  textOf(id: string, name: string): string | undefined {
+    const local = this.local.get(id);
+    const value = typeof local === 'object' && local !== null && !Array.isArray(local) ? local[name] : undefined;
+    return typeof value === 'string' ? value : undefined;
+  }
+
   draw(doc: SurfaceDoc, host: Host = {}): HTMLElement {
     const local = this.local.get(doc.id) ?? {};
     const { tree, diagnostics } = resolveDocument(doc, host, local);
@@ -126,6 +145,7 @@ export class Surfaces {
           type: node.type as PrimitiveNameV1,
           key: node.key,
           name: typeof node.name === 'string' ? node.name : undefined,
+          scope: doc.id,
           on: Object.fromEntries(Object.entries(node.on ?? {}).map(([event, actions]) => [event, fire(event, actions)])),
           children: node.children.map(build),
           place: { ...(grow ? { grow } : {}), ...(from ? { from } : {}), ...(upTo ? { upTo } : {}), ...(stick ? { stick } : {}) },
