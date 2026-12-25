@@ -1,0 +1,314 @@
+/* A thread with a busy agent.
+
+   Why the transcript never jumps:
+   - The scroll area has a fixed height in both layouts.
+   - The messages that wait below the reply live in a zone of a fixed height, and the tray grows up over the free space.
+   - A message that waits and the same message in its turn have exactly the same size. */
+
+.thread {
+  --zone: 20.75rem;
+  --dock: 4.75rem;
+  position: relative;
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  height: 42rem;
+  overflow: hidden;
+  border-radius: var(--as-radius-lg);
+  background: var(--as-bg-elevated);
+}
+[data-tall] > .thread {
+  height: 50rem;
+}
+
+.thread-scroll {
+  position: relative;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* The browser must not correct the position by itself: a jump would then hide from the meter. */
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.thread-scroll:focus-visible {
+  outline-offset: calc(var(--as-focus-width) * -1);
+}
+.thread-rows,
+.thread-after {
+  display: grid;
+  align-content: start;
+  gap: var(--as-space-4);
+  max-width: 45rem;
+  margin-inline: auto;
+  padding-inline: var(--as-space-4);
+}
+.thread-rows {
+  padding-block: var(--as-space-5) var(--as-space-4);
+}
+.thread-after {
+  height: var(--zone);
+  padding-block-end: var(--as-space-2);
+  overflow: hidden auto;
+  overscroll-behavior: auto;
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.thread-after[data-more],
+.tray-list[data-more] {
+  mask-image: linear-gradient(transparent, #000 1.75rem);
+}
+/* The tray needs less space: four rows of it, above the composer. */
+.thread[data-layout='tray'] {
+  --zone: 12.5rem;
+}
+.thread[data-layout='tray'] .thread-after {
+  overflow: hidden;
+}
+
+/* ---------------------------------------------------------------- one message */
+
+.msg {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.bubble {
+  max-width: min(34rem, 88%);
+  padding: var(--as-space-2) var(--as-space-3);
+  border: 1px dashed var(--as-border-control);
+  border-radius: var(--as-radius-lg);
+}
+.msg[data-state='committed'] > .bubble {
+  border-color: transparent;
+  background: var(--as-accent-subtle);
+}
+.msg-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--as-space-2);
+  max-width: 100%;
+  height: 1.75rem;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  white-space: nowrap;
+}
+.msg-word {
+  flex: none;
+}
+.msg-detail {
+  overflow: hidden;
+  color: var(--as-text-muted);
+  text-overflow: ellipsis;
+}
+
+/* A small drawing with a target of 44 px around it. */
+.mini {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 1.75rem;
+  height: 1.75rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-sm);
+  cursor: pointer;
+}
+/* The one action with a word, because no drawing says it. */
+.mini[data-k='steer'] {
+  padding-inline: var(--as-space-2);
+  font-size: var(--as-font-size-xs);
+  text-decoration: underline;
+  text-decoration-color: var(--as-border-control);
+  text-underline-offset: 0.25em;
+}
+.mini::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--as-size-target) - 1.75rem) / -2) -4px;
+}
+.mini:hover {
+  background: color-mix(in srgb, var(--as-text-muted) 22%, transparent);
+  color: var(--as-text-primary);
+}
+.msg-line > .mini + .mini,
+.tray-actions > .mini + .mini {
+  margin-inline-start: var(--as-space-2);
+}
+
+.reply,
+.part {
+  display: grid;
+}
+.reply .as-markdown {
+  color: var(--as-text-primary);
+}
+.part > .as-card {
+  background: var(--as-bg-surface);
+}
+
+/* ---------------------------------------------------------------- the composer, and the tray above it */
+
+.thread-dock {
+  position: relative;
+  height: var(--dock);
+}
+.dock-box {
+  position: absolute;
+  z-index: 1;
+  inset: auto var(--as-space-3) var(--as-space-3);
+  max-width: 45rem;
+  margin-inline: auto;
+  overflow: hidden;
+  border-radius: var(--as-radius-lg);
+  background: var(--as-bg-surface);
+  box-shadow: 0 0 0 1px var(--as-border-control);
+}
+.dock-box:focus-within {
+  box-shadow: 0 0 0 2px var(--as-border-focus);
+}
+.composer {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--as-space-2);
+  padding: var(--as-space-1);
+}
+.composer > textarea {
+  flex: 1;
+  min-height: var(--as-size-target);
+  max-height: 8rem;
+  padding: calc((var(--as-size-target) - 1lh) / 2) var(--as-space-3);
+  border: 0;
+  outline: 0;
+  background: none;
+  field-sizing: content;
+  resize: none;
+}
+.composer > textarea::placeholder {
+  color: var(--as-text-muted);
+  opacity: 1;
+}
+@media (pointer: coarse) {
+  .composer > textarea { font-size: max(1rem, 1em); }
+}
+.send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: var(--as-size-target);
+  height: var(--as-size-target);
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--as-radius-lg) - var(--as-space-1));
+  background: var(--as-action);
+  color: var(--as-action-contrast);
+  cursor: pointer;
+}
+.send:hover {
+  background: var(--as-action-hover);
+}
+.send:focus-visible {
+  outline-offset: calc(var(--as-focus-width) * -1 - 2px);
+  outline-color: var(--as-action-contrast);
+}
+
+.tray {
+  padding: var(--as-space-2) var(--as-space-2) 0 var(--as-space-4);
+}
+.tray-head {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.tray-list {
+  max-height: 11rem;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.tray-row {
+  display: grid;
+  grid-template-columns: 5.4rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--as-space-2);
+  height: 2.75rem;
+}
+.tray-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45em;
+  font-size: var(--as-font-size-xs);
+  white-space: nowrap;
+}
+.tray-text {
+  display: grid;
+  line-height: var(--as-line-height-tight);
+}
+.tray-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tray-why {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.tray-actions {
+  display: flex;
+  min-width: 1.75rem;
+}
+
+.latest {
+  position: absolute;
+  z-index: 2;
+  inset-block-end: calc(100% + var(--as-space-2));
+  inset-inline-start: 50%;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  min-height: var(--as-size-target);
+  padding-inline: var(--as-space-4);
+  border: 0;
+  border-radius: var(--as-radius-pill);
+  background: var(--as-text-primary);
+  color: var(--as-bg-surface);
+  white-space: nowrap;
+  cursor: pointer;
+  translate: -50%;
+}
+[data-layout='tray'] .latest {
+  inset-block-end: calc(100% + 13.5rem);
+}
+
+/* ---------------------------------------------------------------- both layouts side by side, when the surface has the width */
+
+.threads {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr));
+  gap: var(--as-space-6);
+}
+.thread-column {
+  display: grid;
+  align-content: start;
+  gap: var(--as-space-2);
+}
+.meter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--as-space-1) var(--as-space-2);
+}
+
+[data-as-device='tv'] .thread {
+  --zone: 34rem;
+  --dock: 7.5rem;
+  height: 66rem;
+}
+[data-as-device='tv'] .thread[data-layout='tray'] { --zone: 20rem; }
+[data-as-device='tv'] .msg-line { height: 2.75rem; }
+[data-as-device='tv'] .tray-row { grid-template-columns: 11rem minmax(0, 1fr) auto; height: 4rem; }
+[data-as-device='tv'] .tray-list { max-height: 16rem; }
