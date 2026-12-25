@@ -1,4 +1,4 @@
-//! The core of ../../core.ts: `reduce` and `view`. ../../../core.md holds the rules R1 to R18.
+//! Deterministic core reducer for `agent-surfaces`: `reduce` and `view`.
 use crate::json::*;
 use serde::{Deserialize, Deserializer, Serialize, de::Error};
 use serde_json::{Value, json};
@@ -16,6 +16,10 @@ fn whole<'de, D: Deserializer<'de>>(d: D) -> Result<u64, D::Error> {
 /// Keeps a JSON null that is present apart from a field that is absent.
 fn some<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Value>, D::Error> {
     Value::deserialize(d).map(Some)
+}
+/// Treats JSON `null` as the type's default value (e.g. `false` for optional boolean flags).
+fn null_as_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
+    Option::<T>::deserialize(d).map(Option::unwrap_or_default)
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -62,7 +66,7 @@ pub struct Settlement {
     pub action_id: String,
     pub revision: Option<String>,
     pub error: Option<Err>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub pending: bool,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -108,7 +112,7 @@ pub enum Frame {
     Error {
         error: Err,
         fatal: bool,
-        #[serde(default)]
+        #[serde(default, deserialize_with = "null_as_default")]
         clear: bool,
     },
 }
@@ -161,7 +165,7 @@ pub struct MutationResult {
     #[serde(default, deserialize_with = "some")]
     pub current: Option<Value>,
     pub at: Option<At>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "null_as_default")]
     pub read_your_writes: bool,
 }
 #[derive(Clone, Copy, Debug, Deserialize)]
@@ -340,6 +344,7 @@ pub struct State {
     limits: CoreLimits,
 }
 pub const DEFAULT_LIMITS: CoreLimits = CoreLimits { attempts: 8 };
+pub const MAX_OWN_EDITS: usize = 256;
 pub fn initial() -> State {
     State { sources: BTreeMap::new(), own: BTreeMap::new(), subs: 0, local: json!({}), pending: vec![], limits: DEFAULT_LIMITS }
 }
@@ -404,7 +409,16 @@ fn edit(node: &mut Value, path: &[String], op: &Op, overlay: bool) -> Option<()>
 fn apply(doc: &Value, ops: &[Op], overlay: bool) -> Option<Value> {
     let mut v = doc.clone();
     for op in ops {
-        edit(&mut v, &parse(op.path())?, op, overlay)?;
+        let p = parse(op.path())?;
+        if let Op::Add { value, .. } | Op::Replace { value, .. } = op
+            && exceeds_depth(value, MAX_VALUE_DEPTH.saturating_sub(p.len()))
+        {
+            return None;
+        }
+        edit(&mut v, &p, op, overlay)?;
+        if exceeds_depth(&v, MAX_VALUE_DEPTH) {
+            return None;
+        }
     }
     Some(v)
 }
@@ -540,6 +554,7 @@ impl Step<'_> {
     }
     /// R7: for each source, send the next write when no earlier one is open. It runs at the end of each event.
     fn pump(&mut self) {
+        let active_ids: HashSet<String> = self.st.pending.iter().map(|x| x.mutation.action_id.clone()).collect();
         let State { sources, pending, own, .. } = &mut *self.st;
         let mut line: BTreeMap<&str, Option<&str>> = BTreeMap::new(); // source -> the only alias that later writes can use now
         for p in pending {
@@ -582,6 +597,17 @@ impl Step<'_> {
                 }
                 if !o.edits.iter().any(|x| x.id == *id) {
                     o.edits.push(Edit { id: id.clone(), path, revision: None });
+                    if o.edits.len() > MAX_OWN_EDITS {
+                        let mut drop_count = o.edits.len() - MAX_OWN_EDITS;
+                        o.edits.retain(|x| {
+                            if drop_count > 0 && !active_ids.contains(&x.id) {
+                                drop_count -= 1;
+                                false
+                            } else {
+                                true
+                            }
+                        });
+                    }
                 }
             }
             let last = s.and_then(|s| s.seen.as_ref()).map(|x| x.epoch.clone());

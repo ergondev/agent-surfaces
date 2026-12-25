@@ -1,6 +1,7 @@
 // Deterministic surface resolver for @ergondev/agent-surfaces: `resolve`, `sourceRefs`, `press` and `putBack`. Pure: no clock, no random, no I/O.
 // Structure comes from the document only. Data is never read as structure, so data cannot add an action, a message or a value from an event.
 // What this version does not know fails closed: a hidden node, a control that is not available, a source that is not open.
+import { isSafeSurfaceUrl } from '../core/contracts.js';
 import { applyOps, canonical, get, isObj, parsePointer, type Json, type Op, type SourceRef } from './core.js';
 type Obj = { [k: string]: Json };
 export type Density = 'line' | 'card' | 'full';
@@ -491,6 +492,8 @@ export function resolve(
       for (const p of Object.keys(a['set']).sort()) {
         const at = p[0] === '/' ? path(scope, p) : null;
         if (!at || at.length < 2 || at[0] !== root || (env.state === null && at[1] === '$state')) return refuse('unsafe_set_path');
+        steps += at.length;
+        if (over()) return null;
         set.push({
           path: (env.state === null ? '' : `/$state/${esc(env.state)}`) + ptr(at.slice(1)),
           value: value(a['set'][p]!, scope, `/set/${set.length}/value`, out, id) ?? null,
@@ -504,7 +507,7 @@ export function resolve(
       say('quiet_event', id);
       return [];
     }
-    if (o.actions && !o.actions.includes(a['type'])) return refuse('action_not_allowed');
+    if (!Array.isArray(o.actions) || !o.actions.includes(a['type'])) return refuse('action_not_allowed');
     const x: HostAction = { type: a['type'] };
     /** A place in one source. Only the press knows a segment `@value`, `@value.name` or `@action`. */
     const place = (p: Json | undefined, at: string): Json[] | null => {
@@ -621,6 +624,13 @@ export function resolve(
       out: Out = { holes: null, texts, origins },
       got = value(n.props ?? {}, scope, '/props', out, id);
     let props: Obj = isObj(got) ? got : {};
+    if (known && has(props, 'href') && props['href'] !== null && props['href'] !== undefined) {
+      if (typeof props['href'] !== 'string' || !isSafeSurfaceUrl(props['href'])) {
+        say('unsafe_url', id);
+        const { href: _bad, ...safeProps } = props;
+        props = safeProps;
+      }
+    }
     if (known && n.type === 'overlay' && has(props, 'open')) {
       // it opens only from a state that a person changed
       const raw = isObj(n.props) ? n.props['open'] : undefined,

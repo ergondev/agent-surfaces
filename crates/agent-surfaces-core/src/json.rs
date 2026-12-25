@@ -4,6 +4,9 @@ use serde_json::{Map, Value};
 pub type Obj = Map<String, Value>;
 pub type Path = Vec<String>;
 
+pub const MAX_POINTER_DEPTH: usize = 64;
+pub const MAX_VALUE_DEPTH: usize = 64;
+
 pub fn unsafe_name(s: &str) -> bool {
     matches!(s, "__proto__" | "constructor" | "prototype")
 }
@@ -11,8 +14,70 @@ pub fn parse(p: &str) -> Option<Path> {
     if p.is_empty() {
         return Some(vec![]);
     }
-    let out: Path = p.strip_prefix('/')?.split('/').map(|s| s.replace("~1", "/").replace("~0", "~")).collect();
+    let parts: Vec<&str> = p.strip_prefix('/')?.split('/').collect();
+    if parts.len() > MAX_POINTER_DEPTH {
+        return None;
+    }
+    let out: Path = parts.into_iter().map(|s| s.replace("~1", "/").replace("~0", "~")).collect();
     if out.iter().any(|s| unsafe_name(s)) { None } else { Some(out) }
+}
+pub fn exceeds_depth(value: &Value, max_depth: usize) -> bool {
+    let mut stack: Vec<(&Value, usize)> = vec![(value, 0)];
+    while let Some((node, depth)) = stack.pop() {
+        match node {
+            Value::Array(a) => {
+                if depth >= max_depth {
+                    return true;
+                }
+                for item in a {
+                    if item.is_array() || item.is_object() {
+                        stack.push((item, depth + 1));
+                    }
+                }
+            }
+            Value::Object(o) => {
+                if depth >= max_depth {
+                    return true;
+                }
+                for item in o.values() {
+                    if item.is_array() || item.is_object() {
+                        stack.push((item, depth + 1));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+/// Mirrors TypeScript `isSafeSurfaceUrl`: allows only `http:`, `https:`, and `mailto:`
+/// with no ASCII control characters or backslashes, and requires a non-empty host for http(s).
+pub fn is_safe_surface_url(url: &str) -> bool {
+    if url.bytes().any(|b| b <= 0x1f || b == 0x7f || b == b'\\') {
+        return false;
+    }
+    let trimmed = url.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    let Some(colon) = trimmed.find(':') else {
+        return false;
+    };
+    let scheme = trimmed[..colon].to_ascii_lowercase();
+    let rest = &trimmed[colon + 1..];
+    match scheme.as_str() {
+        "http" | "https" => {
+            let Some(after_slashes) = rest.strip_prefix("//") else {
+                return false;
+            };
+            let host_end = after_slashes.find(['/', '?', '#']).unwrap_or(after_slashes.len());
+            let authority = &after_slashes[..host_end];
+            let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
+            !host.is_empty() && !host.starts_with(':')
+        }
+        "mailto" => !rest.is_empty(),
+        _ => false,
+    }
 }
 pub fn index(s: &str, len: usize) -> Option<usize> {
     let ok = !s.is_empty() && s.len() <= 9 && s.bytes().all(|b| b.is_ascii_digit()) && (s.len() == 1 || !s.starts_with('0'));

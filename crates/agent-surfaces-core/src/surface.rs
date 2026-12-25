@@ -1,4 +1,4 @@
-//! The resolver of ../../surface.ts: `resolve`, `source_refs`, `press` and `put_back`. The input and the output are JSON values, as in the test cases.
+//! Deterministic surface resolver for `agent-surfaces`: `resolve`, `source_refs`, `press`, and `put_back`.
 use crate::json::*;
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -598,6 +598,10 @@ impl<'a> Resolver<'a> {
                 else {
                     return self.refuse("unsafe_set_path", id);
                 };
+                self.steps += at.len() as u64;
+                if self.over() {
+                    return None;
+                }
                 let head = self.env.state.as_ref().map_or(String::new(), |s| format!("/$state/{}", esc(s)));
                 let v = self.value(&sets[p], sc, &format!("/set/{}/value", set.len()), &mut out, id).unwrap_or(Value::Null);
                 set.push(json!({ "path": format!("{head}{}", ptr(&at[1..])), "value": v }));
@@ -620,8 +624,11 @@ impl<'a> Resolver<'a> {
             self.say("quiet_event", id);
             return Some(vec![]);
         }
-        if let Some(allowed) = self.o.get("actions").and_then(Value::as_array)
-            && !allowed.iter().any(|x| x.as_str() == Some(kind))
+        if !self
+            .o
+            .get("actions")
+            .and_then(Value::as_array)
+            .is_some_and(|allowed| allowed.iter().any(|x| x.as_str() == Some(kind)))
         {
             return self.refuse("action_not_allowed", id);
         }
@@ -776,6 +783,15 @@ impl<'a> Resolver<'a> {
             None | Some(Value::Null) => json!({}),
             Some(p) => self.value(p, sc, "/props", &mut out, id).filter(Value::is_object).unwrap_or(json!({})),
         };
+        if known
+            && let Some(href_val) = props.get("href").filter(|x| !x.is_null())
+            && !href_val.as_str().is_some_and(is_safe_surface_url)
+        {
+            self.say("unsafe_url", id);
+            if let Some(obj) = props.as_object_mut() {
+                obj.remove("href");
+            }
+        }
         if known && kind == "overlay" && props.get("open").is_some() {
             // it opens only from a state that a person changed
             let raw = n["props"].get("open").unwrap_or(&Value::Null);
@@ -1010,9 +1026,11 @@ pub fn resolve(doc: &Value, view: &Value, o: &Value) -> Value {
     if text(doc, "schema") != Some("agent-surfaces.surface.v1") {
         return json!({ "tree": null, "complete": false, "diagnostics": [{ "code": "unknown_schema", "node": "" }] });
     }
-    let mut data = view["data"].as_object().unwrap().clone();
+    let mut data = view.get("data").and_then(Value::as_object).cloned().unwrap_or_default();
     let mut own = data.remove("local").filter(Value::is_object).unwrap_or(json!({})); // only a component sees its state
-    own.as_object_mut().unwrap().remove("$state");
+    if let Some(obj) = own.as_object_mut() {
+        obj.remove("$state");
+    }
     data.insert("local".into(), own);
     data.insert("links".into(), view.get("links").filter(|x| !x.is_null()).cloned().unwrap_or(json!({})));
     let page = Rc::new(Value::Object(data));
@@ -1028,8 +1046,8 @@ pub fn resolve(doc: &Value, view: &Value, o: &Value) -> Value {
             })
         })
         .collect();
-    let env = Env { nodes: doc["nodes"].as_object(), data: page.clone(), writes: marks, ..Env::default() };
-    let limit = |k: &str| o["limits"][k].as_f64().unwrap();
+    let env = Env { nodes: doc.get("nodes").and_then(Value::as_object), data: page.clone(), writes: marks, ..Env::default() };
+    let limit = |k: &str, default: f64| o.get("limits").and_then(|l| l.get(k)).and_then(Value::as_f64).unwrap_or(default);
     let mut r = Resolver {
         sources: doc.get("sources").and_then(Value::as_object),
         view,
@@ -1038,10 +1056,10 @@ pub fn resolve(doc: &Value, view: &Value, o: &Value) -> Value {
         env,
         count: 0,
         steps: 0,
-        spare: limit("rows"),
-        work: limit("work"),
-        nodes: limit("nodes"),
-        depth: limit("depth"),
+        spare: limit("rows", 0.0),
+        work: limit("work", 0.0),
+        nodes: limit("nodes", 0.0),
+        depth: limit("depth", 0.0),
         complete: true,
         cut: false,
         strange: false,

@@ -79,17 +79,123 @@ export interface SurfaceDataBindingV1 {
 
 const UNSAFE = new Set(['__proto__', 'constructor', 'prototype']);
 const FAIL = Symbol('op failed');
+export const MAX_POINTER_DEPTH = 64;
+export const MAX_VALUE_DEPTH = 64;
+export const MAX_OWN_EDITS = 256;
+const VALID_LINKS = new Set<string>(['connecting', 'live', 'polling', 'reconnecting', 'offline']);
+const VALID_OUTCOMES = new Set<string>(['applied', 'accepted', 'rejected', 'unknown']);
+const VALID_OPS = new Set<string>(['add', 'replace', 'remove', 'append']);
+
 export const isObj = (v: unknown): v is { [k: string]: Json } => typeof v === 'object' && v !== null && !Array.isArray(v);
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 const index = (s: string, max: number) => (/^(0|[1-9][0-9]{0,8})$/.test(s) && Number(s) <= max ? Number(s) : -1);
+const isWhole = (v: unknown): v is number =>
+  typeof v === 'number' && Number.isFinite(v) && Math.floor(v) === v && v >= 0 && v <= 9007199254740991;
+
+function isValidErr(v: unknown): boolean {
+  if (!isObj(v)) return false;
+  if (typeof v['code'] !== 'string' || typeof v['message'] !== 'string') return false;
+  if (v['retryable'] !== undefined && v['retryable'] !== null && typeof v['retryable'] !== 'boolean') return false;
+  if (v['details'] !== undefined && v['details'] !== null && !isObj(v['details'])) return false;
+  return true;
+}
+
+function isValidSettlement(v: unknown): boolean {
+  if (!isObj(v) || typeof v['actionId'] !== 'string') return false;
+  if (v['revision'] !== undefined && v['revision'] !== null && typeof v['revision'] !== 'string') return false;
+  if (v['error'] !== undefined && v['error'] !== null && !isValidErr(v['error'])) return false;
+  if (v['pending'] !== undefined && v['pending'] !== null && typeof v['pending'] !== 'boolean') return false;
+  return true;
+}
+
+function isValidOp(v: unknown): v is Op {
+  if (!isObj(v) || typeof v['op'] !== 'string' || typeof v['path'] !== 'string') return false;
+  const kind = v['op'];
+  if (!VALID_OPS.has(kind)) return false;
+  if (kind === 'append') return typeof v['value'] === 'string';
+  if (kind === 'add' || kind === 'replace') return has(v, 'value');
+  return true;
+}
+
+export function isValidFrame(v: unknown): v is Frame {
+  if (!isObj(v) || typeof v['type'] !== 'string') return false;
+  switch (v['type']) {
+    case 'link':
+      return typeof v['state'] === 'string' && VALID_LINKS.has(v['state']);
+    case 'lost':
+      return (
+        v['retryAfterMs'] === undefined ||
+        v['retryAfterMs'] === null ||
+        (typeof v['retryAfterMs'] === 'number' && Number.isFinite(v['retryAfterMs']) && v['retryAfterMs'] >= 0)
+      );
+    case 'complete':
+      return true;
+    case 'error':
+      return (
+        isValidErr(v['error']) &&
+        typeof v['fatal'] === 'boolean' &&
+        (v['clear'] === undefined || v['clear'] === null || typeof v['clear'] === 'boolean')
+      );
+    case 'snapshot':
+      return (
+        typeof v['epoch'] === 'string' &&
+        isWhole(v['seq']) &&
+        has(v, 'value') &&
+        (v['cursor'] === undefined || v['cursor'] === null || typeof v['cursor'] === 'string') &&
+        (v['settles'] === undefined ||
+          v['settles'] === null ||
+          (Array.isArray(v['settles']) && v['settles'].every(isValidSettlement)))
+      );
+    case 'delta':
+      return (
+        typeof v['epoch'] === 'string' &&
+        isWhole(v['base']) &&
+        isWhole(v['seq']) &&
+        Array.isArray(v['ops']) &&
+        v['ops'].every(isValidOp) &&
+        (v['cursor'] === undefined || v['cursor'] === null || typeof v['cursor'] === 'string') &&
+        (v['settles'] === undefined ||
+          v['settles'] === null ||
+          (Array.isArray(v['settles']) && v['settles'].every(isValidSettlement)))
+      );
+    default:
+      return false;
+  }
+}
+
+export function exceedsDepth(value: unknown, maxDepth = MAX_VALUE_DEPTH): boolean {
+  const stack: { node: unknown; depth: number }[] = [{ node: value, depth: 0 }];
+  while (stack.length > 0) {
+    const { node, depth } = stack.pop()!;
+    if (node === null || typeof node !== 'object') continue;
+    if (depth >= maxDepth) return true;
+    if (Array.isArray(node)) {
+      for (let i = 0; i < node.length; i++) {
+        const item = node[i];
+        if (item !== null && typeof item === 'object') stack.push({ node: item, depth: depth + 1 });
+      }
+    } else {
+      for (const k of Object.keys(node)) {
+        const item = (node as Record<string, unknown>)[k];
+        if (item !== null && typeof item === 'object') stack.push({ node: item, depth: depth + 1 });
+      }
+    }
+  }
+  return false;
+}
+
+export function normalizeMutationOutcome(outcome: unknown): MutationResult['outcome'] {
+  return typeof outcome === 'string' && VALID_OUTCOMES.has(outcome)
+    ? (outcome as MutationResult['outcome'])
+    : 'unknown';
+}
 
 export function parsePointer(p: string): string[] | null {
   if (p === '') return [];
   if (p[0] !== '/') return null;
-  const out = p
-    .slice(1)
-    .split('/')
-    .map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
+  const parts = p.slice(1).split('/');
+  if (parts.length > MAX_POINTER_DEPTH) return null;
+  const out = parts.map((s) => s.replace(/~1/g, '/').replace(/~0/g, '~'));
   return out.some((s) => UNSAFE.has(s)) ? null : out;
 }
 export function get(doc: Json | undefined, path: string[]): Json | undefined {
@@ -149,9 +255,14 @@ export function applyOps(doc: Json, ops: readonly Op[], overlay = false): { ok: 
   let value = doc;
   try {
     for (const op of ops) {
+      if (!isValidOp(op)) return { ok: false };
       const p = parsePointer(op.path);
       if (!p) return { ok: false };
+      if ((op.op === 'add' || op.op === 'replace') && exceedsDepth(op.value, MAX_VALUE_DEPTH - p.length)) {
+        return { ok: false };
+      }
       value = edit(value, p, 0, op, overlay);
+      if (exceedsDepth(value, MAX_VALUE_DEPTH)) return { ok: false };
     }
     return { ok: true, value };
   } catch (e) {
@@ -299,7 +410,7 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
   /** The core has no epoch yet, and a write without an epoch can go into a wrong history. */
   const closed = (s?: SourceState) => s !== undefined && s.seen === null && !s.done;
 
-  const subscribe = (alias: string, reason: Reason, attempt: number, resume: boolean, retryAfterMs?: number) => {
+  const subscribe = (alias: string, reason: Reason, attempt: number, resume: boolean, retryAfterMs?: number | null) => {
     const s = state.sources[alias]!,
       sub = state.subs + 1,
       mine = writes(alias);
@@ -316,7 +427,7 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
       awaiting,
       reason,
       attempt,
-      ...(retryAfterMs !== undefined ? { retryAfterMs } : {}),
+      ...(retryAfterMs != null ? { retryAfterMs } : {}),
     });
   };
   /** Read the source again. One read at a time, so that many writes cannot starve the view. */
@@ -326,8 +437,8 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
     if (s.fresh && !s.done) source(alias, { again: true });
     else subscribe(alias, 'settle', 0, false);
   };
-  const learn = (p: Pending, revision?: string) => {
-    if (revision === undefined) return;
+  const learn = (p: Pending, revision?: string | null) => {
+    if (revision == null) return;
     const id = p.mutation.actionId,
       name = on(p)?.ref.source;
     write(id, { revision });
@@ -343,7 +454,7 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
       actionId: id,
       outcome,
       ...extra,
-      ...(p.revision !== undefined && outcome !== 'rejected' ? { revision: p.revision } : {}),
+      ...(p.revision != null && outcome !== 'rejected' ? { revision: p.revision } : {}),
     });
     if (name === undefined) return;
     if (outcome === 'unconfirmed') {
@@ -403,8 +514,21 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
             .map((x) => x.id);
           if (own.length > 0) expect = { ...expect, own };
         }
-        if (!edits.some((x) => x.id === m.actionId))
-          setOwn(name, { edits: [...edits, { id: m.actionId, ...(path !== undefined ? { path } : {}) }] });
+        if (!edits.some((x) => x.id === m.actionId)) {
+          let nextEdits = [...edits, { id: m.actionId, ...(path !== undefined ? { path } : {}) }];
+          if (nextEdits.length > MAX_OWN_EDITS) {
+            const activeIds = new Set(state.pending.map((x) => x.mutation.actionId));
+            let drop = nextEdits.length - MAX_OWN_EDITS;
+            nextEdits = nextEdits.filter((x) => {
+              if (drop > 0 && !activeIds.has(x.id)) {
+                drop--;
+                return false;
+              }
+              return true;
+            });
+          }
+          setOwn(name, { edits: nextEdits });
+        }
       }
       const last = s?.seen?.epoch,
         epoch = s?.fatal ? undefined : last; // no frame will give a new epoch, and H9 refuses an old one
@@ -461,6 +585,15 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
       const { alias, sub, frame: f } = event,
         s = at(alias);
       if (!s || s.sub !== sub || s.done) return end(); // a late frame from a closed subscription
+      if (!isValidFrame(f)) {
+        source(alias, {
+          error: { code: 'INVALID_FRAME', message: 'Received malformed frame', retryable: false },
+          done: true,
+          fatal: true,
+        });
+        for (const p of writes(alias)) if (p.status === 'waiting') finish(p.mutation.actionId, 'unconfirmed');
+        return end();
+      }
       if (f.type === 'link') {
         source(alias, { link: f.state });
         return end();
@@ -517,21 +650,22 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
       source(alias, {
         fresh: false,
         again: false,
-        lists: f.settles !== undefined,
+        lists: f.settles != null,
         link: s.link === 'polling' ? 'polling' : 'live',
         error: null,
         attempt: calm || (!snapshot && !old) ? 0 : s.attempt,
         ...(old ? {} : { value, has: true, epoch: f.epoch, seq: f.seq, seen: { epoch: f.epoch, seq: f.seq }, cursor: f.cursor ?? null }),
       });
       const now = state.sources[alias]!;
+      const settles = Array.isArray(f.settles) ? f.settles : undefined;
       for (const p of writes(alias)) {
         const { actionId } = p.mutation,
-          listed = f.settles?.find((x) => x.actionId === actionId);
+          listed = settles?.find((x) => x.actionId === actionId);
         if (listed?.pending)
           write(actionId, { held: p.tries, epoch: f.epoch }); // R9: the host has it, so it does not count
         else if (listed) {
           // R1
-          learn(p, listed.revision);
+          learn(p, listed.revision ?? undefined);
           if (listed.error) finish(actionId, 'rejected', { error: listed.error });
           else finish(actionId, 'confirmed');
         } else if (p.status !== 'waiting') continue;
@@ -562,21 +696,22 @@ export function reduce(before: State, event: Event): { state: State; effects: Ef
       if (!p || (p.status !== 'sending' && p.status !== 'unknown')) return end(); // a frame already ended it
       const alias = p.mutation.target!,
         s = on(p),
-        applied = r.outcome === 'applied';
-      if (r.outcome === 'unknown') {
+        outcome = normalizeMutationOutcome(r?.outcome),
+        applied = outcome === 'applied';
+      if (outcome === 'unknown') {
         write(id, { status: 'unknown' });
         timer(id);
         if (s?.done) read(alias); // R5: a one-shot source must give the new epoch, because H9 refuses the old one
         return end();
       }
-      if (r.outcome === 'rejected') {
+      if (outcome === 'rejected') {
         finish(id, 'rejected', {
           error: r.error ?? { code: 'REJECTED', message: '' },
           ...(r.current !== undefined ? { current: r.current } : {}),
         });
         return end();
       }
-      learn(p, r.revision);
+      learn(p, r.revision ?? undefined);
       const position = applied ? r.at : undefined;
       if (!s) finish(id, applied ? 'sent' : 'queued');
       else if (position && position.epoch === s.epoch && position.seq <= s.seq)
@@ -636,8 +771,8 @@ export interface View {
 }
 /** view = confirmed value plus every pending overlay, in order. An overlay that no longer fits is skipped and flagged. */
 export function view(state: State): View {
-  const data: View['data'] = { local: state.local },
-    links: View['links'] = {},
+  const data: View['data'] = Object.assign(Object.create(null) as View['data'], { local: state.local }),
+    links: View['links'] = Object.create(null) as View['links'],
     bad = new Set<string>();
   for (const [alias, s] of Object.entries(state.sources)) {
     links[alias] = { state: s.link, done: s.done, error: s.error };
