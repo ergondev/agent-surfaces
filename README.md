@@ -10,10 +10,30 @@ It targets interoperable agent UI protocols and reusable interaction surfaces:
 - Choice UI
 - `TriageList`
 
+## Entry Points
+
+### TypeScript (`@ergondev/agent-surfaces`)
+
+- `@ergondev/agent-surfaces` — core contracts, deterministic reducer (`reduce`, `view`), surface resolver (`resolve`, `sourceRefs`, `press`, `putBack`), and surface modules.
+- `@ergondev/agent-surfaces/core` — shared contracts, URL/image policy helpers, and state store primitives.
+- `@ergondev/agent-surfaces/bindings/http-sse` — zero-dependency HTTP + Server-Sent Events binding (`createHttpSseBinding`, `createHttpBinding`, `parseSseStream`).
+- `@ergondev/agent-surfaces/bindings/channel` — zero-dependency `MessageChannel` / `postMessage` / WebSocket binding (`createChannelBinding`, `fromMessagePort`).
+- `@ergondev/agent-surfaces/bindings/refetch` — zero-dependency one-shot refetch binding (`createRefetchBinding`).
+- `@ergondev/agent-surfaces/testing` — conformance kit (`runBindingConformance`), shared vector runner (`runVectors`), and deterministic fault simulator (`runFaultSimulation`).
+- `@ergondev/agent-surfaces/adapters/a2ui`, `/adapters/ag-ui`, `/adapters/openui` — protocol adapters.
+- `@ergondev/agent-surfaces/choice`, `/triage` — built-in interaction surfaces.
+
+### Rust (`crates/agent-surfaces-core`)
+
+- `agent-surfaces-core` — Rust implementation of the deterministic core reducer (`core::reduce`, `core::view`), surface resolver (`surface::resolve`, `surface::source_refs`, `surface::press`, `surface::put_back`), and canonical JSON helpers (`json`), verified against the shared `vectors/core.json` and `vectors/surface.json` suites.
+
 ## Security Defaults
 
 - **External images are blocked by default** across HTML renderers and A2UI/AG-UI adapters. Pass `allowedImageOrigins` or `resolveImageUrl` (`SurfaceImagePolicyOptions`) to opt in to trusted image origins or proxy transforms.
 - **AG-UI `TOOL_CALL_RESULT` dispatch is disabled by default** and requires host-supplied single-use `allowedToolCallIds` (optionally bound to a `surfaceId` via `Map<string, string>`).
+- **Surface resolver fails closed on host actions and unsafe URLs**: omit or empty `options.actions` refuses host actions with `action_not_allowed`, and unsafe `href` values (such as `javascript:`, `data:`, `blob:`, `file:`) are stripped with `unsafe_url`.
+- **HTTP+SSE binding blocks redirects by default** (`redirect: 'error'`), caps SSE event buffers (1 MiB default), clamps `Retry-After` (5 minutes max), and times out mutations (including `headers()`) after 30 seconds by default.
+- **`fromMessagePort` rejects `Window`-like targets** unless both `allowedOrigin` and `expectedSource` are explicitly provided and verified on every incoming message event.
 
 ## License
 
