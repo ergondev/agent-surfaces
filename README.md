@@ -20,7 +20,7 @@ It targets interoperable agent UI protocols and reusable interaction surfaces:
 - `@ergondev/agent-surfaces/bindings/channel` — zero-dependency `MessageChannel` / `postMessage` / WebSocket binding (`createChannelBinding`, `fromMessagePort`).
 - `@ergondev/agent-surfaces/bindings/refetch` — zero-dependency one-shot refetch binding (`createRefetchBinding`).
 - `@ergondev/agent-surfaces/testing` — conformance kit (`runBindingConformance`), shared vector runner (`runVectors`), and deterministic fault simulator (`runFaultSimulation`).
-- `@ergondev/agent-surfaces/web` — zero-dependency keyed DOM renderer (`createSurfaceRenderer`, `mountSurface`, `PRIMITIVE_NAMES_V1`, `PRIMITIVE_REGISTRY_V1`) for all 28 primitives.
+- `@ergondev/agent-surfaces/web` — zero-dependency keyed DOM renderer (`createSurfaceRenderer`, `mountSurface`, `PRIMITIVE_NAMES_V1`, `PRIMITIVE_REGISTRY_V1`) for all 29 primitives.
 - `@ergondev/agent-surfaces/web/primitives.css` — quiet-surface stylesheet built strictly on `--as-*` DTCG tokens with container queries and anti-overflow rules.
 - `@ergondev/agent-surfaces/react` — thin React adapter (`SurfaceRenderer`) wrapping the DOM renderer (`react` is an optional peer dependency).
 - `@ergondev/agent-surfaces/adapters/a2ui`, `/adapters/ag-ui`, `/adapters/openui` — protocol adapters.

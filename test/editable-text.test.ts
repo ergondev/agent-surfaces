@@ -19,6 +19,7 @@ import {
   type WebRendererDiagnostic,
 } from '../src/web/index.js';
 import { SurfaceRenderer } from '../src/react/index.js';
+import { copyOf, input, keyDown, mountDocument, stores } from './web-helpers.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DEFAULT_LIMITS = { depth: 16, nodes: 500, rows: 100, work: 50_000 };
@@ -152,11 +153,6 @@ describe('editable_text primitive (mo-smbojt)', () => {
     expect(events.at(-1)?.eventName).toBe('change');
     expect(events.at(-1)?.value).toBe('Updated draft');
 
-    // Submit
-    submitBtn.click();
-    expect(events.at(-1)?.eventName).toBe('submit');
-    expect(events.at(-1)?.value).toBe('Updated draft');
-
     // Reset back to initial host draft
     resetBtn.click();
     expect(textarea.value).toBe('Initial draft');
@@ -164,6 +160,15 @@ describe('editable_text primitive (mo-smbojt)', () => {
     expect(resetBtn.hidden).toBe(true);
     expect(events.at(-1)?.eventName).toBe('reset');
     expect(events.at(-1)?.value).toBe('Initial draft');
+
+    // Type again and submit
+    textarea.value = 'Updated draft';
+    textarea.dispatchEvent(new Event('input', { bubbles: true }));
+    expect(dirtyEl.hidden).toBe(false);
+    submitBtn.click();
+    expect(events.at(-1)?.eventName).toBe('submit');
+    expect(events.at(-1)?.value).toBe('Updated draft');
+    expect(dirtyEl.hidden).toBe(true);
 
     // Cancel
     cancelBtn.click();
@@ -333,5 +338,244 @@ describe('editable_text primitive (mo-smbojt)', () => {
     await act(async () => {
       root.unmount();
     });
+  });
+
+  it('H1: focused untouched editor syncs to new record value and never sends record A with record B action', async () => {
+    vi.useFakeTimers();
+    try {
+      const host = mountDocument(
+        {
+          root: {
+            type: 'editable_text',
+            props: { value: copyOf('/rec/text', '') },
+            on: {
+              submit: {
+                type: 'save',
+                payload: { rec: copyOf('/rec/id'), text: { $event: '/value' } },
+              },
+            },
+          },
+        },
+        { data: { rec: { id: 'A', text: 'Record A' } }, actions: ['save'] },
+      );
+
+      const textarea = host.r.element.querySelector('textarea') as HTMLTextAreaElement;
+      textarea.focus();
+      expect(textarea.value).toBe('Record A');
+
+      // Switch to record B while focused without typing
+      host.data.rec = { id: 'B', text: 'Record B' };
+      host.redraw();
+      expect(textarea.value).toBe('Record B');
+
+      textarea.blur();
+      host.redraw();
+      await vi.advanceTimersByTimeAsync(3000);
+      keyDown(textarea, 'Enter', { ctrlKey: true });
+
+      expect(host.sent).toEqual([{ type: 'save', payload: { rec: 'B', text: 'Record B' } }]);
+      host.r.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('H2: submit or cancel with a clearing set clears a focused editor immediately (immediate and slow hosts)', async () => {
+    vi.useFakeTimers();
+    try {
+      for (const answerAfter of [undefined, 300]) {
+        const host = mountDocument(
+          {
+            root: {
+              type: 'editable_text',
+              props: { value: copyOf('/local/draft', '') },
+              on: {
+                change: stores('/local/draft'),
+                submit: [
+                  { type: 'send', payload: { text: { $event: '/value' } } },
+                  { set: { '/local/draft': '' } },
+                ],
+                cancel: { set: { '/local/draft': '' } },
+              },
+            },
+          },
+          { answerAfter, actions: ['send'] },
+        );
+
+        const textarea = host.r.element.querySelector('textarea') as HTMLTextAreaElement;
+        textarea.focus();
+        input(textarea, 'hello');
+        if (answerAfter) await vi.advanceTimersByTimeAsync(answerAfter);
+
+        keyDown(textarea, 'Enter', { ctrlKey: true });
+        expect(textarea.value).toBe('');
+
+        await vi.advanceTimersByTimeAsync(1000);
+        keyDown(textarea, 'Enter', { ctrlKey: true });
+        await vi.advanceTimersByTimeAsync(answerAfter ?? 0);
+
+        expect(host.sent.filter((m) => m.payload && (m.payload as { text: string }).text === 'hello')).toHaveLength(1);
+
+        // Escape with clearing cancel also clears the focused editor
+        input(textarea, 'discard me');
+        if (answerAfter) await vi.advanceTimersByTimeAsync(answerAfter);
+        keyDown(textarea, 'Escape');
+        expect(textarea.value).toBe('');
+
+        host.r.destroy();
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('M1: Reset and Unsaved indicator stay active when change is bound to value and restore initial host baseline', () => {
+    const host = mountDocument(
+      {
+        root: {
+          type: 'editable_text',
+          props: { value: copyOf('/local/draft', 'original'), allowReset: true },
+          on: {
+            change: stores('/local/draft'),
+            reset: stores('/local/draft'),
+          },
+        },
+      },
+      { data: { local: { draft: 'original' } } },
+    );
+
+    const el = host.r.element.querySelector('.as-editable-text') as HTMLElement;
+    const textarea = host.r.element.querySelector('textarea') as HTMLTextAreaElement;
+    const resetBtn = host.r.element.querySelector('.as-editable-text-reset') as HTMLButtonElement;
+
+    expect(el.getAttribute('data-as-dirty')).toBeNull();
+    expect(resetBtn.hidden).toBe(true);
+
+    input(textarea, 'original edited');
+    // Host echoed '/local/draft' back, but dirty state and Reset remain active against baseline 'original'
+    expect(el.getAttribute('data-as-dirty')).toBe('true');
+    expect(resetBtn.hidden).toBe(false);
+    expect(resetBtn.disabled).toBe(false);
+
+    resetBtn.click();
+    expect(textarea.value).toBe('original');
+    expect(el.getAttribute('data-as-dirty')).toBeNull();
+    expect(resetBtn.hidden).toBe(true);
+
+    host.r.destroy();
+  });
+
+  it('M2: holding Space on Submit refuses a swapped action after cooldown', async () => {
+    vi.useFakeTimers();
+    try {
+      const actionsRef: { current: NonNullable<Resolved['on']> } = {
+        current: {
+          submit: [{ type: 'save', payload: null, holes: [{ at: '/payload', from: '/value' }] }],
+        },
+      };
+      const sent: string[] = [];
+      const diagnostics: WebRendererDiagnostic[] = [];
+      const renderer = createSurfaceRenderer({
+        surfaceId: 's-m2',
+        actionSwapCooldownMs: 250,
+        onDiagnostic: (d) => diagnostics.push(d),
+        onAction: (m) => sent.push(m.type),
+      });
+      document.body.appendChild(renderer.element);
+
+      renderer.render(makeEditable({ value: 'Draft', submitLabel: 'Save' }, { on: actionsRef.current }));
+      const submitBtn = renderer.element.querySelector('.as-editable-text-submit') as HTMLButtonElement;
+
+      // Person presses Space on Save
+      keyDown(submitBtn, ' ');
+      // Host swaps Save for Delete while key is held
+      actionsRef.current = {
+        submit: [{ type: 'delete', payload: null, holes: [{ at: '/payload', from: '/value' }] }],
+      };
+      renderer.update(makeEditable({ value: 'Draft', submitLabel: 'Delete' }, { on: actionsRef.current }));
+      await vi.advanceTimersByTimeAsync(500);
+      // Person releases Space -> browser fires click
+      submitBtn.click();
+
+      expect(sent).toEqual([]);
+      expect(diagnostics.some((d) => d.code === 'action_swapped')).toBe(true);
+      renderer.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('L1/L2/L3: blocks Escape when disabled, disables submit above maxLength, and blocks waiting submit when locked', async () => {
+    vi.useFakeTimers();
+    try {
+      // L2: Escape on Edit/Preview button while disabled must not send cancel
+      const events: SurfacePressDispatch[] = [];
+      const renderer = createSurfaceRenderer({
+        surfaceId: 's-l2-l3',
+        onEvent: (d) => events.push(d),
+      });
+      document.body.appendChild(renderer.element);
+
+      renderer.render(
+        makeEditable(
+          { value: 'Some text', format: 'markdown', disabled: true, cancelLabel: 'Cancel' },
+          { on: makeActions() },
+        ),
+      );
+      const previewBtn = renderer.element.querySelector('.as-editable-text-mode-btn:nth-child(2)') as HTMLButtonElement;
+      keyDown(previewBtn, 'Escape');
+      expect(events).toHaveLength(0);
+
+      // L3: host value over maxLength disables submit button and blocks Ctrl+Enter
+      renderer.update(
+        makeEditable(
+          { value: '1234567890', maxLength: 5, submitLabel: 'Save' },
+          { on: makeActions() },
+        ),
+      );
+      const textarea = renderer.element.querySelector('textarea') as HTMLTextAreaElement;
+      const submitBtn = renderer.element.querySelector('.as-editable-text-submit') as HTMLButtonElement;
+      expect(submitBtn.disabled).toBe(true);
+      keyDown(textarea, 'Enter', { ctrlKey: true });
+      submitBtn.click();
+      expect(events.filter((e) => e.eventName === 'submit')).toHaveLength(0);
+
+      // Trimming within maxLength re-enables submit
+      input(textarea, '12345');
+      expect(submitBtn.disabled).toBe(false);
+      keyDown(textarea, 'Enter', { ctrlKey: true });
+      expect(events.filter((e) => e.eventName === 'submit')).toHaveLength(1);
+      renderer.destroy();
+
+      // L1: waiting submit is blocked if host sets disabled or readOnly before it sends
+      const slowHost = mountDocument(
+        {
+          root: {
+            type: 'editable_text',
+            props: {
+              value: copyOf('/local/draft', ''),
+              disabled: copyOf('/flags/disabled', false),
+            },
+            on: {
+              change: stores('/local/draft'),
+              submit: { type: 'save', payload: { text: copyOf('/local/draft') } },
+            },
+          },
+        },
+        { answerAfter: 300, data: { flags: { disabled: false } }, actions: ['save'] },
+      );
+      const slowTextarea = slowHost.r.element.querySelector('textarea') as HTMLTextAreaElement;
+      slowTextarea.focus();
+      input(slowTextarea, 'pending text');
+      // Press Ctrl+Enter while change is still in flight (submit queues behind draw)
+      keyDown(slowTextarea, 'Enter', { ctrlKey: true });
+      // Host disables the editor before answering
+      slowHost.data.flags = { disabled: true };
+      await vi.advanceTimersByTimeAsync(400);
+      expect(slowHost.sent).toHaveLength(0);
+      slowHost.r.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

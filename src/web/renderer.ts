@@ -265,10 +265,12 @@ type FieldControl = HTMLInputElement | HTMLTextAreaElement;
 interface EditableTextState {
   textarea: HTMLTextAreaElement;
   hostText: string;
+  baselineText: string;
   draftText: string;
   known: string;
   mode: 'edit' | 'preview';
   hasLocalMode: boolean;
+  isEdited: boolean;
   isNewer: boolean;
   isBehind: boolean;
   previewDrawn: string | null;
@@ -1016,18 +1018,25 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     for (const [key, { value, by, isChange }] of writes) {
       const rec = records.get(key);
       const id = drafts.get(key)?.id;
-      const isOther = rec?.field ? draftText(readField(rec.field.control)) !== draftText(value) : isChange;
+      const isOther = rec?.field
+        ? draftText(readField(rec.field.control)) !== draftText(value)
+        : rec?.editableText
+          ? draftText(rec.editableText.draftText) !== draftText(value)
+          : isChange;
       if (by === 'press' && isOther) {
         guards.replaced(key);
         keepForWaiting(key, by);
         dropWaiting(({ holds, unclear }) => id !== undefined && [...holds, ...unclear.map((draft) => draft.id)].includes(id));
       }
-      if (!rec?.field || !isOther) {
+      if ((!rec?.field && !rec?.editableText) || !isOther) {
         continue;
       }
       // With no value the field can show a default text, and only the host knows that one.
       const isSent = rec === sender || (id !== undefined && sent.includes(id));
-      if (value !== null || isSent) writeField(rec, asString(value), by);
+      if (value !== null || isSent) {
+        if (rec.field) writeField(rec, asString(value), by);
+        else writeEditable(rec, asString(value), by);
+      }
     }
   };
 
@@ -1162,7 +1171,10 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
             older: next,
           })
         : null;
-    const isLockedNow = isLocked(rec.node, props) || props.busy === true;
+    const isEditableBlocked =
+      rec.type === 'editable_text' &&
+      (props.disabled === true || (props.readOnly === true && eventName !== 'cancel' && eventName !== 'modeChange'));
+    const isLockedNow = isLocked(rec.node, props) || props.busy === true || isEditableBlocked;
     if (!verdict || verdict.refused || !verdict.actions || isLockedNow) {
       stopWaitingFor(next);
       // The person finished this edit before the control changed. So it goes to the old record.
@@ -2250,7 +2262,15 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
   const onEscape = (target: Element, ev: KeyboardEvent) => {
     const endOf = ({ type, overlay }: NodeRecord) =>
       overlay ? (overlay.shown ? 'close' : '') : ESCAPE_CANCELS.has(type) ? 'cancel' : '';
-    const rec = nodesAround(target).find((found) => hasAction(found, endOf(found)));
+    const rec = nodesAround(target).find((found) => {
+      const eventName = endOf(found);
+      if (!eventName || !hasAction(found, eventName)) return false;
+      if (found.type === 'editable_text') {
+        const props = asRecord(found.node.props);
+        if (isLocked(found.node, props) || props.disabled === true) return false;
+      }
+      return true;
+    });
     if (!rec) return;
     ev.preventDefault();
     ev.stopPropagation();
@@ -2511,24 +2531,38 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
 
   // -------------------------------------------------------------- editable_text
 
+  const isEditableOverLimit = (rec: NodeRecord): boolean => {
+    const state = rec.editableText;
+    const maxLength = asRecord(rec.node.props).maxLength;
+    if (!state || typeof maxLength !== 'number' || !Number.isFinite(maxLength) || maxLength <= 0) {
+      return false;
+    }
+    return state.draftText.length > Math.floor(maxLength);
+  };
+
   const updateEditableDirty = (rec: NodeRecord) => {
     const state = rec.editableText;
     if (!state) return;
-    const isDirty = state.draftText !== state.hostText;
+    const props = asRecord(rec.node.props);
+    const isDirty = state.draftText !== state.baselineText;
     setAttrIfChanged(rec.el, 'data-as-dirty', isDirty ? 'true' : null);
     const dirtyEl = rec.refs.dirtyEl as HTMLElement | undefined;
     if (dirtyEl) dirtyEl.hidden = !isDirty;
+    const locked = isLocked(rec.node, props) || props.disabled === true;
+    const readOnly = props.readOnly === true;
     const resetBtn = rec.refs.resetBtn as HTMLButtonElement | undefined;
     if (resetBtn) {
-      const props = asRecord(rec.node.props);
       const allowReset = props.allowReset === true;
-      const locked = isLocked(rec.node, props) || props.disabled === true || props.readOnly === true;
       resetBtn.hidden = !allowReset || !isDirty;
-      resetBtn.disabled = locked || !isDirty;
+      resetBtn.disabled = locked || readOnly || !isDirty;
+    }
+    const submitBtn = rec.refs.submitBtn as HTMLButtonElement | undefined;
+    if (submitBtn) {
+      submitBtn.disabled = locked || readOnly || isEditableOverLimit(rec);
     }
     const counterEl = rec.refs.counterEl as HTMLElement | undefined;
     if (counterEl) {
-      const maxLength = asRecord(rec.node.props).maxLength;
+      const maxLength = props.maxLength;
       if (typeof maxLength === 'number' && Number.isFinite(maxLength) && maxLength > 0) {
         counterEl.hidden = false;
         setTextIfChanged(counterEl, `${state.draftText.length} / ${Math.floor(maxLength)}`);
@@ -2576,20 +2610,42 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     }
   };
 
-  const syncEditableText = (rec: NodeRecord, prevHostText: string) => {
+  const writeEditable = (rec: NodeRecord, text: string, by: Author) => {
     const state = rec.editableText!;
+    const { textarea } = state;
+    const caret = getActiveElement() === textarea ? readCaret(textarea) : null;
+    if (textarea.value !== text) {
+      textarea.value = text;
+      setCaret(textarea, caret);
+    }
+    state.draftText = text;
+    state.isNewer = state.isBehind = by !== 'host';
+    state.known = textarea.value;
+    state.isEdited = false;
+    state.baselineText = text;
+    if (by === 'host') {
+      keepForWaiting(rec.key, by);
+      if (drafts.end(rec.key)) guards.replaced(rec.key);
+    }
+    updateEditableDirty(rec);
+    if (state.mode === 'preview') renderEditablePreview(rec, true);
+  };
+
+  const syncEditableText = (rec: NodeRecord) => {
+    const state = rec.editableText!;
+    const draft = drafts.get(rec.key);
     if (draftText(state.textarea.value) === draftText(rec.hostValue)) {
       state.known = state.textarea.value;
       state.draftText = state.textarea.value;
       state.isNewer = state.isBehind = false;
+      state.isEdited = false;
+      if (!draft || drawnOf(draft).by === 'host') {
+        state.baselineText = state.hostText;
+      }
       updateEditableDirty(rec);
       return;
     }
-    const isInUse = getActiveElement() === state.textarea;
-    const isDirtyDraft = state.draftText !== prevHostText;
     if (
-      isInUse ||
-      isDirtyDraft ||
       rec.isTouched ||
       drafts.isWaiting(rec.key) ||
       isHeld(rec) ||
@@ -2598,15 +2654,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       updateEditableDirty(rec);
       return;
     }
-    if (state.isBehind) {
-      if (state.textarea.value !== state.hostText) {
-        state.textarea.value = state.hostText;
-      }
-      state.draftText = state.hostText;
-      state.known = state.textarea.value;
-      state.isNewer = state.isBehind = false;
-      keepForWaiting(rec.key, 'host');
-      if (drafts.end(rec.key)) guards.replaced(rec.key);
+    const isInUse = getActiveElement() === state.textarea;
+    const isTyped = state.isEdited || state.textarea.value !== state.known;
+    if (isInUse ? state.isNewer && drafts.isNews(rec.key) && !isTyped : state.isBehind) {
+      writeEditable(rec, state.hostText, 'host');
+      return;
     }
     updateEditableDirty(rec);
   };
@@ -2619,10 +2671,12 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     const state: EditableTextState = rec.editableText ?? {
       textarea,
       hostText: '',
+      baselineText: '',
       draftText: '',
       known: '',
       mode: props.mode === 'preview' && isMarkdown ? 'preview' : 'edit',
       hasLocalMode: false,
+      isEdited: false,
       isNewer: false,
       isBehind: false,
       previewDrawn: null,
@@ -2688,19 +2742,18 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     const text = resolveTextFromNode(node, '/props/value', props.value, 'exact');
     rec.hostValue = text;
     if (isNew) {
-      state.hostText = state.draftText = text;
+      state.hostText = state.baselineText = state.draftText = text;
       textarea.value = text;
       state.known = textarea.value;
       updateEditableDirty(rec);
       applyEditableMode(rec, isMarkdown);
       return;
     }
-    const prevHostText = state.hostText;
     if (state.hostText !== text) {
       state.hostText = text;
       state.isBehind = state.isNewer = true;
     }
-    syncEditableText(rec, prevHostText);
+    syncEditableText(rec);
     applyEditableMode(rec, isMarkdown);
   };
 
@@ -3530,13 +3583,20 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
       const state = rec.editableText;
       if (!state) return;
       state.known = text;
-      if (isStored) state.isBehind = true;
+      if (isStored) {
+        state.isBehind = true;
+      } else {
+        state.baselineText = text;
+        state.isEdited = false;
+        updateEditableDirty(rec);
+      }
     };
 
     listen(rec, textarea, 'input', () => {
       const state = rec.editableText;
       if (!state) return;
       state.isNewer = false;
+      state.isEdited = true;
       state.draftText = textarea.value;
       updateEditableDirty(rec);
       send(rec, 'change', textarea.value, { onAccept: onAccept(textarea.value, true) });
@@ -3546,17 +3606,17 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     });
     listen(rec, textarea, 'compositionend', () => {
       rec.isTouched = false;
-      const state = rec.editableText;
-      if (state) syncEditableText(rec, state.hostText);
+      if (rec.editableText) syncEditableText(rec);
     });
     listen(rec, textarea, 'blur', () => {
       rec.isTouched = false;
+      if (rec.editableText) syncEditableText(rec);
     });
     listen(rec, textarea, 'keydown', (ev) => {
       if (isComposing(ev)) return;
       if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) {
         ev.preventDefault();
-        if (ev.repeat || textarea.disabled || textarea.readOnly) return;
+        if (ev.repeat || textarea.disabled || textarea.readOnly || isEditableOverLimit(rec)) return;
         const state = rec.editableText;
         const text = state ? state.draftText : textarea.value;
         send(rec, 'submit', text, { onAccept: onAccept(text, false) });
@@ -3583,17 +3643,22 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     listen(rec, resetBtn, 'click', () => {
       const state = rec.editableText;
       if (!state || resetBtn.disabled) return;
-      textarea.value = state.hostText;
-      state.draftText = state.hostText;
-      state.known = state.hostText;
+      const targetText = state.baselineText;
+      textarea.value = targetText;
+      state.draftText = targetText;
+      state.known = targetText;
+      state.isEdited = false;
       state.isNewer = state.isBehind = false;
       updateEditableDirty(rec);
       if (state.mode === 'preview') renderEditablePreview(rec, true);
-      send(rec, 'reset', state.hostText, { onAccept: onAccept(state.hostText, true) });
+      send(rec, 'reset', targetText, { onAccept: onAccept(targetText, true) });
     });
 
     listen(rec, cancelBtn, 'pointerdown', (ev) => {
       if (ev.button === 0 && !cancelBtn.disabled) guards.begin(rec.key, 'cancel');
+    });
+    listen(rec, cancelBtn, 'keydown', (ev) => {
+      if (isPressKey(ev) && !ev.repeat && !cancelBtn.disabled) guards.begin(rec.key, 'cancel');
     });
     listen(rec, cancelBtn, 'click', (ev) => {
       if (cancelBtn.disabled) return;
@@ -3603,8 +3668,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     listen(rec, submitBtn, 'pointerdown', (ev) => {
       if (ev.button === 0 && !submitBtn.disabled) guards.begin(rec.key, 'submit');
     });
+    listen(rec, submitBtn, 'keydown', (ev) => {
+      if (isPressKey(ev) && !ev.repeat && !submitBtn.disabled) guards.begin(rec.key, 'submit');
+    });
     listen(rec, submitBtn, 'click', (ev) => {
-      if (submitBtn.disabled) return;
+      if (submitBtn.disabled || isEditableOverLimit(rec)) return;
       const state = rec.editableText;
       const text = state ? state.draftText : textarea.value;
       send(rec, 'submit', text, { ...releaseOf(ev), onAccept: onAccept(text, false) });
