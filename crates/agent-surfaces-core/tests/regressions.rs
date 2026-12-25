@@ -240,3 +240,33 @@ fn r2_ld_rejects_msg_href_with_unsafe_scheme() {
     assert!(r["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "unsafe_url"));
     assert!(r["tree"]["props"].get("href").is_none());
 }
+
+#[test]
+fn pr12_sec_m1_charges_table_rows_times_columns_against_work_budget() {
+    let make_doc = |n: usize| {
+        json!({
+            "schema": "agent-surfaces.surface.v1",
+            "id": "s",
+            "root": "t",
+            "nodes": {
+                "t": {
+                    "type": "table",
+                    "props": {
+                        "columns": vec![json!({}); n],
+                        "rows": vec![json!({}); n]
+                    }
+                }
+            }
+        })
+    };
+    let limits = json!({ "registry": { "table": [1] }, "limits": { "depth": 8, "nodes": 100, "rows": 1000, "work": 1000 } });
+
+    let blocked = surface::resolve(&make_doc(40), &json!({ "data": {} }), &limits);
+    assert_eq!(blocked["complete"], false);
+    assert!(blocked["tree"].is_null());
+    assert!(blocked["diagnostics"].as_array().unwrap().iter().any(|d| d["code"] == "limit"));
+
+    let allowed = surface::resolve(&make_doc(5), &json!({ "data": {} }), &limits);
+    assert_eq!(allowed["complete"], true);
+    assert!(allowed["tree"].is_object());
+}

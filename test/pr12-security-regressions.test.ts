@@ -6,7 +6,8 @@ import { act, createElement } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { resolve as resolveSurface, type Resolved } from '../src/runtime/surface.js';
+import { resolve as resolveSurface, type Action, type Resolved } from '../src/runtime/surface.js';
+import { collectTakenDraftPaths, takesDraft } from '../src/web/drafts.js';
 import {
   PRIMITIVE_REGISTRY_V1,
   mountSurface,
@@ -749,6 +750,79 @@ describe('PR #12 security & contract regression suite', () => {
       expect(css).toMatch(/\.as-overlay-layer \{\s*grid-area: 2 \/ 1;/);
       expect(css).not.toContain('opacity: var(--as-glass-opacity);');
       expect(css).toMatch(/@container as-surface \(max-width: 599px\)\s*\{\s*\.as-surface-root\s*\{/);
+    });
+
+    it('Security M1: table rows × columns are charged against limits.work', () => {
+      const makeDoc = (size: number) => ({
+        schema: 'agent-surfaces.surface.v1' as const,
+        id: 's',
+        root: 't',
+        nodes: {
+          t: {
+            type: 'table',
+            props: {
+              columns: Array.from({ length: size }, () => ({})),
+              rows: Array.from({ length: size }, () => ({})),
+            },
+          },
+        },
+      });
+      const opts = {
+        registry: PRIMITIVE_REGISTRY_V1,
+        limits: { depth: 8, nodes: 5000, rows: 1000, work: 1000 },
+      };
+
+      const blocked = resolveSurface(makeDoc(40), { data: {} }, opts);
+      expect(blocked.complete).toBe(false);
+      expect(blocked.tree).toBeNull();
+      expect(blocked.diagnostics.some((d) => d.code === 'limit')).toBe(true);
+
+      const allowed = resolveSurface(makeDoc(5), { data: {} }, opts);
+      expect(allowed.complete).toBe(true);
+      expect(allowed.tree).not.toBeNull();
+
+      const largeBlocked = resolveSurface(makeDoc(1100), { data: {} }, {
+        registry: PRIMITIVE_REGISTRY_V1,
+        limits: { depth: 8, nodes: 5000, rows: 1000, work: 1_000_000 },
+      });
+      expect(largeBlocked.complete).toBe(false);
+      expect(largeBlocked.tree).toBeNull();
+      expect(largeBlocked.diagnostics.some((d) => d.code === 'limit')).toBe(true);
+    });
+
+    it('Security L1: collectTakenDraftPaths matches takesDraft and scales linearly for large set actions', () => {
+      const complexAction: Action = {
+        set: [
+          { path: '/local/a', value: 'x' },
+          { path: '/local/a/b', value: null },
+          { path: '/local/c/d', value: 'fixed' },
+          { path: '/local/c', value: { d: null } },
+          { path: '/local/e', value: 'clear' },
+          { path: '/local/e', value: null },
+        ],
+        holes: [
+          { at: '/set/1/value', from: '/value' },
+          { at: '/set/3/value/d', from: '/value' },
+          { at: '/set/5/value', from: '/value' },
+        ],
+      };
+      const collected = new Set<string>();
+      collectTakenDraftPaths(complexAction, collected);
+      for (const { path } of complexAction.set) {
+        expect(collected.has(path)).toBe(takesDraft([complexAction], path));
+      }
+
+      const count = 4000;
+      const largeAction: Action = {
+        set: Array.from({ length: count }, (_, i) => ({ path: `/local/k${i}`, value: null })),
+        holes: Array.from({ length: count }, (_, i) => ({ at: `/set/${i}/value`, from: '/value' })),
+      };
+      const largeOut = new Set<string>();
+      const started = performance.now();
+      collectTakenDraftPaths(largeAction, largeOut);
+      const elapsedMs = performance.now() - started;
+      expect(largeOut.size).toBe(0);
+      expect(elapsedMs).toBeLessThan(200);
     });
   });
 });

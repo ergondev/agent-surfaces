@@ -48,6 +48,7 @@ import {
   FORGET_MS,
   LATE_MS,
   NO_TEXT,
+  collectTakenDraftPaths,
   createDrafts,
   draftText,
   drawnOf,
@@ -4468,8 +4469,7 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     const left: Resolved[] = tree ? [tree] : [];
     for (let node = left.pop(); node; node = left.pop()) {
       for (const action of Object.values(node.on ?? {}).flat()) {
-        if (!('set' in action)) continue;
-        for (const { path } of action.set) if (takesDraft([action], path)) paths.add(path);
+        collectTakenDraftPaths(action, paths);
       }
       if (node.body) left.push(node.body);
       for (const child of node.children) left.push(child);

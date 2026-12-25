@@ -358,6 +358,38 @@ export function takesDraft(actions: readonly Action[], path: string): boolean {
   return isTaken;
 }
 
+/**
+ * Collect every target path in `action.set` where `takesDraft([action], path)` is true,
+ * indexing `set` entries and value holes once so large `set` lists stay linear.
+ */
+export function collectTakenDraftPaths(action: Action, out: Set<string>): void {
+  if (!('set' in action) || action.set.length === 0) return;
+  const lastIndexByPath = new Map<string, number>();
+  for (let i = 0; i < action.set.length; i++) {
+    lastIndexByPath.set(action.set[i]!.path, i);
+  }
+  const valueHoles = new Set<string>();
+  if (action.holes) {
+    for (const hole of action.holes) {
+      if (hole.from.startsWith('/value')) valueHoles.add(hole.at);
+    }
+  }
+  for (const path of lastIndexByPath.keys()) {
+    let bestIdx = lastIndexByPath.get(path)!;
+    let bestPath = path;
+    for (let slash = path.indexOf('/'); slash >= 0; slash = path.indexOf('/', slash + 1)) {
+      const prefix = path.slice(0, slash);
+      const idx = lastIndexByPath.get(prefix);
+      if (idx !== undefined && idx > bestIdx) {
+        bestIdx = idx;
+        bestPath = prefix;
+      }
+    }
+    const at = `/set/${bestIdx}/value${path.slice(bestPath.length)}`;
+    if (!valueHoles.has(at)) out.add(path);
+  }
+}
+
 export function createDrafts(onExpire: () => void): Drafts {
   const drafts = new Map<string, Draft>();
   let byId = new Map<string, Draft[]>();

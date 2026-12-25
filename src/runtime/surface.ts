@@ -665,6 +665,15 @@ export function resolve(
       out: Out = { holes: null, texts, origins },
       got = value(n.props ?? {}, scope, '/props', out, id);
     let props: Obj = isObj(got) ? got : {};
+    if (known && n.type === 'table' && Array.isArray(props['rows']) && Array.isArray(props['columns'])) {
+      steps += props['rows'].length * props['columns'].length;
+      if (over()) {
+        cut = true;
+        complete = false;
+        say('limit', id);
+        return null;
+      }
+    }
     if (known && has(props, 'href') && props['href'] !== null && props['href'] !== undefined) {
       if (typeof props['href'] !== 'string' || !isSafeSurfaceUrl(props['href'])) {
         say('unsafe_url', id);
