@@ -53,13 +53,15 @@ Run `pnpm tokens:generate` after editing `tokens/` and `pnpm tokens:check` to ve
 ```bash
 pnpm catalogue:dev      # work on it
 pnpm catalogue:build    # write the static site to catalogue/dist
-pnpm catalogue:preview  # look at the built site with a strict content policy
+pnpm catalogue:preview  # look at the built site
 ```
 
-The build knows no host and no product. A host sets these values from outside:
+Each preview stands on a neutral canvas. What is inside its edge belongs to the component, and everything around it belongs to the catalogue.
+
+The built page carries its own content policy and loads nothing from another origin. The build knows no host and no product. A host sets these values from outside:
 
 - `CATALOGUE_BASE`: the path of the site, for example `/design/`. The default is `/`. The host must answer unknown paths below it with `index.html`.
-- `CATALOGUE_OVERLAY`: a JSON file with more skins (`--as-*` values only) and an optional link back to the host. A file with an unknown token stops the build.
+- `CATALOGUE_OVERLAY`: a JSON file with more skins (`--as-*` values only) and an optional link back to the host. A file with an unknown token, or with a CSS function in a value, stops the build.
 - `CATALOGUE_SHA`: the commit to show, when the build has no Git checkout.
 
 ## License

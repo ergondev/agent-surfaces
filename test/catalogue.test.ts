@@ -4,6 +4,7 @@ import { TOOLS_DOC, approvalDocument, Approval, APPROVAL_STATES } from '../catal
 import { DELIVERY_STATES, activeReply, deliver, emptyThread, pendingOf, placeInLine, type DeliveryEvent, type Row, type Thread } from '../catalogue/src/delivery.js';
 import { AGNOSTIC, parseOverlay } from '../catalogue/src/overlay.js';
 import { PRIMITIVES, resolveDocument } from '../catalogue/src/preview/live.js';
+import { INLINE, mayOpen } from '../catalogue/src/preview/markdown.js';
 import { ALL_SPECS, STATE_LABELS, exampleOf, hostOf, readControl, type Control, type StateName } from '../catalogue/src/specs.js';
 import { DENSITIES, NO_TWEAKS, changedTokens, contrastPairs, stageTokens, tokensAsCss, type Mode } from '../catalogue/src/theme.js';
 import { SEED, frozen } from '../catalogue/src/thread.js';
@@ -158,8 +159,14 @@ describe('catalogue tokens', () => {
   });
 });
 
+describe('catalogue copy', () => {
+  it('never puts a label into the copied CSS, because a label can end the comment', () => {
+    expect(tokensAsCss({ ...AGNOSTIC, id: 'other', label: 'Other */ body' }, 'dark', { ...NO_TWEAKS, radius: 2 })).not.toContain('body');
+  });
+});
+
 describe('catalogue address', () => {
-  const known: Known = { paths: new Set(['messages/delivery', 'primitives/button']), skins: new Set(['agnostic', 'other']), home: 'messages/delivery', mode: 'dark', frame: 'desktop' };
+  const known: Known = { paths: new Map([['messages/delivery', new Set(['normal'])], ['primitives/button', new Set(['normal', 'disabled'])]]), skins: new Set(['agnostic', 'other']), home: 'messages/delivery', mode: 'dark', frame: 'desktop' };
   const open = (address: string, base = '/'): View => {
     const url = new URL(address, 'https://example.com');
     return parseView(url.pathname, url.search, base, known);
@@ -174,7 +181,21 @@ describe('catalogue address', () => {
     const home = open('/');
     expect(home).toMatchObject({ path: 'messages/delivery', skin: 'agnostic', mode: 'dark', frame: 'desktop', tweaks: NO_TWEAKS, state: 'normal' });
     expect(open('/no/such/page?skin=__proto__&mode=pink&frame=constructor&density=toString&font=valueOf&accent=red&radius=x')).toEqual(home);
+    for (const state of ['constructor', '__proto__', 'toString', 'gone']) expect(open(`/primitives/button?state=${state}`).state).toBe('normal');
     expect(open('/?radius=99&border=-4').tweaks).toMatchObject({ radius: LIMITS.radius[1], border: LIMITS.border[0] });
+  });
+});
+
+describe('catalogue text from an address', () => {
+  it('opens example addresses only', () => {
+    for (const href of ['https://example.com/notes', 'https://files.example.com/a.pdf']) expect(mayOpen(href)).toBe(true);
+    for (const href of ['https://evil.test', 'https://example.com.evil.test', 'https://notexample.com', 'https://example.com@evil.test/', 'mailto:a@example.com', 'javascript:alert(1)', '/notes', '']) expect(mayOpen(href)).toBe(false);
+  });
+
+  it('reads a long text in one pass', () => {
+    const began = performance.now();
+    for (const part of ['[', '*', '`', '[a](b', '[a', '**a']) [...part.repeat(30_000 / part.length).matchAll(INLINE)];
+    expect(performance.now() - began).toBeLessThan(500);
   });
 });
 
@@ -192,7 +213,12 @@ describe('catalogue overlay', () => {
     ['the id of the neutral skin', { skins: [{ ...skin, id: 'agnostic' }] }],
     ['the same id twice', { skins: [skin, skin] }],
     ['a script link', { homeLink: { href: 'javascript:alert(1)', label: 'Home' } }],
+    ['an address in an image set', { skins: [{ ...skin, dark: { '--as-accent': 'image-set("https://example.com/a.png" 1x)' } }] }],
+    ['a comment in a value', { skins: [{ ...skin, dark: { '--as-accent': '#123456 /*' } }] }],
     ['a link to another host with no scheme', { homeLink: { href: '//example.com', label: 'Home' } }],
+    ['a link to another host with a backslash', { homeLink: { href: '/\\example.com/x', label: 'Home' } }],
+    ['a link to another host with a tab', { homeLink: { href: '/\t/example.com/x', label: 'Home' } }],
+    ['a link that is not a full path', { homeLink: { href: 'home', label: 'Home' } }],
   ])('refuses %s', (_name, value) => {
     expect(() => parseOverlay(value)).toThrow(/^Overlay: /);
   });

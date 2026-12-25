@@ -2,7 +2,11 @@
 import { isSafeSurfaceUrl } from '../../../src/core/index.js';
 import { h, type Child } from '../dom.js';
 
-const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^\]]+)\]\(([^)\s]+)\)/g;
+/** The address of a page can carry any text, so a link in an example opens an example address and nothing else. */
+export const mayOpen = (href: string): boolean => isSafeSurfaceUrl(href) && /^https:\/\/([a-z0-9-]+\.)*example\.com([/?#]|$)/i.test(href);
+
+/** No part can run over the start of the next one, so the time grows with the length of the text and never faster. */
+export const INLINE = /`([^`]+)`|\*\*([^*]+)\*\*|\*([^*]+)\*|\[([^[\]]+)\]\(([^()[\]\s]+)\)/g;
 
 export function inline(text: string): Child[] {
   const out: Child[] = [];
@@ -14,7 +18,7 @@ export function inline(text: string): Child[] {
     else if (strong !== undefined) out.push(h('strong', null, strong));
     else if (em !== undefined) out.push(h('em', null, em));
     else if (label !== undefined && href !== undefined)
-      out.push(isSafeSurfaceUrl(href) ? h('a', { class: 'as-link', href, target: '_blank', rel: 'noopener noreferrer' }, label) : label);
+      out.push(mayOpen(href) ? h('a', { class: 'as-link', href, target: '_blank', rel: 'noopener noreferrer' }, label) : label);
     at = match.index + all.length;
   }
   out.push(text.slice(at));

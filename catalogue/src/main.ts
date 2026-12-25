@@ -30,7 +30,7 @@ const app = document.getElementById('app') as HTMLElement;
 const wide = matchMedia('(min-width: 1180px)');
 
 const known = {
-  paths: new Set(byPath.keys()),
+  paths: new Map(pages.map((page) => [page.path, new Set(page.states?.map((state) => state.id))])),
   skins: new Set(skins.map((skin) => skin.id)),
   home: 'messages/delivery',
   mode: matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark',

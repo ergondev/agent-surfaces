@@ -23,7 +23,8 @@ export interface View {
 }
 
 export interface Known {
-  readonly paths: ReadonlySet<string>;
+  /** Each page, with the states that it has. */
+  readonly paths: ReadonlyMap<string, ReadonlySet<string>>;
   readonly skins: ReadonlySet<string>;
   readonly home: string;
   readonly mode: Mode;
@@ -53,6 +54,7 @@ export function parseView(pathname: string, search: string, base: string, known:
     frame = query.get('frame'),
     density = query.get('density'),
     font = query.get('font'),
+    state = query.get('state') ?? 'normal',
     accent = `#${query.get('accent') ?? ''}`;
   const props: Record<string, string> = {};
   for (const [name, value] of query) if (/^p\.[a-zA-Z]+$/.test(name)) props[name.slice(2)] = value;
@@ -68,7 +70,7 @@ export function parseView(pathname: string, search: string, base: string, known:
       space: has(DENSITIES, density) ? DENSITIES[density as DensityName] : number(density, LIMITS.space, NO_TWEAKS.space),
       font: has(FONTS, font) ? (font as FontName) : NO_TWEAKS.font,
     },
-    state: query.get('state') ?? 'normal',
+    state: known.paths.get(path)?.has(state) ? state : 'normal',
     props,
   };
 }

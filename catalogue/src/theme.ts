@@ -88,9 +88,9 @@ export function changedTokens(tokens: TokenMap, mode: Mode): TokenMap {
 
 export function tokensAsCss(skin: Skin, mode: Mode, tweaks: Tweaks): string {
   const changed = Object.entries(changedTokens(stageTokens(skin, mode, tweaks), mode));
-  if (changed.length === 0) return `/* ${skin.label}, ${mode}: no token differs from the neutral skin. */\n`;
+  if (changed.length === 0) return `/* ${skin.id}, ${mode}: no token differs from the neutral skin. */\n`;
   const lines = changed.sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => `  ${name}: ${value};`);
-  return `/* ${skin.label}, ${mode}. Load after the neutral token stylesheet. */\n[data-as-theme="${mode}"] {\n${lines.join('\n')}\n}\n`;
+  return `/* ${skin.id}, ${mode}. Load after the neutral token stylesheet. */\n[data-as-theme="${mode}"] {\n${lines.join('\n')}\n}\n`;
 }
 
 export interface Pair {

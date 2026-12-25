@@ -119,7 +119,7 @@ export function primitivePages(): readonly Page[] {
                     h('h3', { class: 'as-heading' }, h('a', { class: 'entry-link', href: next.href(`primitives/${spec.type}`), 'data-nav': `primitives/${spec.type}` }, titleOf(spec.type))),
                     h('span', { class: 'as-badge' }, 'v0.1'),
                     h('span', { class: 'as-status' }, mark('half', 'info'), LABELS['review']),
-                    state === next.view.state ? null : h('span', { class: 'as-caption' }, `No ${STATE_LABELS[next.view.state as StateName]?.toLowerCase() ?? 'such'} state`),
+                    state === next.view.state ? null : h('span', { class: 'as-caption' }, `No ${STATE_LABELS[next.view.state as StateName].toLowerCase()} state`),
                   ),
                   example(spec, state, {}),
                 );

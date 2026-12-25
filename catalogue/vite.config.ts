@@ -8,6 +8,9 @@ import { parseOverlay, type Overlay } from './src/overlay.js';
 
 const root = dirname(fileURLToPath(import.meta.url));
 
+/** The page needs nothing but its own files, on any host. */
+const POLICY = "default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
+
 /** The build facts and the host overlay travel in one inert JSON block, so the bundle holds no host address and no product skin. */
 function bootData(): Plugin {
   let base = '/';
@@ -16,7 +19,7 @@ function bootData(): Plugin {
     configResolved(config) {
       base = config.base;
     },
-    transformIndexHtml() {
+    transformIndexHtml(_html, { server }) {
       const boot = {
         base,
         version: '0.1.0-alpha',
@@ -24,12 +27,15 @@ function bootData(): Plugin {
         sha: commit(),
         overlay: readOverlay(),
       };
+      const policy = { tag: 'meta', attrs: { 'http-equiv': 'Content-Security-Policy', content: POLICY }, injectTo: 'head-prepend' as const };
       return [
+        // The development server needs inline code and a socket, so only the built page has the policy.
+        ...(server ? [] : [policy]),
         {
           tag: 'script',
           attrs: { type: 'application/json', id: 'catalogue-boot' },
           children: JSON.stringify(boot).replace(/</g, '\\u003c'),
-          injectTo: 'head',
+          injectTo: 'head' as const,
         },
       ];
     },
@@ -67,12 +73,5 @@ export default defineConfig({
     target: 'es2022',
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },
-  },
-  preview: {
-    // A strict policy here finds a build that needs more than its own origin.
-    headers: {
-      'Content-Security-Policy':
-        "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self'; media-src 'self'; frame-ancestors 'self'",
-    },
   },
 });

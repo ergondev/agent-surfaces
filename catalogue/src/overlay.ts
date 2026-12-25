@@ -74,7 +74,8 @@ function tokenMap(value: unknown, where: string): TokenMap {
   for (const [name, raw] of Object.entries(value)) {
     if (!KNOWN.has(name)) throw new Error(`Overlay: ${where} has the unknown token ${name}`);
     const css = text(raw, `${where}.${name}`);
-    if (/[;{}<>\\]|url\(|@import/i.test(css)) throw new Error(`Overlay: ${where}.${name} is not a plain token value`);
+    // A colour, a length, a number or names. No function, because some of them load a file from an address.
+    if (/[;{}<>\\()@]|\/\*/.test(css)) throw new Error(`Overlay: ${where}.${name} is not a plain token value`);
     out[name] = css;
   }
   return out;
@@ -104,6 +105,7 @@ export function parseOverlay(value: unknown): Overlay {
   if (link === undefined) return { skins: parsed };
   if (!isRecord(link)) throw new Error('Overlay: homeLink must be an object');
   const href = text(link['href'], 'homeLink.href');
-  if (!/^(\/(?!\/)|https:\/\/)/.test(href)) throw new Error('Overlay: homeLink.href must be a path or an https address');
+  // A browser reads a backslash as a slash and skips a tab, so both could turn a path into another host.
+  if (!/^(\/(?!\/)|https:\/\/)[^\\\s]*$/.test(href)) throw new Error('Overlay: homeLink.href must be a path or an https address');
   return { homeLink: { href, label: text(link['label'], 'homeLink.label') }, skins: parsed };
 }

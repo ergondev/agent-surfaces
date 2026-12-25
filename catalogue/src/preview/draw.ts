@@ -10,10 +10,9 @@ import type {
   ShapeV1,
   ToneV1,
 } from '../../../src/contracts/index.js';
-import { isSafeSurfaceUrl } from '../../../src/core/index.js';
 import { h, s, type Child } from '../dom.js';
 import { ICON_PATHS } from './icons.js';
-import { inline, markdown } from './markdown.js';
+import { inline, markdown, mayOpen } from './markdown.js';
 import { statusMeta, type StatusShape } from './statuses.js';
 
 export type Handlers = Readonly<Record<string, (value: unknown) => void>>;
@@ -492,7 +491,7 @@ const DRAW: Draw = {
   avatar: ({ actor, activity }) => avatar(actor, activity),
 
   link: ({ label, href }, { on }) =>
-    isSafeSurfaceUrl(href)
+    mayOpen(href)
       ? h('a', { class: 'as-link', href, target: '_blank', rel: 'noopener noreferrer', onclick: () => on['open']?.(null) }, label)
       : h('span', { class: 'as-status', title: 'The host does not allow this address' }, icon('lock'), h('span', null, `${label} (address not allowed)`)),
 
