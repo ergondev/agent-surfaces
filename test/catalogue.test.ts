@@ -311,7 +311,7 @@ describe('the measure of the feed', () => {
 });
 
 describe('the end of the feed', () => {
-  const at = { replyEnd: 900, lastEnd: 900, zone: 300, cover: 120, view: 700, top: 0 };
+  const at = { replyEnd: 900, lastEnd: 900, zone: 300, cover: 120, line: 24, view: 700, top: 0 };
 
   it('does not move for a message, a tray or an approval that fits into the free zone', () => {
     const { target } = tail(at);
@@ -321,7 +321,17 @@ describe('the end of the feed', () => {
 
   it('never becomes shorter than what a person sees, and always keeps the end of the live reply in view', () => {
     for (let top = 0; top <= 1200; top += 100) expect(tail({ ...at, top }).length).toBeGreaterThanOrEqual(top + at.view);
-    for (let lastEnd = 900; lastEnd <= 4000; lastEnd += 100) expect(at.replyEnd - tail({ ...at, lastEnd }).target).toBeGreaterThanOrEqual(at.view * 0.2);
+    for (let lastEnd = 900; lastEnd <= 4000; lastEnd += 100) expect(at.replyEnd - tail({ ...at, lastEnd }).target).toBeGreaterThanOrEqual((at.view - at.cover) * 0.2);
+    // A composer that covers nearly everything still leaves two lines of the reply.
+    for (let cover = 120; cover <= 900; cover += 60) expect(at.replyEnd - tail({ ...at, lastEnd: 1400, cover }).target).toBeGreaterThanOrEqual(at.line * 2);
+  });
+
+  it('shows the message that waits completely above a tall composer, also in a low window', () => {
+    // The workspace on a screen of 900 px. The tray and the approval cover 376 of 556 px, and 16 px stay free above them.
+    const low = { ...at, lastEnd: 986, zone: 245, cover: 392, view: 556 };
+    const { target } = tail(low);
+    expect(low.lastEnd - target).toBeLessThanOrEqual(low.view - low.cover);
+    expect(low.replyEnd - target).toBeGreaterThanOrEqual(low.line * 2);
   });
 });
 

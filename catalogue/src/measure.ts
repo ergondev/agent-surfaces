@@ -34,6 +34,8 @@ export interface Tail {
   readonly zone: number;
   /** The height of the composer, with the tray and the approval, over the transcript. */
   readonly cover: number;
+  /** The height of one line of the reply. */
+  readonly line: number;
   /** The visible height, and the place where the person looks now. */
   readonly view: number;
   readonly top: number;
@@ -43,11 +45,12 @@ export interface Tail {
 export const followsAfter = (follows: boolean, { was, now, target }: { readonly was: number; readonly now: number; readonly target: number }): boolean =>
   now < was - 1 ? false : now > was && now >= target - 4 ? true : follows;
 
-/** The end of the live reply never leaves the upper fifth of the window, also with many messages below it. */
-const KEEP = 0.2;
+/** The end of the live reply stays in view, also with many messages below it. It keeps a fifth of the part that nothing covers, and at least two lines. */
+const KEEP = { part: 0.2, lines: 2 } as const;
 
 /** `target`: the place that follows the reply. `length`: the length of the transcript. It never becomes shorter than what the person sees, so nothing falls down when a message goes away. */
-export function tail({ replyEnd, lastEnd, zone, cover, view, top }: Tail): { readonly target: number; readonly length: number } {
-  const end = Math.max(replyEnd + zone, lastEnd + cover);
-  return { target: Math.max(0, Math.min(end - view, replyEnd - view * KEEP)), length: Math.max(end, top + view) };
+export function tail({ replyEnd, lastEnd, zone, cover, line, view, top }: Tail): { readonly target: number; readonly length: number } {
+  const end = Math.max(replyEnd + zone, lastEnd + cover),
+    keep = Math.max((view - cover) * KEEP.part, line * KEEP.lines);
+  return { target: Math.max(0, Math.min(end - view, replyEnd - keep)), length: Math.max(end, top + view) };
 }

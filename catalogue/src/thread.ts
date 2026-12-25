@@ -349,12 +349,14 @@ export class ThreadWindow {
   private tail(): ReturnType<typeof tail> {
     const rows = [...this.list.children] as HTMLElement[],
       end = (row: HTMLElement | undefined): number => (row ? row.offsetTop + row.offsetHeight : 0),
+      reply = rows.filter((row) => row.dataset['zone'] === 'transcript').at(-1),
       view = this.scroller.clientHeight;
     return tail({
-      replyEnd: end(rows.filter((row) => row.dataset['zone'] === 'transcript').at(-1)),
+      replyEnd: end(reply),
       lastEnd: end(rows.at(-1)),
       zone: view * ZONE,
       cover: this.dock.offsetHeight + MEASURE.edge,
+      line: reply ? parseFloat(getComputedStyle(reply).lineHeight) : 0,
       view,
       top: this.scroller.scrollTop,
     });
