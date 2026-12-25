@@ -449,6 +449,10 @@ body {
   }
   .pages { grid-area: pages; }
   .pages a { min-height: 2.25rem; }
+  /* A tablet on its side has three panes too, and a finger needs the full target. */
+  @media (any-pointer: coarse) {
+    .pages a { min-height: var(--as-size-target); }
+  }
   .inspector { grid-area: inspector; }
   .inspector-head > .as-button { display: none; }
   .inspector-head { min-height: 3.5rem; }
