@@ -1,0 +1,3 @@
+[workspace]
+members = ["crates/agent-surfaces-core"]
+resolver = "2"

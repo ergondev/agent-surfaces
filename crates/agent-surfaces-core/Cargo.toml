@@ -1,0 +1,10 @@
+[package]
+name = "agent-surfaces-core"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Core state machine and deterministic surface resolver for @ergondev/agent-surfaces"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }
