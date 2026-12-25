@@ -48,13 +48,19 @@ Run `pnpm tokens:generate` after editing `tokens/` and `pnpm tokens:check` to ve
 
 ## Catalogue
 
-`catalogue/` is a static page with every token, all 28 primitives, the message delivery states and the composite surfaces. Each example is a surface document that runs on the core of this package.
+`catalogue/` is a static page with every token, all 28 primitives and the large surfaces at their real size: a workspace, a thread with its composer, an editable text, a triage list and a choice. The primitives, the approval and the editable text are surface documents that run on the core of this package.
 
 ```bash
 pnpm catalogue:dev      # work on it
 pnpm catalogue:build    # write the static site to catalogue/dist
 pnpm catalogue:preview  # look at the built site
 ```
+
+There are two layouts. **Studio** shows one page with the list of pages, a live canvas, and the tokens and props that you can change. **Docs** is a guide with short rules, the same live examples, and code to copy.
+
+Five visual directions change every example. **Tonal Steps** is the default and has no borders. The other four are **Flat Typographic + Left Rail**, **Soft Luminous Inset**, **Borderless Chrome + Faint Row Dividers** and **Quiet Hairline**. A direction changes grounds, edges and lines, and never a word, a target or a focus ring.
+
+The address holds the page and every choice, so a link shows the same view again: `/surfaces/approval?layout=docs&direction=rail&mode=light`.
 
 Each preview stands on a neutral canvas. What is inside its edge belongs to the component, and everything around it belongs to the catalogue.
 
