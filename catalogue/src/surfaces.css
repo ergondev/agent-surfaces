@@ -185,7 +185,7 @@
 .workspace > .side { border-inline-end: 1px solid var(--look-chrome-line); }
 .workspace > .board { border-inline-start: 1px solid var(--look-chrome-line); }
 
-.side { --look-field: var(--look-field-panel); display: grid; align-content: start; gap: var(--as-space-3); padding: var(--as-space-4) var(--as-space-2); }
+.side { --look-field: var(--look-field-panel); --look-field-hover: var(--look-field-panel-hover); display: grid; align-content: start; gap: var(--as-space-3); padding: var(--as-space-4) var(--as-space-2); }
 .side > :not(section) { margin-inline: var(--as-space-2); }
 .side .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
 .side-head { display: grid; }

@@ -655,10 +655,23 @@ describe('visual directions', () => {
         return inks.filter((ink) => contrastRatio(stage[ink] ?? '', colour) < need).map((ink) => `${ink} on ${ground}`);
       });
     const quiet = ['ground', 'panel', 'object-solid', 'pill', 'tray', 'bubble', 'waiting', 'field', 'field-in', 'field-panel', 'code'].map((part) => `--look-${part}`),
-      strong = ['panel-active', 'object-hover', 'control', 'control-in', 'tab'].map((part) => `--look-${part}`);
+      strong = ['panel-active', 'object-hover', 'control', 'control-in', 'tab', 'field-hover', 'field-in-hover', 'field-panel-hover'].map((part) => `--look-${part}`);
     expect(low(quiet, ['--as-text-primary', '--as-text-secondary', '--as-text-muted', '--as-action'], 7)).toEqual([]);
     expect(low(strong, ['--as-text-primary', '--as-text-secondary'], 7)).toEqual([]);
     expect(low(strong, ['--as-text-muted'], 4.5)).toEqual([]);
+  });
+
+  it.each(LOOK_NAMES.flatMap((look) => BUILT_IN.flatMap((skin) => MODES.map((mode) => [look, skin.id, mode, skin] as const))))('keeps a field on the screen while a person points at it: %s, %s, %s', (name, _id, mode, skin) => {
+    const look = lookTokens(name, stageTokens(skin, mode, NO_TWEAKS), mode);
+    for (const [field, around] of [['field', 'ground'], ['field-in', 'object-solid'], ['field-panel', 'panel']]) {
+      const rest = look[`--look-${field}`] ?? '',
+        pointed = look[`--look-${field}-hover`] ?? '';
+      const surface = look[`--look-${around}`] ?? '';
+      expect(pointed, `${field} answers the pointer`).not.toBe(rest);
+      expect(contrastRatio(pointed, surface), `${field} on ${around}, under the pointer`).toBeGreaterThan(1.04);
+      // Only Quiet Hairline draws a line around a field. In the other directions, its ground alone shows it.
+      if (name !== 'hairline') expect(contrastRatio(rest, surface), `${field} on ${around}`).toBeGreaterThan(1.04);
+    }
   });
 
   it('gives five different results, and copies one of them as CSS', () => {

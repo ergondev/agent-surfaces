@@ -55,6 +55,7 @@
 :is(.as-card, .object, .composer, .as-overlay-panel) {
   --look-control: var(--look-control-in);
   --look-field: var(--look-field-in);
+  --look-field-hover: var(--look-field-in-hover);
   --look-hover: var(--look-object-hover);
 }
 :is(.as-card, .object) {
@@ -900,7 +901,7 @@ textarea.as-input { resize: vertical; }
 }
 .as-input:hover,
 .as-input[data-force='hover'] {
-  background: color-mix(in srgb, var(--as-text-muted) 12%, var(--look-field));
+  background: var(--look-field-hover);
 }
 .as-input:focus-visible,
 .as-input[data-force='focus'] {
