@@ -173,6 +173,7 @@ describe('@ergondev/agent-surfaces/web renderer', () => {
 
     const renderer = mountSurface(document.body, makeBtnTree('item.approve'), {
       surfaceId: 'surf-safety',
+      actionSwapCooldownMs: 0,
       onAction,
       onDiagnostic: (d) => diagnostics.push(d),
     });
