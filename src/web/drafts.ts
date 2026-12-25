@@ -191,7 +191,7 @@ export interface Drafts {
   /** A field shows the text of the host again. False when this text comes from the person. */
   end(key: string): boolean;
   get(key: string): Draft | undefined;
-  /** The draft with this id. When two controls share it, the one with a value that still waits. */
+  /** The draft with this id. When two controls share it, the one with the newest value that still waits. */
   withId(id: string): Draft | undefined;
   all(): readonly Draft[];
   /** The host draws now, inside the event that gave the newest value. So nothing else moved by chance. */
@@ -374,8 +374,8 @@ export function createDrafts(onExpire: () => void): Drafts {
   const isInEvent = (draft: Draft): boolean => draft.turn === turn;
 
   const withId = (id: string): Draft | undefined => {
-    const found = byId.get(id);
-    return found?.find(newestOf) ?? found?.[0];
+    const timeOf = (draft: Draft): number => newestOf(draft)?.at ?? -Infinity;
+    return byId.get(id)?.reduce((best, draft) => (timeOf(draft) > timeOf(best) ? draft : best));
   };
 
   const read = (place: Place | null, value: Json, by: Author): Value => {

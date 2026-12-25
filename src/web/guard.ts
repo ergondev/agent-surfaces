@@ -453,6 +453,8 @@ export interface PressRequest {
 export interface OlderPress {
   readonly isEdit: boolean;
   readonly actions: Actions;
+  /** The drafts that `actions` holds for sure, also when the host did not draw their value yet. */
+  readonly holds: readonly string[];
   readonly unclear: readonly Unclear[];
   /** The drafts that show another value since then. */
   readonly changed: ReadonlySet<string>;
@@ -778,7 +780,7 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
       const { id, isLate, isUnbound } = draft;
       const newest = newestOf(draft);
       const drawn = drawnOf(draft);
-      if (!draft.place || !newest || isAnswered(id)) {
+      if (!draft.place || !newest || isAnswered(id) || draft !== drafts.withId(id)) {
         continue;
       }
       const isOwn = id === own;
@@ -824,14 +826,14 @@ export function createPressGuards(cooldownMs: () => number, drafts: Drafts): Pre
     end,
     hold,
 
-    canHold(owner, { actions, unclear }, key) {
+    canHold(owner, { actions, holds, unclear }, key) {
       const draft = drafts.get(key);
       if (!draft) {
         return false;
       }
       const { id, moves } = draft;
       const isWanted = [drafts.get(owner), ...unclear].some((item) => item?.id === id);
-      return isWanted || findTexts(actions, id, moves.flatMap(textsOf)).found.length > 0;
+      return isWanted || holds.includes(id) || findTexts(actions, id, moves.flatMap(textsOf)).found.length > 0;
     },
 
     start(number) {

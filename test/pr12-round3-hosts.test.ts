@@ -1606,6 +1606,12 @@ describe('PR #12 round 3: late hosts', () => {
           [{ on: true, about: 'X1' }, { on: false, about: 'X' }],
         ],
         [
+          'of the same control, also when the message does not hold its value',
+          { first: { type: 'toggle', name: 'On', props: { on: false }, on: { change: set({ about }) } } },
+          [topic, press('first'), type('topic', 'X'), press('first')],
+          [{ about: 'X1' }, { about: 'X' }],
+        ],
+        [
           'of another control for the same value',
           {
             first: { type: 'slider', name: 'Level', props: level, on: { change: stores('/local/level'), commit: set({ level: value, about }) } },
@@ -1626,6 +1632,26 @@ describe('PR #12 round 3: late hosts', () => {
           { next: flag, first: note({ isDone: copyOf('/local/on', false) }) },
           [topic, type('first', 'N1'), press('next')],
           [{ note: 'N1', about: 'X1', isDone: false }, true],
+        ],
+        [
+          'of a value that the person gave before it',
+          {
+            level: { type: 'slider', name: 'Level', props: level, on: { change: stores('/local/level') } },
+            first: note({ level: level.value }),
+            next: { type: 'field', name: 'Exact', props: { value: level.value, kind: 'number' }, on: { change: stores('/local/level'), commit: setsValue } },
+          },
+          [
+            async (host) => {
+              type('level', '5')(host); // The host draws this one. So it is certain that the note holds the level.
+              await wait(4_100);
+            },
+            type('level', '7'),
+            topic,
+            type('first', 'N1'),
+            type('next', '9'),
+          ],
+          [{ note: 'N1', about: 'X1', level: 7 }, 9],
+          false, // So one draw answers both the topic and the level.
         ],
         [
           'of a value that the host changed since then',
@@ -1786,6 +1812,82 @@ describe('PR #12 round 3: late hosts', () => {
     input(boxOf(host, 'tag'), 'x');
     expect([payloadsOf(host), boxOf(host, 'draft').value]).toEqual([[{ text: 'hello' }], '']);
     host.r.destroy();
+  });
+
+  describe('two controls that store the same choice', () => {
+    const status = copyOf('/local/s', 'open');
+    const level = copyOf('/local/l', 1);
+    const picker = (name: string) => ({
+      type: 'select', name,
+      props: { value: [status], options: ['open', 'done', 'x'].map((id) => ({ id, label: id })), view: 'menu' },
+      on: { change: [stores('/local/s', '/value/0'), { type: 'save', payload: { level, status: { $event: '/value/0' } } }] },
+    });
+    const nodes = (...keys: string[]) => ({
+      root: { type: 'stack', children: [...keys, 'l', 'go'] },
+      s1: picker('One'), s2: picker('Two'),
+      l: {
+        type: 'slider', name: 'L', props: { value: level, min: 0, max: 9 },
+        on: { change: stores('/local/l'), commit: { type: 'save', payload: { status, level: { $event: '/value' } } } },
+      },
+      go: goButton({ type: 'go', payload: { status } }),
+    });
+    const pickIn = (host: TestHost, key: string, id: string) => {
+      const select = byKey(host.r, key).querySelector('select')!;
+      select.value = id;
+      change(select);
+    };
+    const slide = (host: TestHost, value: string) => {
+      input(boxOf(host, 'l'), value);
+      change(boxOf(host, 'l'));
+    };
+
+    it.each([
+      [['s1', 's2'], 300], [['s2', 's1'], 300], [['s1', 's2'], 600], [['s2', 's1'], 600],
+    ] as const)('agree on the last one, in the order %j, host %i ms', async (keys, answerAfter) => {
+      const host = mountDocument(nodes(...keys), { actions: ['save', 'go'], answerAfter });
+      pickIn(host, 's1', 'done');
+      await wait(60);
+      slide(host, '4');
+      await wait(60);
+      pickIn(host, 's2', 'x');
+      await wait(60);
+      slide(host, '6');
+      await wait(60);
+      tap(byKey(host.r, 'go'));
+      await wait(4_000);
+      expect(payloadsOf(host)).toEqual([
+        { level: 1, status: 'done' }, { level: 4, status: 'done' }, { level: 4, status: 'x' }, { level: 6, status: 'x' }, { status: 'x' },
+      ]);
+      expect(codesOf(host)).toEqual([]);
+      host.r.destroy();
+    });
+
+    it('and the newest value of them counts', () => {
+      for (const order of [['a', 'b'], ['b', 'a']] as const) {
+        const drafts = createDrafts(() => {});
+        const draw = (value: string) => {
+          drafts.start();
+          for (const key of order) {
+            drafts.see(key, { value, raw: value, isMissing: false, place: { path: '/local/s', from: ['value'] }, isSaving: false, isText: false });
+          }
+          drafts.settle(new Set(order));
+        };
+        const newest = () => {
+          const { key } = drafts.withId('/local/s')!;
+          return [key, drafts.newest(key)?.value];
+        };
+        draw('open');
+        drafts.give({ key: 'a', isValue: true, value: 'done', back: [] });
+        expect(newest()).toEqual(['a', 'done']);
+        vi.advanceTimersByTime(10);
+        drafts.give({ key: 'b', isValue: true, isHeld: true, value: 'x', back: [] });
+        expect(newest()).toEqual(['b', 'x']);
+        vi.advanceTimersByTime(10);
+        drafts.give({ key: 'a', isValue: true, value: 'y', back: [] });
+        expect(newest()).toEqual(['a', 'y']);
+        drafts.destroy();
+      }
+    });
   });
 
   it('an empty value that comes or goes is another action when nobody used a control with this value', () => {
