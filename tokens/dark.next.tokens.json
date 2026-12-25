@@ -38,6 +38,19 @@
         ],
         "hex": "#0f172a"
       }
+    },
+    "hover": {
+      "$type": "color",
+      "$description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast.",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.74902,
+          0.858824,
+          0.996078
+        ],
+        "hex": "#bfdbfe"
+      }
     }
   },
   "tone": {
@@ -238,8 +251,8 @@
   "glass": {
     "opacity": {
       "$type": "number",
-      "$description": "Minimum panel opacity on dark mode for >= 7:1 primary and secondary text over arbitrary backdrops.",
-      "$value": 0.83
+      "$description": "Minimum panel opacity on dark mode for >= 7:1 primary and secondary text over arbitrary backdrops (including selected accent.subtle glass).",
+      "$value": 0.86
     }
   }
 }

@@ -132,9 +132,9 @@
         "radius": "radius.sm"
       },
       "hover": {
-        "background": "accent.hover",
+        "background": "action.hover",
         "text": "action.contrast",
-        "border": "accent.hover"
+        "border": "action.hover"
       },
       "pressed": {
         "background": "action",
@@ -144,6 +144,7 @@
       "focused": {
         "background": "action",
         "text": "action.contrast",
+        "border": "border.focus",
         "ring": "border.focus"
       },
       "selected": {
@@ -161,14 +162,14 @@
       "normal": {
         "background": "bg.elevated",
         "text": "text.primary",
-        "border": "border.strong",
+        "border": "border.control",
         "space": "space.3",
         "radius": "radius.sm"
       },
       "hover": {
         "background": "bg.subtle",
         "text": "text.primary",
-        "border": "border.strong"
+        "border": "border.control"
       },
       "pressed": {
         "background": "bg.subtle",
@@ -178,6 +179,7 @@
       "focused": {
         "background": "bg.elevated",
         "text": "text.primary",
+        "border": "border.focus",
         "ring": "border.focus"
       },
       "selected": {
@@ -222,7 +224,7 @@
       "normal": {
         "background": "bg.surface",
         "text": "text.primary",
-        "border": "border.strong",
+        "border": "border.control",
         "space": "space.3",
         "radius": "radius.sm"
       },
@@ -274,6 +276,7 @@
       "focused": {
         "background": "bg.elevated",
         "text": "text.primary",
+        "border": "border.focus",
         "ring": "border.focus"
       },
       "selected": {
@@ -299,27 +302,33 @@
       "hover": {
         "background": "bg.subtle",
         "text": "text.primary",
-        "mark": "tone.info"
+        "mark": "tone.info",
+        "border": "border.strong"
       },
       "pressed": {
         "background": "bg.subtle",
         "text": "text.primary",
-        "mark": "tone.info"
+        "mark": "tone.info",
+        "border": "border.strong"
       },
       "focused": {
         "background": "bg.subtle",
         "text": "text.primary",
+        "mark": "tone.neutral",
+        "border": "border.focus",
         "ring": "border.focus"
       },
       "selected": {
         "background": "accent.subtle",
         "text": "text.primary",
-        "mark": "accent"
+        "mark": "accent",
+        "border": "accent"
       },
       "locked": {
         "background": "bg.subtle",
         "text": "text.secondary",
-        "mark": "tone.neutral"
+        "mark": "tone.neutral",
+        "border": "border.hairline"
       }
     },
     "status-mark": {
@@ -331,16 +340,17 @@
       "hover": {
         "background": "bg.elevated",
         "text": "text.primary",
-        "mark": "tone.info"
+        "mark": "tone.neutral"
       },
       "pressed": {
         "background": "bg.subtle",
         "text": "text.primary",
-        "mark": "tone.progress"
+        "mark": "tone.neutral"
       },
       "focused": {
         "background": "bg.surface",
         "text": "text.primary",
+        "mark": "tone.neutral",
         "ring": "border.focus"
       },
       "selected": {
@@ -378,6 +388,7 @@
       "focused": {
         "background": "bg.surface",
         "text": "text.primary",
+        "border": "border.focus",
         "ring": "border.focus",
         "opacity": "glass.opacity"
       },
@@ -389,7 +400,8 @@
       },
       "locked": {
         "background": "bg.subtle",
-        "text": "text.secondary",
+        "text": "text.primary",
+        "border": "border.hairline",
         "opacity": "glass.opacity"
       }
     },

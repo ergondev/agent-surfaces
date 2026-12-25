@@ -38,6 +38,19 @@
         ],
         "hex": "#ffffff"
       }
+    },
+    "hover": {
+      "$type": "color",
+      "$description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast.",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.117647,
+          0.227451,
+          0.541176
+        ],
+        "hex": "#1e3a8a"
+      }
     }
   },
   "tone": {

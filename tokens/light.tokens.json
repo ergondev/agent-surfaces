@@ -62,6 +62,19 @@
         "hex": "#cbd5e1"
       }
     },
+    "control": {
+      "$type": "color",
+      "$description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11).",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.482353,
+          0.541176,
+          0.615686
+        ],
+        "hex": "#7b8a9d"
+      }
+    },
     "focus": {
       "$type": "color",
       "$value": {
@@ -102,14 +115,15 @@
     },
     "muted": {
       "$type": "color",
+      "$description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds. Do not place on glass panels or selected choice cards.",
       "$value": {
         "colorSpace": "srgb",
         "components": [
-          0.392157,
-          0.454902,
-          0.545098
+          0.282353,
+          0.329412,
+          0.396078
         ],
-        "hex": "#64748b"
+        "hex": "#485465"
       }
     },
     "inverse": {
