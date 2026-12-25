@@ -1,0 +1,1498 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "agnostic",
+  "version": "2025.10",
+  "innerCornerRule": "outer - padding - border",
+  "base": {
+    "focus.distance": {
+      "type": "dimension",
+      "value": {
+        "value": 2,
+        "unit": "px"
+      },
+      "cssVar": "--as-focus-distance"
+    },
+    "focus.width": {
+      "type": "dimension",
+      "value": {
+        "value": 3,
+        "unit": "px"
+      },
+      "cssVar": "--as-focus-width"
+    },
+    "font.mono": {
+      "type": "fontFamily",
+      "value": [
+        "ui-monospace",
+        "SFMono-Regular",
+        "Menlo",
+        "Monaco",
+        "Consolas",
+        "Liberation Mono",
+        "Courier New",
+        "monospace"
+      ],
+      "cssVar": "--as-font-mono"
+    },
+    "font.sans": {
+      "type": "fontFamily",
+      "value": [
+        "ui-sans-serif",
+        "system-ui",
+        "-apple-system",
+        "BlinkMacSystemFont",
+        "Segoe UI",
+        "Roboto",
+        "Helvetica Neue",
+        "Arial",
+        "sans-serif"
+      ],
+      "cssVar": "--as-font-sans"
+    },
+    "font.size-lg": {
+      "type": "dimension",
+      "value": {
+        "value": 1.125,
+        "unit": "rem"
+      },
+      "cssVar": "--as-font-size-lg"
+    },
+    "font.size-md": {
+      "type": "dimension",
+      "value": {
+        "value": 1,
+        "unit": "rem"
+      },
+      "cssVar": "--as-font-size-md"
+    },
+    "font.size-sm": {
+      "type": "dimension",
+      "value": {
+        "value": 0.875,
+        "unit": "rem"
+      },
+      "cssVar": "--as-font-size-sm"
+    },
+    "font.size-xs": {
+      "type": "dimension",
+      "value": {
+        "value": 0.75,
+        "unit": "rem"
+      },
+      "cssVar": "--as-font-size-xs"
+    },
+    "font.weight-medium": {
+      "type": "fontWeight",
+      "value": 500,
+      "cssVar": "--as-font-weight-medium"
+    },
+    "font.weight-regular": {
+      "type": "fontWeight",
+      "value": 400,
+      "cssVar": "--as-font-weight-regular"
+    },
+    "font.weight-semibold": {
+      "type": "fontWeight",
+      "value": 600,
+      "cssVar": "--as-font-weight-semibold"
+    },
+    "line.height-normal": {
+      "type": "number",
+      "value": 1.5,
+      "cssVar": "--as-line-height-normal"
+    },
+    "line.height-tight": {
+      "type": "number",
+      "value": 1.3,
+      "cssVar": "--as-line-height-tight"
+    },
+    "motion.fast": {
+      "type": "duration",
+      "value": {
+        "value": 120,
+        "unit": "ms"
+      },
+      "cssVar": "--as-motion-fast"
+    },
+    "motion.normal": {
+      "type": "duration",
+      "value": {
+        "value": 200,
+        "unit": "ms"
+      },
+      "cssVar": "--as-motion-normal"
+    },
+    "motion.skeleton-delay": {
+      "type": "duration",
+      "value": {
+        "value": 150,
+        "unit": "ms"
+      },
+      "cssVar": "--as-motion-skeleton-delay",
+      "description": "Delay before showing a loading skeleton."
+    },
+    "motion.slow": {
+      "type": "duration",
+      "value": {
+        "value": 320,
+        "unit": "ms"
+      },
+      "cssVar": "--as-motion-slow"
+    },
+    "motion.stagger-delay": {
+      "type": "duration",
+      "value": {
+        "value": 20,
+        "unit": "ms"
+      },
+      "cssVar": "--as-motion-stagger-delay",
+      "description": "Per-row delay when rows open together."
+    },
+    "motion.stagger-offset": {
+      "type": "dimension",
+      "value": {
+        "value": 6,
+        "unit": "px"
+      },
+      "cssVar": "--as-motion-stagger-offset",
+      "description": "Initial vertical movement offset when rows open together."
+    },
+    "motion.tool-group-fold": {
+      "type": "duration",
+      "value": {
+        "value": 450,
+        "unit": "ms"
+      },
+      "cssVar": "--as-motion-tool-group-fold",
+      "description": "Delay before folding a finished tool group after its last call."
+    },
+    "radius.lg": {
+      "type": "dimension",
+      "value": {
+        "value": 14,
+        "unit": "px"
+      },
+      "cssVar": "--as-radius-lg"
+    },
+    "radius.md": {
+      "type": "dimension",
+      "value": {
+        "value": 10,
+        "unit": "px"
+      },
+      "cssVar": "--as-radius-md"
+    },
+    "radius.pill": {
+      "type": "dimension",
+      "value": {
+        "value": 9999,
+        "unit": "px"
+      },
+      "cssVar": "--as-radius-pill"
+    },
+    "radius.sm": {
+      "type": "dimension",
+      "value": {
+        "value": 6,
+        "unit": "px"
+      },
+      "cssVar": "--as-radius-sm"
+    },
+    "radius.xs": {
+      "type": "dimension",
+      "value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "cssVar": "--as-radius-xs"
+    },
+    "size.control": {
+      "type": "dimension",
+      "value": {
+        "value": 36,
+        "unit": "px"
+      },
+      "cssVar": "--as-size-control"
+    },
+    "size.icon": {
+      "type": "dimension",
+      "value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "cssVar": "--as-size-icon"
+    },
+    "size.target": {
+      "type": "dimension",
+      "value": {
+        "value": 44,
+        "unit": "px"
+      },
+      "cssVar": "--as-size-target"
+    },
+    "space.1": {
+      "type": "dimension",
+      "value": {
+        "value": 4,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-1"
+    },
+    "space.10": {
+      "type": "dimension",
+      "value": {
+        "value": 40,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-10"
+    },
+    "space.12": {
+      "type": "dimension",
+      "value": {
+        "value": 48,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-12"
+    },
+    "space.16": {
+      "type": "dimension",
+      "value": {
+        "value": 64,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-16"
+    },
+    "space.2": {
+      "type": "dimension",
+      "value": {
+        "value": 8,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-2"
+    },
+    "space.3": {
+      "type": "dimension",
+      "value": {
+        "value": 12,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-3"
+    },
+    "space.4": {
+      "type": "dimension",
+      "value": {
+        "value": 16,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-4"
+    },
+    "space.5": {
+      "type": "dimension",
+      "value": {
+        "value": 20,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-5"
+    },
+    "space.6": {
+      "type": "dimension",
+      "value": {
+        "value": 24,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-6"
+    },
+    "space.8": {
+      "type": "dimension",
+      "value": {
+        "value": 32,
+        "unit": "px"
+      },
+      "cssVar": "--as-space-8"
+    }
+  },
+  "modes": {
+    "light": {
+      "accent": {
+        "type": "color",
+        "value": "#2563eb",
+        "cssVar": "--as-accent"
+      },
+      "accent.contrast": {
+        "type": "color",
+        "value": "#ffffff",
+        "cssVar": "--as-accent-contrast"
+      },
+      "accent.hover": {
+        "type": "color",
+        "value": "#1d4ed8",
+        "cssVar": "--as-accent-hover"
+      },
+      "accent.subtle": {
+        "type": "color",
+        "value": "#dbeafe",
+        "cssVar": "--as-accent-subtle"
+      },
+      "action": {
+        "type": "color",
+        "value": "#1e40af",
+        "cssVar": "--as-action"
+      },
+      "action.contrast": {
+        "type": "color",
+        "value": "#ffffff",
+        "cssVar": "--as-action-contrast"
+      },
+      "bg.elevated": {
+        "type": "color",
+        "value": "#f8fafc",
+        "cssVar": "--as-bg-elevated"
+      },
+      "bg.subtle": {
+        "type": "color",
+        "value": "#f1f5f9",
+        "cssVar": "--as-bg-subtle"
+      },
+      "bg.surface": {
+        "type": "color",
+        "value": "#ffffff",
+        "cssVar": "--as-bg-surface"
+      },
+      "border.focus": {
+        "type": "color",
+        "value": "#2563eb",
+        "cssVar": "--as-border-focus"
+      },
+      "border.hairline": {
+        "type": "color",
+        "value": "#e2e8f0",
+        "cssVar": "--as-border-hairline"
+      },
+      "border.strong": {
+        "type": "color",
+        "value": "#cbd5e1",
+        "cssVar": "--as-border-strong"
+      },
+      "glass.opacity": {
+        "type": "number",
+        "value": 0.84,
+        "cssVar": "--as-glass-opacity",
+        "description": "Minimum panel opacity on light mode for >= 7:1 primary and secondary text over arbitrary backdrops."
+      },
+      "participant.1": {
+        "type": "color",
+        "value": "#2f5fae",
+        "cssVar": "--as-participant-1",
+        "description": "Blue (participant 1)"
+      },
+      "participant.2": {
+        "type": "color",
+        "value": "#5e6426",
+        "cssVar": "--as-participant-2",
+        "description": "Olive (participant 2)"
+      },
+      "participant.3": {
+        "type": "color",
+        "value": "#9c3f7c",
+        "cssVar": "--as-participant-3",
+        "description": "Magenta (participant 3)"
+      },
+      "participant.4": {
+        "type": "color",
+        "value": "#1f6f6b",
+        "cssVar": "--as-participant-4",
+        "description": "Teal (participant 4)"
+      },
+      "participant.5": {
+        "type": "color",
+        "value": "#6a4fb0",
+        "cssVar": "--as-participant-5",
+        "description": "Violet (participant 5)"
+      },
+      "participant.6": {
+        "type": "color",
+        "value": "#2b6782",
+        "cssVar": "--as-participant-6",
+        "description": "Steel (participant 6)"
+      },
+      "participant.7": {
+        "type": "color",
+        "value": "#475569",
+        "cssVar": "--as-participant-7",
+        "description": "Slate (participant 7)"
+      },
+      "participant.8": {
+        "type": "color",
+        "value": "#7a5230",
+        "cssVar": "--as-participant-8",
+        "description": "Brown (participant 8)"
+      },
+      "severity.critical": {
+        "type": "color",
+        "value": "#b91c1c",
+        "cssVar": "--as-severity-critical"
+      },
+      "severity.critical.bg": {
+        "type": "color",
+        "value": "#fee2e2",
+        "cssVar": "--as-severity-critical-bg"
+      },
+      "severity.high": {
+        "type": "color",
+        "value": "#c2410c",
+        "cssVar": "--as-severity-high"
+      },
+      "severity.high.bg": {
+        "type": "color",
+        "value": "#ffedd5",
+        "cssVar": "--as-severity-high-bg"
+      },
+      "severity.info": {
+        "type": "color",
+        "value": "#475569",
+        "cssVar": "--as-severity-info"
+      },
+      "severity.info.bg": {
+        "type": "color",
+        "value": "#f1f5f9",
+        "cssVar": "--as-severity-info-bg"
+      },
+      "severity.low": {
+        "type": "color",
+        "value": "#1d4ed8",
+        "cssVar": "--as-severity-low"
+      },
+      "severity.low.bg": {
+        "type": "color",
+        "value": "#dbeafe",
+        "cssVar": "--as-severity-low-bg"
+      },
+      "severity.medium": {
+        "type": "color",
+        "value": "#a16207",
+        "cssVar": "--as-severity-medium"
+      },
+      "severity.medium.bg": {
+        "type": "color",
+        "value": "#fef9c3",
+        "cssVar": "--as-severity-medium-bg"
+      },
+      "skeleton.fill": {
+        "type": "color",
+        "value": "#ebebeb",
+        "cssVar": "--as-skeleton-fill",
+        "description": "Loading skeleton fill surface (non-text)."
+      },
+      "status.auto-fixed": {
+        "type": "color",
+        "value": "#0f766e",
+        "cssVar": "--as-status-auto-fixed"
+      },
+      "status.auto-fixed.bg": {
+        "type": "color",
+        "value": "#ccfbf1",
+        "cssVar": "--as-status-auto-fixed-bg"
+      },
+      "status.deferred": {
+        "type": "color",
+        "value": "#64748b",
+        "cssVar": "--as-status-deferred"
+      },
+      "status.deferred.bg": {
+        "type": "color",
+        "value": "#f1f5f9",
+        "cssVar": "--as-status-deferred-bg"
+      },
+      "status.fixed": {
+        "type": "color",
+        "value": "#15803d",
+        "cssVar": "--as-status-fixed"
+      },
+      "status.fixed.bg": {
+        "type": "color",
+        "value": "#dcfce7",
+        "cssVar": "--as-status-fixed-bg"
+      },
+      "status.in-progress": {
+        "type": "color",
+        "value": "#6d28d9",
+        "cssVar": "--as-status-in-progress"
+      },
+      "status.in-progress.bg": {
+        "type": "color",
+        "value": "#ede9fe",
+        "cssVar": "--as-status-in-progress-bg"
+      },
+      "status.needs-decision": {
+        "type": "color",
+        "value": "#b45309",
+        "cssVar": "--as-status-needs-decision"
+      },
+      "status.needs-decision.bg": {
+        "type": "color",
+        "value": "#fef3c7",
+        "cssVar": "--as-status-needs-decision-bg"
+      },
+      "status.open": {
+        "type": "color",
+        "value": "#1d4ed8",
+        "cssVar": "--as-status-open"
+      },
+      "status.open.bg": {
+        "type": "color",
+        "value": "#dbeafe",
+        "cssVar": "--as-status-open-bg"
+      },
+      "status.parked": {
+        "type": "color",
+        "value": "#475569",
+        "cssVar": "--as-status-parked"
+      },
+      "status.parked.bg": {
+        "type": "color",
+        "value": "#e2e8f0",
+        "cssVar": "--as-status-parked-bg"
+      },
+      "text.inverse": {
+        "type": "color",
+        "value": "#ffffff",
+        "cssVar": "--as-text-inverse"
+      },
+      "text.muted": {
+        "type": "color",
+        "value": "#485465",
+        "cssVar": "--as-text-muted",
+        "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds. Do not place on glass panels or selected choice cards."
+      },
+      "text.primary": {
+        "type": "color",
+        "value": "#0f172a",
+        "cssVar": "--as-text-primary"
+      },
+      "text.secondary": {
+        "type": "color",
+        "value": "#334155",
+        "cssVar": "--as-text-secondary"
+      },
+      "tone.danger": {
+        "type": "color",
+        "value": "#b91c1c",
+        "cssVar": "--as-tone-danger"
+      },
+      "tone.info": {
+        "type": "color",
+        "value": "#1d4ed8",
+        "cssVar": "--as-tone-info"
+      },
+      "tone.neutral": {
+        "type": "color",
+        "value": "#475569",
+        "cssVar": "--as-tone-neutral"
+      },
+      "tone.progress": {
+        "type": "color",
+        "value": "#6d28d9",
+        "cssVar": "--as-tone-progress"
+      },
+      "tone.success": {
+        "type": "color",
+        "value": "#15803d",
+        "cssVar": "--as-tone-success"
+      },
+      "tone.warning": {
+        "type": "color",
+        "value": "#b45309",
+        "cssVar": "--as-tone-warning"
+      }
+    },
+    "dark": {
+      "accent": {
+        "type": "color",
+        "value": "#60a5fa",
+        "cssVar": "--as-accent"
+      },
+      "accent.contrast": {
+        "type": "color",
+        "value": "#0f172a",
+        "cssVar": "--as-accent-contrast"
+      },
+      "accent.hover": {
+        "type": "color",
+        "value": "#93c5fd",
+        "cssVar": "--as-accent-hover"
+      },
+      "accent.subtle": {
+        "type": "color",
+        "value": "#1e3a5f",
+        "cssVar": "--as-accent-subtle"
+      },
+      "action": {
+        "type": "color",
+        "value": "#93c5fd",
+        "cssVar": "--as-action"
+      },
+      "action.contrast": {
+        "type": "color",
+        "value": "#0f172a",
+        "cssVar": "--as-action-contrast"
+      },
+      "bg.elevated": {
+        "type": "color",
+        "value": "#1e293b",
+        "cssVar": "--as-bg-elevated"
+      },
+      "bg.subtle": {
+        "type": "color",
+        "value": "#162033",
+        "cssVar": "--as-bg-subtle"
+      },
+      "bg.surface": {
+        "type": "color",
+        "value": "#0f172a",
+        "cssVar": "--as-bg-surface"
+      },
+      "border.focus": {
+        "type": "color",
+        "value": "#60a5fa",
+        "cssVar": "--as-border-focus"
+      },
+      "border.hairline": {
+        "type": "color",
+        "value": "#334155",
+        "cssVar": "--as-border-hairline"
+      },
+      "border.strong": {
+        "type": "color",
+        "value": "#475569",
+        "cssVar": "--as-border-strong"
+      },
+      "glass.opacity": {
+        "type": "number",
+        "value": 0.83,
+        "cssVar": "--as-glass-opacity",
+        "description": "Minimum panel opacity on dark mode for >= 7:1 primary and secondary text over arbitrary backdrops."
+      },
+      "participant.1": {
+        "type": "color",
+        "value": "#8fb4e6",
+        "cssVar": "--as-participant-1",
+        "description": "Blue (participant 1)"
+      },
+      "participant.2": {
+        "type": "color",
+        "value": "#bfc58a",
+        "cssVar": "--as-participant-2",
+        "description": "Olive (participant 2)"
+      },
+      "participant.3": {
+        "type": "color",
+        "value": "#dd9cc4",
+        "cssVar": "--as-participant-3",
+        "description": "Magenta (participant 3)"
+      },
+      "participant.4": {
+        "type": "color",
+        "value": "#7fc4bd",
+        "cssVar": "--as-participant-4",
+        "description": "Teal (participant 4)"
+      },
+      "participant.5": {
+        "type": "color",
+        "value": "#b5a3e6",
+        "cssVar": "--as-participant-5",
+        "description": "Violet (participant 5)"
+      },
+      "participant.6": {
+        "type": "color",
+        "value": "#8fc3da",
+        "cssVar": "--as-participant-6",
+        "description": "Steel (participant 6)"
+      },
+      "participant.7": {
+        "type": "color",
+        "value": "#9fb0c5",
+        "cssVar": "--as-participant-7",
+        "description": "Slate (participant 7)"
+      },
+      "participant.8": {
+        "type": "color",
+        "value": "#d0aa86",
+        "cssVar": "--as-participant-8",
+        "description": "Brown (participant 8)"
+      },
+      "severity.critical": {
+        "type": "color",
+        "value": "#f87171",
+        "cssVar": "--as-severity-critical"
+      },
+      "severity.critical.bg": {
+        "type": "color",
+        "value": "#450a0a",
+        "cssVar": "--as-severity-critical-bg"
+      },
+      "severity.high": {
+        "type": "color",
+        "value": "#fb923c",
+        "cssVar": "--as-severity-high"
+      },
+      "severity.high.bg": {
+        "type": "color",
+        "value": "#431407",
+        "cssVar": "--as-severity-high-bg"
+      },
+      "severity.info": {
+        "type": "color",
+        "value": "#94a3b8",
+        "cssVar": "--as-severity-info"
+      },
+      "severity.info.bg": {
+        "type": "color",
+        "value": "#1e293b",
+        "cssVar": "--as-severity-info-bg"
+      },
+      "severity.low": {
+        "type": "color",
+        "value": "#60a5fa",
+        "cssVar": "--as-severity-low"
+      },
+      "severity.low.bg": {
+        "type": "color",
+        "value": "#172554",
+        "cssVar": "--as-severity-low-bg"
+      },
+      "severity.medium": {
+        "type": "color",
+        "value": "#facc15",
+        "cssVar": "--as-severity-medium"
+      },
+      "severity.medium.bg": {
+        "type": "color",
+        "value": "#422006",
+        "cssVar": "--as-severity-medium-bg"
+      },
+      "skeleton.fill": {
+        "type": "color",
+        "value": "#1d2537",
+        "cssVar": "--as-skeleton-fill",
+        "description": "Loading skeleton fill surface (non-text)."
+      },
+      "status.auto-fixed": {
+        "type": "color",
+        "value": "#2dd4bf",
+        "cssVar": "--as-status-auto-fixed"
+      },
+      "status.auto-fixed.bg": {
+        "type": "color",
+        "value": "#134e4a",
+        "cssVar": "--as-status-auto-fixed-bg"
+      },
+      "status.deferred": {
+        "type": "color",
+        "value": "#94a3b8",
+        "cssVar": "--as-status-deferred"
+      },
+      "status.deferred.bg": {
+        "type": "color",
+        "value": "#1e293b",
+        "cssVar": "--as-status-deferred-bg"
+      },
+      "status.fixed": {
+        "type": "color",
+        "value": "#4ade80",
+        "cssVar": "--as-status-fixed"
+      },
+      "status.fixed.bg": {
+        "type": "color",
+        "value": "#14532d",
+        "cssVar": "--as-status-fixed-bg"
+      },
+      "status.in-progress": {
+        "type": "color",
+        "value": "#c084fc",
+        "cssVar": "--as-status-in-progress"
+      },
+      "status.in-progress.bg": {
+        "type": "color",
+        "value": "#3b0764",
+        "cssVar": "--as-status-in-progress-bg"
+      },
+      "status.needs-decision": {
+        "type": "color",
+        "value": "#fbbf24",
+        "cssVar": "--as-status-needs-decision"
+      },
+      "status.needs-decision.bg": {
+        "type": "color",
+        "value": "#451a03",
+        "cssVar": "--as-status-needs-decision-bg"
+      },
+      "status.open": {
+        "type": "color",
+        "value": "#60a5fa",
+        "cssVar": "--as-status-open"
+      },
+      "status.open.bg": {
+        "type": "color",
+        "value": "#1e3a8a",
+        "cssVar": "--as-status-open-bg"
+      },
+      "status.parked": {
+        "type": "color",
+        "value": "#cbd5e1",
+        "cssVar": "--as-status-parked"
+      },
+      "status.parked.bg": {
+        "type": "color",
+        "value": "#334155",
+        "cssVar": "--as-status-parked-bg"
+      },
+      "text.inverse": {
+        "type": "color",
+        "value": "#0f172a",
+        "cssVar": "--as-text-inverse"
+      },
+      "text.muted": {
+        "type": "color",
+        "value": "#a8b5c6",
+        "cssVar": "--as-text-muted",
+        "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds. Do not place on glass panels or selected choice cards."
+      },
+      "text.primary": {
+        "type": "color",
+        "value": "#f8fafc",
+        "cssVar": "--as-text-primary"
+      },
+      "text.secondary": {
+        "type": "color",
+        "value": "#cbd5e1",
+        "cssVar": "--as-text-secondary"
+      },
+      "tone.danger": {
+        "type": "color",
+        "value": "#f87171",
+        "cssVar": "--as-tone-danger"
+      },
+      "tone.info": {
+        "type": "color",
+        "value": "#60a5fa",
+        "cssVar": "--as-tone-info"
+      },
+      "tone.neutral": {
+        "type": "color",
+        "value": "#94a3b8",
+        "cssVar": "--as-tone-neutral"
+      },
+      "tone.progress": {
+        "type": "color",
+        "value": "#c084fc",
+        "cssVar": "--as-tone-progress"
+      },
+      "tone.success": {
+        "type": "color",
+        "value": "#4ade80",
+        "cssVar": "--as-tone-success"
+      },
+      "tone.warning": {
+        "type": "color",
+        "value": "#fbbf24",
+        "cssVar": "--as-tone-warning"
+      }
+    }
+  },
+  "modifiers": {
+    "motionReduced": {
+      "motion.fast": {
+        "type": "duration",
+        "value": {
+          "value": 0,
+          "unit": "ms"
+        },
+        "cssVar": "--as-motion-fast"
+      },
+      "motion.normal": {
+        "type": "duration",
+        "value": {
+          "value": 0,
+          "unit": "ms"
+        },
+        "cssVar": "--as-motion-normal"
+      },
+      "motion.skeleton-delay": {
+        "type": "duration",
+        "value": {
+          "value": 0,
+          "unit": "ms"
+        },
+        "cssVar": "--as-motion-skeleton-delay"
+      },
+      "motion.slow": {
+        "type": "duration",
+        "value": {
+          "value": 0,
+          "unit": "ms"
+        },
+        "cssVar": "--as-motion-slow"
+      },
+      "motion.stagger-delay": {
+        "type": "duration",
+        "value": {
+          "value": 0,
+          "unit": "ms"
+        },
+        "cssVar": "--as-motion-stagger-delay"
+      },
+      "motion.stagger-offset": {
+        "type": "dimension",
+        "value": {
+          "value": 0,
+          "unit": "px"
+        },
+        "cssVar": "--as-motion-stagger-offset"
+      },
+      "motion.tool-group-fold": {
+        "type": "duration",
+        "value": {
+          "value": 0,
+          "unit": "ms"
+        },
+        "cssVar": "--as-motion-tool-group-fold"
+      }
+    },
+    "transparencyReduced": {
+      "glass.opacity": {
+        "type": "number",
+        "value": 1,
+        "cssVar": "--as-glass-opacity",
+        "description": "Solid panel opacity when reduced transparency is requested."
+      }
+    },
+    "deviceTv": {
+      "focus.width": {
+        "type": "dimension",
+        "value": {
+          "value": 6,
+          "unit": "px"
+        },
+        "cssVar": "--as-focus-width"
+      },
+      "font.size-lg": {
+        "type": "dimension",
+        "value": {
+          "value": 2.25,
+          "unit": "rem"
+        },
+        "cssVar": "--as-font-size-lg"
+      },
+      "font.size-md": {
+        "type": "dimension",
+        "value": {
+          "value": 1.8125,
+          "unit": "rem"
+        },
+        "cssVar": "--as-font-size-md"
+      },
+      "font.size-sm": {
+        "type": "dimension",
+        "value": {
+          "value": 1.625,
+          "unit": "rem"
+        },
+        "cssVar": "--as-font-size-sm"
+      },
+      "font.size-xs": {
+        "type": "dimension",
+        "value": {
+          "value": 1.5,
+          "unit": "rem"
+        },
+        "cssVar": "--as-font-size-xs"
+      },
+      "size.target": {
+        "type": "dimension",
+        "value": {
+          "value": 64,
+          "unit": "px"
+        },
+        "cssVar": "--as-size-target"
+      }
+    }
+  },
+  "roles": {
+    "schemaVersion": "1.0.0",
+    "rules": {
+      "innerCorner": "outer - padding - border",
+      "statusTextRule": "Status and tone colours are for marks (dots, icons, borders) only; accompanying text always uses text.primary or text.secondary.",
+      "mutedTextExclusions": [
+        "glass-panel",
+        "selected-choice-card"
+      ],
+      "accentUsageRule": "accent is reserved for marks and focus rings, never for body or link text; use action for interactive text and primary buttons."
+    },
+    "states": [
+      "normal",
+      "hover",
+      "pressed",
+      "focused",
+      "selected",
+      "locked"
+    ],
+    "primitives": {
+      "surface": {
+        "normal": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.hairline",
+          "space": "space.4",
+          "radius": "radius.md"
+        },
+        "hover": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.hairline"
+        },
+        "pressed": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.strong"
+        },
+        "focused": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.focus",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "border": "accent"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "border": "border.hairline"
+        }
+      },
+      "card": {
+        "normal": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "border": "border.hairline",
+          "space": "space.4",
+          "radius": "radius.lg"
+        },
+        "hover": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "border": "border.strong"
+        },
+        "pressed": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "border": "border.strong"
+        },
+        "focused": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "border": "border.focus",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "border": "accent"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "border": "border.hairline"
+        }
+      },
+      "row": {
+        "normal": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.hairline",
+          "space": "space.2",
+          "radius": "radius.sm"
+        },
+        "hover": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "border": "border.hairline"
+        },
+        "pressed": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "border": "border.strong"
+        },
+        "focused": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "border": "border.focus",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "border": "accent"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "border": "border.hairline"
+        }
+      },
+      "button.primary": {
+        "normal": {
+          "background": "action",
+          "text": "action.contrast",
+          "border": "action",
+          "space": "space.3",
+          "radius": "radius.sm"
+        },
+        "hover": {
+          "background": "accent.hover",
+          "text": "action.contrast",
+          "border": "accent.hover"
+        },
+        "pressed": {
+          "background": "action",
+          "text": "action.contrast",
+          "border": "border.strong"
+        },
+        "focused": {
+          "background": "action",
+          "text": "action.contrast",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "action",
+          "text": "action.contrast",
+          "border": "border.focus"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "border": "border.hairline"
+        }
+      },
+      "button.secondary": {
+        "normal": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "border": "border.strong",
+          "space": "space.3",
+          "radius": "radius.sm"
+        },
+        "hover": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "border": "border.strong"
+        },
+        "pressed": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "border": "accent"
+        },
+        "focused": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "border": "accent"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "border": "border.hairline"
+        }
+      },
+      "link": {
+        "normal": {
+          "background": "bg.surface",
+          "text": "action"
+        },
+        "hover": {
+          "background": "bg.surface",
+          "text": "action"
+        },
+        "pressed": {
+          "background": "bg.subtle",
+          "text": "action"
+        },
+        "focused": {
+          "background": "bg.surface",
+          "text": "action",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary"
+        },
+        "locked": {
+          "background": "bg.surface",
+          "text": "text.muted"
+        }
+      },
+      "input": {
+        "normal": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.strong",
+          "space": "space.3",
+          "radius": "radius.sm"
+        },
+        "hover": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "accent"
+        },
+        "pressed": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.focus"
+        },
+        "focused": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.focus",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.focus"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "border": "border.hairline"
+        }
+      },
+      "chip": {
+        "normal": {
+          "background": "bg.elevated",
+          "text": "text.secondary",
+          "border": "border.hairline",
+          "space": "space.2",
+          "radius": "radius.pill"
+        },
+        "hover": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "border": "border.strong"
+        },
+        "pressed": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "border": "accent"
+        },
+        "focused": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "border": "accent"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "border": "border.hairline"
+        }
+      },
+      "badge": {
+        "normal": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "mark": "tone.neutral",
+          "border": "border.hairline",
+          "space": "space.1",
+          "radius": "radius.xs"
+        },
+        "hover": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "mark": "tone.info"
+        },
+        "pressed": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "mark": "tone.info"
+        },
+        "focused": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "mark": "accent"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "mark": "tone.neutral"
+        }
+      },
+      "status-mark": {
+        "normal": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "mark": "tone.neutral"
+        },
+        "hover": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "mark": "tone.info"
+        },
+        "pressed": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "mark": "tone.progress"
+        },
+        "focused": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "mark": "accent"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "mark": "tone.neutral"
+        }
+      },
+      "glass-panel": {
+        "normal": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.hairline",
+          "space": "space.3",
+          "radius": "radius.lg",
+          "opacity": "glass.opacity"
+        },
+        "hover": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "border": "border.strong",
+          "opacity": "glass.opacity"
+        },
+        "pressed": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "border": "border.strong",
+          "opacity": "glass.opacity"
+        },
+        "focused": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "ring": "border.focus",
+          "opacity": "glass.opacity"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "border": "accent",
+          "opacity": "glass.opacity"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "opacity": "glass.opacity"
+        }
+      },
+      "skeleton": {
+        "normal": {
+          "background": "skeleton.fill",
+          "radius": "radius.sm"
+        },
+        "hover": {
+          "background": "skeleton.fill",
+          "radius": "radius.sm"
+        },
+        "pressed": {
+          "background": "skeleton.fill",
+          "radius": "radius.sm"
+        },
+        "focused": {
+          "background": "skeleton.fill",
+          "ring": "border.focus",
+          "radius": "radius.sm"
+        },
+        "selected": {
+          "background": "skeleton.fill",
+          "radius": "radius.sm"
+        },
+        "locked": {
+          "background": "skeleton.fill",
+          "radius": "radius.sm"
+        }
+      },
+      "participant-indicator": {
+        "normal": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "mark": "participant.1",
+          "radius": "radius.pill"
+        },
+        "hover": {
+          "background": "bg.elevated",
+          "text": "text.primary",
+          "mark": "participant.1"
+        },
+        "pressed": {
+          "background": "bg.subtle",
+          "text": "text.primary",
+          "mark": "participant.1"
+        },
+        "focused": {
+          "background": "bg.surface",
+          "text": "text.primary",
+          "mark": "participant.1",
+          "ring": "border.focus"
+        },
+        "selected": {
+          "background": "accent.subtle",
+          "text": "text.primary",
+          "mark": "participant.1"
+        },
+        "locked": {
+          "background": "bg.subtle",
+          "text": "text.secondary",
+          "mark": "participant.1"
+        }
+      },
+      "divider": {
+        "normal": {
+          "background": "border.hairline"
+        },
+        "hover": {
+          "background": "border.strong"
+        },
+        "pressed": {
+          "background": "border.strong"
+        },
+        "focused": {
+          "background": "border.focus"
+        },
+        "selected": {
+          "background": "accent"
+        },
+        "locked": {
+          "background": "border.hairline"
+        }
+      }
+    }
+  }
+}
