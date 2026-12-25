@@ -53,6 +53,7 @@ export type ChoiceActionV1 =
       option_ids: string[];
       options: ChoiceOptionV1[];
       note?: string;
+      actionId?: string;
     }
   | {
       type: 'compare_toggle';
@@ -76,6 +77,8 @@ export interface ChoiceStateV1 {
   comparedOptionIds: string[];
   note?: string;
   committed?: boolean;
+  committedOptionIds?: string[];
+  committedNote?: string;
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {

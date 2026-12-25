@@ -144,7 +144,19 @@ export const TRIAGE_LIST_JSON_SCHEMA = {
           examples: [...TRIAGE_KNOWN_CATEGORIES],
         },
         status: {
-          $ref: '#/$defs/TriageStatusV1',
+          anyOf: [
+            {
+              $ref: '#/$defs/TriageStatusV1',
+            },
+            {
+              type: 'string',
+              minLength: 1,
+            },
+          ],
+        },
+        raw_status: {
+          type: 'string',
+          minLength: 1,
         },
         evidence: {
           type: 'array',
@@ -178,6 +190,13 @@ export const TRIAGE_LIST_JSON_SCHEMA = {
           type: 'object',
           additionalProperties: {
             $ref: '#/$defs/TriageStatusV1',
+          },
+        },
+        overrideBases: {
+          type: 'object',
+          additionalProperties: {
+            type: 'string',
+            minLength: 1,
           },
         },
         collapsedGroups: {

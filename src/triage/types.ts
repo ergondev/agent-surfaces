@@ -55,6 +55,17 @@ export interface TriageExternalRefV1 {
   readonly project?: string;
 }
 
+export interface TriageDiagnosticV1 {
+  readonly code: 'UNKNOWN_STATUS';
+  readonly itemId: string;
+  readonly rawStatus: string;
+  readonly message: string;
+}
+
+export interface NormalizeTriageItemOptions {
+  readonly onDiagnostic?: (diagnostic: TriageDiagnosticV1) => void;
+}
+
 export interface TriageItemV1 {
   readonly id: string;
   readonly external_ref?: TriageExternalRefV1;
@@ -67,6 +78,7 @@ export interface TriageItemV1 {
   readonly severity?: TriageSeverityV1;
   readonly category?: TriageCategoryV1;
   readonly status: TriageStatusV1;
+  readonly raw_status?: string;
   readonly evidence?: readonly TriageEvidenceV1[];
   readonly thread_link?: string;
   readonly meta?: Readonly<Record<string, unknown>>;
@@ -101,6 +113,7 @@ export type TriageActionV1 =
 export interface TriageListStateV1 {
   readonly selectedIds: string[];
   readonly statusOverrides: Record<string, TriageStatusV1>;
+  readonly overrideBases?: Record<string, string>;
   readonly collapsedGroups?: string[];
 }
 
@@ -257,7 +270,32 @@ function normalizeExternalRef(
  * Normalizes flat boundary aliases (`issue_id`, `issue_url`, `project`) into
  * `external_ref` while preserving existing fields and stripping unsafe URLs.
  */
-export function normalizeTriageItem(item: TriageItemV1): TriageItemV1 {
+export function normalizeTriageItem(
+  item: TriageItemV1,
+  options?: NormalizeTriageItemOptions,
+): TriageItemV1 {
+  const candidateStatus: unknown = item.status;
+  const knownStatus = isTriageStatus(candidateStatus);
+  const rawStatus =
+    !knownStatus && typeof candidateStatus === 'string' && candidateStatus.trim().length > 0
+      ? candidateStatus
+      : undefined;
+
+  if (!knownStatus) {
+    const diagnosticRawStatus =
+      rawStatus ??
+      (typeof candidateStatus === 'string' ? candidateStatus : String(candidateStatus));
+    options?.onDiagnostic?.({
+      code: 'UNKNOWN_STATUS',
+      itemId: item.id,
+      rawStatus: diagnosticRawStatus,
+      message:
+        rawStatus !== undefined
+          ? `Unknown triage status "${rawStatus}" for item "${item.id}"`
+          : `Invalid or blank triage status (${diagnosticRawStatus}) for item "${item.id}"; falling back to "open"`,
+    });
+  }
+
   const normalized: {
     id: string;
     external_ref?: TriageExternalRefV1;
@@ -270,14 +308,19 @@ export function normalizeTriageItem(item: TriageItemV1): TriageItemV1 {
     severity?: TriageSeverityV1;
     category?: TriageCategoryV1;
     status: TriageStatusV1;
+    raw_status?: string;
     evidence?: TriageEvidenceV1[];
     thread_link?: string;
     meta?: Record<string, unknown>;
   } = {
     id: item.id,
     title: item.title,
-    status: isTriageStatus(item.status) ? item.status : 'open',
+    status: knownStatus ? item.status : ((rawStatus ?? 'open') as TriageStatusV1),
   };
+
+  if (rawStatus !== undefined) {
+    normalized.raw_status = rawStatus;
+  }
 
   const externalRef = normalizeExternalRef(item);
   if (externalRef !== undefined) {

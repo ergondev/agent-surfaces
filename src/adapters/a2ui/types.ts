@@ -2,6 +2,7 @@ import type {
   SurfaceAdapter,
   SurfaceDispatchErrorV1,
   SurfaceDispatchResultV1,
+  SurfaceImagePolicyOptions,
   SurfaceSchemaMetadata,
 } from '../../core/index.js';
 import type { ChoiceActionV1, ChoiceStateV1 } from '../../choice/index.js';
@@ -64,7 +65,7 @@ export type A2UiProtocolMessage =
   | A2UiDataModelUpdateMessage
   | A2UiBeginRenderingMessage;
 
-export interface A2UiTriageRenderOptions {
+export interface A2UiTriageRenderOptions extends SurfaceImagePolicyOptions {
   readonly title?: string;
   readonly summary?: string;
   readonly state?: Partial<TriageListStateV1>;
@@ -73,7 +74,7 @@ export interface A2UiTriageRenderOptions {
   readonly meta?: Readonly<Record<string, unknown>>;
 }
 
-export interface A2UiChoiceRenderOptions {
+export interface A2UiChoiceRenderOptions extends SurfaceImagePolicyOptions {
   readonly state?: Partial<ChoiceStateV1>;
   readonly catalogId?: string;
   readonly rootId?: string;

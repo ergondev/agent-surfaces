@@ -202,6 +202,8 @@ describe('createChoiceController selection, persistence, and actions', () => {
       comparedOptionIds: [],
       note: 'Prefer horizontal read scaling',
       committed: true,
+      committedOptionIds: ['opt-beta'],
+      committedNote: 'Prefer horizontal read scaling',
     });
 
     expect(dispatched).toEqual([
@@ -211,6 +213,7 @@ describe('createChoiceController selection, persistence, and actions', () => {
         option_ids: ['opt-beta'],
         options: [spec.options[1]],
         note: 'Prefer horizontal read scaling',
+        actionId: expect.any(String),
       },
     ]);
 
@@ -220,6 +223,8 @@ describe('createChoiceController selection, persistence, and actions', () => {
       comparedOptionIds: [],
       note: 'Prefer horizontal read scaling',
       committed: true,
+      committedOptionIds: ['opt-beta'],
+      committedNote: 'Prefer horizontal read scaling',
     });
   });
 
@@ -259,6 +264,7 @@ describe('createChoiceController selection, persistence, and actions', () => {
         surface_id: spec.surface_id,
         option_ids: ['opt-alpha', 'opt-beta'],
         options: [spec.options[0], spec.options[1]],
+        actionId: expect.any(String),
       },
     ]);
   });
@@ -415,6 +421,84 @@ describe('createChoiceController selection, persistence, and actions', () => {
     expect(controller.getState().committed).not.toBe(true);
     expect(stateStore.loadState(spec.surface_id)?.committed).not.toBe(true);
   });
+
+  it('snapshots submitted selection so changing selection in flight does not mark the newer choice confirmed (F3)', async () => {
+    let resolveDispatch!: (value: { ok: true; status: 'ok' }) => void;
+    const dispatched: ChoiceActionV1[] = [];
+    const host: SurfaceHostAdapterV1<ChoiceActionV1, ChoiceStateV1> = {
+      dispatch(action) {
+        dispatched.push(action);
+        return new Promise((resolve) => {
+          resolveDispatch = resolve;
+        });
+      },
+    };
+
+    const spec = createSampleSpec();
+    const controller = createChoiceController({ spec, host });
+    await controller.selectOption('opt-alpha');
+
+    const pendingCommit = controller.commitSelection('Confirm alpha');
+    // User switches to opt-beta while opt-alpha confirmation is still in flight.
+    await controller.selectOption('opt-beta');
+
+    resolveDispatch({ ok: true, status: 'ok' });
+    await pendingCommit;
+
+    expect(dispatched).toHaveLength(1);
+    const sent = dispatched[0] as Extract<ChoiceActionV1, { type: 'select_option' }>;
+    expect(sent.option_ids).toEqual(['opt-alpha']);
+
+    const finalState = controller.getState();
+    expect(finalState.selectedOptionIds).toEqual(['opt-beta']);
+    expect(finalState.committed).toBe(false);
+    expect(finalState.committedOptionIds).toEqual(['opt-alpha']);
+  });
+
+  it('attaches unique actionIds and deduplicates rapid double-click confirmations (F5)', async () => {
+    let resolveDispatch!: (value: { ok: true; status: 'ok' }) => void;
+    const dispatched: ChoiceActionV1[] = [];
+    const host: SurfaceHostAdapterV1<ChoiceActionV1, ChoiceStateV1> = {
+      dispatch(action) {
+        dispatched.push(action);
+        return new Promise((resolve) => {
+          resolveDispatch = resolve;
+        });
+      },
+    };
+
+    const spec = createSampleSpec();
+    const controller = createChoiceController({ spec, host });
+    await controller.selectOption('opt-alpha');
+
+    const first = controller.commitSelection();
+    const second = controller.commitSelection();
+
+    resolveDispatch({ ok: true, status: 'ok' });
+    const [res1, res2] = await Promise.all([first, second]);
+
+    expect(dispatched).toHaveLength(1);
+    expect(res1?.ok).toBe(true);
+    expect(res2?.ok).toBe(true);
+    const firstAction = dispatched[0] as Extract<ChoiceActionV1, { type: 'select_option' }>;
+    expect(typeof firstAction.actionId).toBe('string');
+    expect(firstAction.actionId!.length).toBeGreaterThan(0);
+
+    // A repeat press for the exact same already-confirmed selection is an idempotent no-op.
+    const repeatResult = await controller.commitSelection();
+    expect(repeatResult?.ok).toBe(true);
+    expect(dispatched).toHaveLength(1);
+
+    // Changing the selection dispatches a new action with a new unique actionId.
+    await controller.selectOption('opt-beta');
+    const thirdPromise = controller.commitSelection();
+    resolveDispatch({ ok: true, status: 'ok' });
+    await thirdPromise;
+
+    expect(dispatched).toHaveLength(2);
+    const secondAction = dispatched[1] as Extract<ChoiceActionV1, { type: 'select_option' }>;
+    expect(secondAction.actionId).not.toBe(firstAction.actionId);
+  });
 });
 
 describe('renderChoiceSurfaceHtml and getChoiceSurfaceCss', () => {
@@ -508,20 +592,34 @@ describe('renderChoiceSurfaceHtml and getChoiceSurfaceCss', () => {
       ],
     });
 
-    const html = renderChoiceSurfaceHtml(spec);
+    // S3: external agent avatar URLs are blocked by default without host allowlist.
+    const htmlDefault = renderChoiceSurfaceHtml(spec);
 
-    expect(html).not.toContain('javascript:');
-    expect(html).not.toContain('data:text/html');
-    expect(html).not.toContain('file:///etc/passwd');
-
-    // Safe avatar and safe artifact link are rendered properly.
-    expect(html).toContain('src="https://example.org/avatar.png"');
-    expect(html).toContain(
+    expect(htmlDefault).not.toContain('javascript:');
+    expect(htmlDefault).not.toContain('data:text/html');
+    expect(htmlDefault).not.toContain('file:///etc/passwd');
+    expect(htmlDefault).not.toContain('src="https://example.org/avatar.png"');
+    expect(htmlDefault).toContain('as-choice-avatar-fallback');
+    expect(htmlDefault).toContain(
       'href="https://example.org/safe-report" target="_blank" rel="noopener noreferrer"',
     );
     // Unsafe artifact labels still appear safely as non-link spans.
-    expect(html).toContain('<span class="as-choice-artifact-label">JS Link</span>');
-    expect(html).toContain('<span class="as-choice-artifact-label">Data Link</span>');
+    expect(htmlDefault).toContain('<span class="as-choice-artifact-label">JS Link</span>');
+    expect(htmlDefault).toContain('<span class="as-choice-artifact-label">Data Link</span>');
+
+    // When host explicitly allowlists the origin, the safe avatar renders.
+    const htmlAllowlisted = renderChoiceSurfaceHtml(spec, undefined, {
+      allowedImageOrigins: ['https://example.org'],
+    });
+    expect(htmlAllowlisted).toContain('src="https://example.org/avatar.png"');
+    expect(htmlAllowlisted).not.toContain('javascript:');
+
+    // Host resolver can reject or rewrite URLs but cannot bypass safe protocol validation.
+    const htmlResolvedUnsafe = renderChoiceSurfaceHtml(spec, undefined, {
+      resolveImageUrl: () => 'javascript:alert(9)',
+    });
+    expect(htmlResolvedUnsafe).not.toContain('javascript:');
+    expect(htmlResolvedUnsafe).not.toContain('<img ');
   });
 
   it('renders side-by-side comparison panel when 2+ options are compared and supports unbounded option/metric counts', () => {

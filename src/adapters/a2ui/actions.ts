@@ -191,9 +191,18 @@ function parseChoiceAction(
     if (note !== undefined && typeof note !== 'string') {
       return fail('INVALID_ACTION_PAYLOAD', 'select_option note must be a string');
     }
-    return note !== undefined
-      ? { type: 'select_option', surface_id: surfaceId, option_ids: [...optionIds], options, note }
-      : { type: 'select_option', surface_id: surfaceId, option_ids: [...optionIds], options };
+    const actionId = context['actionId'];
+    if (actionId !== undefined && !isNonEmptyString(actionId)) {
+      return fail('INVALID_ACTION_PAYLOAD', 'select_option actionId must be a non-empty string');
+    }
+    return {
+      type: 'select_option',
+      surface_id: surfaceId,
+      option_ids: [...optionIds],
+      options,
+      ...(note !== undefined ? { note } : {}),
+      ...(actionId !== undefined ? { actionId } : {}),
+    };
   }
 
   if (actionName === 'compare_toggle' || actionName === 'choice.compare_toggle') {
@@ -367,11 +376,17 @@ export function createA2uiActionDispatcher(
         };
       }
 
+      const actionId =
+        'actionId' in parsed.value.action && typeof parsed.value.action.actionId === 'string'
+          ? parsed.value.action.actionId
+          : undefined;
+
       const envelope = createSurfaceActionEnvelope<string, TriageActionV1 | ChoiceActionV1>({
         surfaceId: parsed.value.surfaceId,
         type: `${parsed.value.kind}.${parsed.value.action.type}`,
         payload: parsed.value.action,
         source: A2UI_PROTOCOL_ID,
+        ...(actionId !== undefined ? { actionId } : {}),
         ...(parsed.value.timestamp !== undefined ? { timestamp: parsed.value.timestamp } : {}),
         ...(parsed.value.sourceComponentId !== undefined
           ? { metadata: { sourceComponentId: parsed.value.sourceComponentId } }

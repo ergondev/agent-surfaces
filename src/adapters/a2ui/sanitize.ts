@@ -1,4 +1,8 @@
-import { isSafeSurfaceUrl } from '../../core/index.js';
+import {
+  isSafeSurfaceUrl,
+  resolveSafeImageUrl,
+  type SurfaceImagePolicyOptions,
+} from '../../core/index.js';
 import type {
   ChoiceAgentInfoV1,
   ChoiceArtifactV1,
@@ -102,7 +106,10 @@ export function sanitizeOptionalUrl(url: unknown): string | undefined {
   return trimmed;
 }
 
-export function sanitizeChoiceOption(option: ChoiceOptionV1): ChoiceOptionV1 {
+export function sanitizeChoiceOption(
+  option: ChoiceOptionV1,
+  imagePolicy?: SurfaceImagePolicyOptions,
+): ChoiceOptionV1 {
   const clean: ChoiceOptionV1 = {
     id: option.id,
     label: option.label,
@@ -118,8 +125,8 @@ export function sanitizeChoiceOption(option: ChoiceOptionV1): ChoiceOptionV1 {
     if (option.agent.role !== undefined) {
       cleanAgent.role = option.agent.role;
     }
-    const safeAvatar = sanitizeOptionalUrl(option.agent.avatar_url);
-    if (safeAvatar !== undefined) {
+    const safeAvatar = resolveSafeImageUrl(option.agent.avatar_url, imagePolicy);
+    if (safeAvatar !== null) {
       cleanAgent.avatar_url = safeAvatar;
     }
     clean.agent = cleanAgent;
@@ -222,6 +229,14 @@ export function sanitizeChoiceState(
   if (typeof state?.committed === 'boolean') {
     result.committed = state.committed;
   }
+  if (Array.isArray(state?.committedOptionIds)) {
+    result.committedOptionIds = state.committedOptionIds.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0,
+    );
+  }
+  if (typeof state?.committedNote === 'string') {
+    result.committedNote = state.committedNote;
+  }
 
   return result;
 }
@@ -239,7 +254,7 @@ export function parseAndSanitizeTriageItem(value: unknown): TriageItemV1 | null 
   if (typeof title !== 'string' || title.trim().length === 0) {
     return null;
   }
-  if (!isTriageStatus(status)) {
+  if (typeof status !== 'string' || status.trim().length === 0) {
     return null;
   }
 
@@ -261,7 +276,7 @@ export function parseAndSanitizeTriageItem(value: unknown): TriageItemV1 | null 
   } = {
     id,
     title,
-    status,
+    status: status as TriageStatusV1,
   };
 
   if (isPlainObject(value['external_ref'])) {

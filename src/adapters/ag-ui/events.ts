@@ -1,4 +1,8 @@
 import {
+  resolveSafeImageUrl,
+  type SurfaceImagePolicyOptions,
+} from '../../core/index.js';
+import {
   CHOICE_SURFACE_SCHEMA_ID,
   isChoiceSurfaceSpecV1,
   type ChoiceStateV1,
@@ -33,13 +37,40 @@ function assertSafeSurfaceId(surfaceId: string): string {
   return trimmed;
 }
 
+function applyImagePolicyToTriageItem(
+  item: TriageItemV1,
+  imagePolicy?: SurfaceImagePolicyOptions,
+): TriageItemV1 {
+  if (!item.evidence) {
+    return item;
+  }
+  const filteredEvidence = item.evidence.map((entry) => {
+    if (entry.image_url === undefined) {
+      return entry;
+    }
+    const safeImageUrl = resolveSafeImageUrl(entry.image_url, imagePolicy);
+    if (safeImageUrl !== null) {
+      return safeImageUrl === entry.image_url ? entry : { ...entry, image_url: safeImageUrl };
+    }
+    const { image_url: _dropped, ...rest } = entry;
+    return rest;
+  });
+  return {
+    ...item,
+    evidence: filteredEvidence,
+  };
+}
+
 export function toAgUiTriageEvents(
   surfaceId: string,
   items: readonly TriageItemV1[],
   state?: Partial<TriageListStateV1>,
+  options?: SurfaceImagePolicyOptions,
 ): readonly AgUiProtocolEvent[] {
   const safeSurfaceId = assertSafeSurfaceId(surfaceId);
-  const normalizedItems = items.map((item) => normalizeTriageItem(item));
+  const normalizedItems = items.map((item) =>
+    applyImagePolicyToTriageItem(normalizeTriageItem(item), options),
+  );
   const cleanState = sanitizeAgUiTriageState(state);
   const escapedSurfaceId = escapeAgUiJsonPointerSegment(safeSurfaceId);
 
@@ -86,6 +117,7 @@ export function toAgUiTriageEvents(
 export function toAgUiChoiceEvents(
   spec: ChoiceSurfaceSpecV1,
   state?: Partial<ChoiceStateV1>,
+  options?: SurfaceImagePolicyOptions,
 ): readonly AgUiProtocolEvent[] {
   if (!isChoiceSurfaceSpecV1(spec)) {
     throw new Error('Invalid ChoiceSurfaceSpecV1 payload for AG-UI adapter');
@@ -93,7 +125,7 @@ export function toAgUiChoiceEvents(
 
   const safeSurfaceId = assertSafeSurfaceId(spec.surface_id);
   const sanitizedOptions = spec.options.map((option) =>
-    sanitizeAgUiChoiceOption(option),
+    sanitizeAgUiChoiceOption(option, options),
   );
   const cleanState = sanitizeAgUiChoiceState(state);
   const escapedSurfaceId = escapeAgUiJsonPointerSegment(safeSurfaceId);

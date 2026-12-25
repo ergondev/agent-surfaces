@@ -304,6 +304,38 @@ describe('renderOpenUiSurfaceDocument', () => {
         payload: { items: [{ id: '', title: 'Bad', status: 'open' }] },
       }),
     ).toThrow(/Invalid payload/i);
+
+    // F4: unknown triage status must render as raw text with diagnostic instead of crashing.
+    const diagnostics: unknown[] = [];
+    const htmlWithUnknownStatus = renderOpenUiSurfaceDocument(
+      {
+        protocol: 'openui',
+        schema: TRIAGE_LIST_SCHEMA_ID,
+        payload: {
+          items: [
+            createSampleTriageItem({ id: 'known-1', status: 'open' }),
+            createSampleTriageItem({
+              id: 'unknown-1',
+              status: 'blocked' as TriageItemV1['status'],
+            }),
+          ],
+        },
+      },
+      {
+        onDiagnostic: (d) => diagnostics.push(d),
+      },
+    );
+    expect(htmlWithUnknownStatus).toContain('data-as-item-id="known-1"');
+    expect(htmlWithUnknownStatus).toContain('data-as-item-id="unknown-1"');
+    expect(htmlWithUnknownStatus).toContain('data-as-status="blocked"');
+    expect(htmlWithUnknownStatus).toContain('as-triage-status--unknown');
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'UNKNOWN_STATUS',
+        itemId: 'unknown-1',
+        rawStatus: 'blocked',
+      }),
+    ]);
   });
 
   it('renders optional compact header fields from envelope and options with precedence', () => {

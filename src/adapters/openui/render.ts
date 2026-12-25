@@ -9,13 +9,14 @@ import {
 import {
   getBaseTokensCss,
   SURFACE_THEME_MODES,
+  type SurfaceImagePolicyOptions,
   type SurfaceThemeMode,
 } from '../../core/index.js';
 import {
   getTriageListCss,
-  isTriageStatus,
   renderTriageListHtml,
   TRIAGE_LIST_SCHEMA_ID,
+  type TriageDiagnosticV1,
   type TriageItemV1,
   type TriageListDocumentV1,
   type TriageListStateV1,
@@ -64,7 +65,7 @@ export type OpenUiSurfaceEnvelope =
   | (TriageListDocumentV1 & { readonly schema: typeof TRIAGE_LIST_SCHEMA_ID })
   | ChoiceSurfaceSpecV1;
 
-export interface OpenUiRenderOptions {
+export interface OpenUiRenderOptions extends SurfaceImagePolicyOptions {
   readonly theme?: SurfaceThemeMode;
   readonly tokenOverrides?: Readonly<Record<string, string>>;
   readonly state?: Partial<TriageListStateV1> | Partial<ChoiceStateV1>;
@@ -76,6 +77,7 @@ export interface OpenUiRenderOptions {
   readonly project?: string;
   readonly defaultGroup?: string;
   readonly emptyText?: string;
+  readonly onDiagnostic?: (diagnostic: TriageDiagnosticV1) => void;
 }
 
 const VALID_THEME_MODES = new Set<string>(SURFACE_THEME_MODES);
@@ -133,7 +135,8 @@ function isValidTriageItem(value: unknown): value is TriageItemV1 {
     value['id'].trim().length > 0 &&
     typeof value['title'] === 'string' &&
     value['title'].trim().length > 0 &&
-    isTriageStatus(value['status'])
+    typeof value['status'] === 'string' &&
+    value['status'].trim().length > 0
   );
 }
 
@@ -464,6 +467,15 @@ export function renderOpenUiSurfaceDocument(
         ? { defaultGroup: options.defaultGroup }
         : {}),
       ...(options?.emptyText !== undefined ? { emptyText: options.emptyText } : {}),
+      ...(options?.allowedImageOrigins !== undefined
+        ? { allowedImageOrigins: options.allowedImageOrigins }
+        : {}),
+      ...(options?.resolveImageUrl !== undefined
+        ? { resolveImageUrl: options.resolveImageUrl }
+        : {}),
+      ...(options?.onDiagnostic !== undefined
+        ? { onDiagnostic: options.onDiagnostic }
+        : {}),
     });
 
     const styleCss = `${getBaseTokensCss()}\n${wrapperCss}\n${getTriageListCss()}${overrideCss}`;
@@ -499,7 +511,19 @@ export function renderOpenUiSurfaceDocument(
     const mergedState =
       (options?.state as Partial<ChoiceStateV1> | undefined) ?? envelopeState;
 
-    const bodyHtml = renderChoiceSurfaceHtml(rawPayload, mergedState);
+    const imagePolicy: SurfaceImagePolicyOptions | undefined =
+      options?.allowedImageOrigins !== undefined ||
+      options?.resolveImageUrl !== undefined
+        ? {
+            ...(options.allowedImageOrigins !== undefined
+              ? { allowedImageOrigins: options.allowedImageOrigins }
+              : {}),
+            ...(options.resolveImageUrl !== undefined
+              ? { resolveImageUrl: options.resolveImageUrl }
+              : {}),
+          }
+        : undefined;
+    const bodyHtml = renderChoiceSurfaceHtml(rawPayload, mergedState, imagePolicy);
     const styleCss = `${getBaseTokensCss()}\n${wrapperCss}\n${getChoiceSurfaceCss()}${overrideCss}`;
     const surfaceAttr = surfaceId
       ? ` data-as-surface-id="${escapeHtmlAttr(surfaceId)}"`

@@ -165,7 +165,7 @@ function isValidTriageItem(value: unknown): value is TriageItemV1 {
   if (
     !isNonEmptyString(value['id']) ||
     !isNonEmptyString(value['title']) ||
-    !isTriageStatus(value['status'])
+    !isNonEmptyString(value['status'])
   ) {
     return false;
   }
@@ -173,11 +173,13 @@ function isValidTriageItem(value: unknown): value is TriageItemV1 {
     'summary',
     'category',
     'group',
+    'project',
     'issue_id',
     'issue_url',
     'thread_link',
     'severity',
     'agent_note',
+    'raw_status',
   ] as const;
   for (const field of optionalStringFields) {
     if (!isOptionalString(value[field])) {
@@ -365,7 +367,7 @@ function validateTriageAction(
     const action: TriageActionV1 = {
       type: 'action_now',
       item_ids: [...rawAction['item_ids']],
-      items: rawAction['items'].map(normalizeTriageItem),
+      items: rawAction['items'].map((item) => normalizeTriageItem(item)),
       ...(rawAction['note'] !== undefined ? { note: rawAction['note'] } : {}),
     };
     return { ok: true, action };
@@ -497,6 +499,12 @@ function validateChoiceAction(
     if (rawAction['note'] !== undefined && typeof rawAction['note'] !== 'string') {
       return fail('INVALID_OPENUI_ACTION', 'Choice "select_option" note must be a string.');
     }
+    if (rawAction['actionId'] !== undefined && !isNonEmptyString(rawAction['actionId'])) {
+      return fail(
+        'INVALID_OPENUI_ACTION',
+        'Choice "select_option" actionId must be a non-empty string.',
+      );
+    }
 
     const action: ChoiceActionV1 = {
       type: 'select_option',
@@ -504,6 +512,7 @@ function validateChoiceAction(
       option_ids: [...rawAction['option_ids']],
       options: rawAction['options'].map(cloneChoiceOption),
       ...(rawAction['note'] !== undefined ? { note: rawAction['note'] } : {}),
+      ...(rawAction['actionId'] !== undefined ? { actionId: rawAction['actionId'].trim() } : {}),
     };
     return { ok: true, action };
   }

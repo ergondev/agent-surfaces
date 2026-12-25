@@ -24,23 +24,51 @@ import {
   AG_UI_ACTION_EVENT_NAME,
   AG_UI_PROTOCOL_ID,
   type AgUiActionDispatcher,
+  type AgUiCustomEvent,
   type AgUiParsedSurfaceAction,
   type AgUiParseResult,
 } from './types.js';
 
 export interface AgUiActionParseOptions {
-  readonly allowedToolCallIds?: ReadonlySet<string> | ((toolCallId: string) => boolean);
+  /**
+   * Host-supplied single-use trusted `toolCallId` allowlist for `TOOL_CALL_RESULT`
+   * dispatch. Every allowlisted ID is consumed on first valid dispatch in
+   * `createAgUiActionDispatcher` so an agent stream cannot replay it.
+   * Pass a `ReadonlyMap<string, string>` (`toolCallId -> surfaceId`) or a
+   * predicate `(toolCallId, surfaceId) => boolean` to bind each ID to its target
+   * surface.
+   */
+  readonly allowedToolCallIds?:
+    | ReadonlySet<string>
+    | ReadonlyMap<string, string>
+    | ((toolCallId: string, surfaceId?: string) => boolean);
+  /**
+   * Optional non-privileged listener for incoming AG-UI `CUSTOM` stream events.
+   * Incoming `CUSTOM` events from the agent stream never invoke the host user-action
+   * `adapter.dispatch(...)` handler.
+   */
+  readonly onCustomEvent?: (event: AgUiCustomEvent) => void | Promise<void>;
 }
 
 function isAllowedToolCallId(
   toolCallId: string,
   allowedToolCallIds: AgUiActionParseOptions['allowedToolCallIds'],
+  surfaceId?: string,
 ): boolean {
   if (!allowedToolCallIds) {
     return false;
   }
   if (typeof allowedToolCallIds === 'function') {
-    return allowedToolCallIds(toolCallId) === true;
+    return allowedToolCallIds(toolCallId, surfaceId) === true;
+  }
+  if (allowedToolCallIds instanceof Map) {
+    if (!allowedToolCallIds.has(toolCallId)) {
+      return false;
+    }
+    if (surfaceId !== undefined) {
+      return allowedToolCallIds.get(toolCallId) === surfaceId;
+    }
+    return true;
   }
   return allowedToolCallIds.has(toolCallId);
 }
@@ -218,9 +246,18 @@ function parseChoiceAction(
     if (note !== undefined && typeof note !== 'string') {
       return fail('INVALID_ACTION_PAYLOAD', 'select_option note must be a string');
     }
-    return note !== undefined
-      ? { type: 'select_option', surface_id: surfaceId, option_ids: [...optionIds], options, note }
-      : { type: 'select_option', surface_id: surfaceId, option_ids: [...optionIds], options };
+    const actionId = payload['actionId'];
+    if (actionId !== undefined && !isNonEmptyString(actionId)) {
+      return fail('INVALID_ACTION_PAYLOAD', 'select_option actionId must be a non-empty string');
+    }
+    return {
+      type: 'select_option',
+      surface_id: surfaceId,
+      option_ids: [...optionIds],
+      options,
+      ...(note !== undefined ? { note } : {}),
+      ...(actionId !== undefined ? { actionId } : {}),
+    };
   }
 
   if (actionType === 'compare_toggle' || actionType === 'choice.compare_toggle') {
@@ -268,7 +305,7 @@ function parseChoiceAction(
 function parseActionRecord(
   container: Record<string, unknown>,
   fallbackActionType: string | undefined,
-  eventType: 'CUSTOM' | 'TOOL_CALL_RESULT',
+  eventType: 'TOOL_CALL_RESULT',
   toolCallId: string | undefined,
   timestamp: number | undefined,
 ): AgUiParseResult {
@@ -383,7 +420,6 @@ export function parseAgUiSurfaceEvent(
 
   if (eventType === 'CUSTOM') {
     const name = event['name'];
-    const value = event['value'];
     if (!isNonEmptyString(name)) {
       return fail('MALFORMED_EVENT', 'AG-UI CUSTOM event requires a non-empty name');
     }
@@ -393,10 +429,10 @@ export function parseAgUiSurfaceEvent(
         `AG-UI CUSTOM event name must be "${AG_UI_ACTION_EVENT_NAME}"`,
       );
     }
-    if (!isAgUiPlainObject(value)) {
-      return fail('MALFORMED_EVENT', 'AG-UI CUSTOM event requires a plain object value');
-    }
-    return parseActionRecord(value, name, 'CUSTOM', undefined, timestamp);
+    return fail(
+      'UNTRUSTED_CUSTOM_EVENT',
+      'AG-UI CUSTOM events from the agent stream cannot invoke user actions',
+    );
   }
 
   if (eventType === 'TOOL_CALL_RESULT') {
@@ -409,7 +445,16 @@ export function parseAgUiSurfaceEvent(
       );
     }
     const toolCallId = rawToolCallId;
-    if (!isAllowedToolCallId(toolCallId, options?.allowedToolCallIds)) {
+    if (!options?.allowedToolCallIds) {
+      return fail(
+        'UNTRUSTED_TOOL_CALL_RESULT',
+        `AG-UI TOOL_CALL_RESULT toolCallId "${toolCallId}" is not in allowedToolCallIds`,
+      );
+    }
+    if (
+      typeof options.allowedToolCallIds !== 'function' &&
+      !isAllowedToolCallId(toolCallId, options.allowedToolCallIds)
+    ) {
       return fail(
         'UNTRUSTED_TOOL_CALL_RESULT',
         `AG-UI TOOL_CALL_RESULT toolCallId "${toolCallId}" is not in allowedToolCallIds`,
@@ -438,13 +483,23 @@ export function parseAgUiSurfaceEvent(
       );
     }
 
-    return parseActionRecord(
+    const parsed = parseActionRecord(
       parsedContent,
       undefined,
       'TOOL_CALL_RESULT',
       toolCallId,
       timestamp,
     );
+    if (!parsed.ok) {
+      return parsed;
+    }
+    if (!isAllowedToolCallId(toolCallId, options?.allowedToolCallIds, parsed.value.surfaceId)) {
+      return fail(
+        'UNTRUSTED_TOOL_CALL_RESULT',
+        `AG-UI TOOL_CALL_RESULT toolCallId "${toolCallId}" is not bound to surfaceId "${parsed.value.surfaceId}"`,
+      );
+    }
+    return parsed;
   }
 
   return fail('UNSUPPORTED_EVENT_TYPE', `Unsupported AG-UI event type "${eventType}"`);
@@ -454,15 +509,53 @@ export function createAgUiActionDispatcher(
   adapter: SurfaceHostAdapterV1<SurfaceActionEnvelopeV1<string, TriageActionV1 | ChoiceActionV1>>,
   options?: AgUiActionParseOptions,
 ): AgUiActionDispatcher {
+  const consumedToolCallIds = new Set<string>();
+
   return {
     async dispatch(event: unknown): Promise<SurfaceDispatchResultV1> {
       const parsed = parseAgUiSurfaceEvent(event, options);
       if (!parsed.ok) {
+        if (
+          parsed.error.code === 'UNTRUSTED_CUSTOM_EVENT' &&
+          options?.onCustomEvent &&
+          isAgUiPlainObject(event) &&
+          typeof event['name'] === 'string' &&
+          isAgUiPlainObject(event['value'])
+        ) {
+          const customEvent: AgUiCustomEvent = {
+            type: 'CUSTOM',
+            name: event['name'],
+            value: event['value'],
+            ...(typeof event['timestamp'] === 'number' && Number.isFinite(event['timestamp'])
+              ? { timestamp: event['timestamp'] }
+              : {}),
+          };
+          await options.onCustomEvent(customEvent);
+          return {
+            ok: false,
+            status: 'ignored',
+            error: parsed.error,
+          };
+        }
         return {
           ok: false,
           status: 'error',
           error: parsed.error,
         };
+      }
+
+      if (parsed.value.toolCallId !== undefined) {
+        if (consumedToolCallIds.has(parsed.value.toolCallId)) {
+          return {
+            ok: false,
+            status: 'error',
+            error: {
+              code: 'UNTRUSTED_TOOL_CALL_RESULT',
+              message: `AG-UI TOOL_CALL_RESULT toolCallId "${parsed.value.toolCallId}" has already been consumed`,
+            },
+          };
+        }
+        consumedToolCallIds.add(parsed.value.toolCallId);
       }
 
       const metadata: Record<string, unknown> = {
@@ -472,12 +565,18 @@ export function createAgUiActionDispatcher(
         metadata['toolCallId'] = parsed.value.toolCallId;
       }
 
+      const actionId =
+        'actionId' in parsed.value.action && typeof parsed.value.action.actionId === 'string'
+          ? parsed.value.action.actionId
+          : undefined;
+
       const envelope = createSurfaceActionEnvelope<string, TriageActionV1 | ChoiceActionV1>({
         surfaceId: parsed.value.surfaceId,
         type: `${parsed.value.kind}.${parsed.value.action.type}`,
         payload: parsed.value.action,
         source: AG_UI_PROTOCOL_ID,
         metadata,
+        ...(actionId !== undefined ? { actionId } : {}),
         ...(parsed.value.timestamp !== undefined
           ? { timestamp: new Date(parsed.value.timestamp).toISOString() }
           : {}),

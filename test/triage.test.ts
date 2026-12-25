@@ -345,6 +345,95 @@ describe('createTriageListController', () => {
       },
     ]);
   });
+
+  it('rolls back optimistic status and emits rejection notice when host rejects setStatus (F1)', async () => {
+    const stateStore = createMemoryStateStore<TriageListStateV1>();
+    const notices: unknown[] = [];
+    const adapter: SurfaceHostAdapterV1<TriageActionV1, TriageListStateV1> = {
+      dispatch: vi.fn(() => ({
+        ok: false,
+        status: 'error' as const,
+        error: { code: 'FORBIDDEN', message: 'Not permitted' },
+      })),
+    };
+
+    const controller = createTriageListController({
+      surfaceId: 'triage-f1',
+      items: sampleItems,
+      adapter,
+      stateStore,
+      onStatusRejection: (notice) => notices.push(notice),
+    });
+
+    const result = await controller.setStatus('item-1', 'fixed');
+    expect(result?.ok).toBe(false);
+    expect(controller.getItem('item-1')?.status).toBe('open');
+    expect(controller.getState().statusOverrides).toEqual({});
+    expect(stateStore.loadState('triage-f1')?.statusOverrides).toBeUndefined();
+    expect(notices).toEqual([
+      expect.objectContaining({
+        itemId: 'item-1',
+        attemptedStatus: 'fixed',
+        revertedStatus: 'open',
+        message: 'Not permitted',
+      }),
+    ]);
+
+    // Thrown error also rolls back and emits notice.
+    const throwingController = createTriageListController({
+      surfaceId: 'triage-f1-throw',
+      items: sampleItems,
+      adapter: {
+        dispatch: async () => {
+          throw new Error('Network down');
+        },
+      },
+      stateStore,
+      onStatusRejection: (notice) => notices.push(notice),
+    });
+
+    await expect(throwingController.setStatus('item-2', 'parked')).rejects.toThrow(
+      'Network down',
+    );
+    expect(throwingController.getItem('item-2')?.status).toBe('needs_decision');
+    expect(throwingController.getState().statusOverrides).toEqual({});
+    expect(stateStore.loadState('triage-f1-throw')?.statusOverrides).toBeUndefined();
+  });
+
+  it('clears optimistic status overrides when server data confirms or supersedes state (F2)', async () => {
+    const stateStore = createMemoryStateStore<TriageListStateV1>();
+    const controller = createTriageListController({
+      surfaceId: 'triage-f2',
+      items: sampleItems,
+      adapter: { dispatch: () => ({ ok: true, status: 'accepted' }) },
+      stateStore,
+    });
+
+    await controller.setStatus('item-1', 'in_progress');
+    await controller.setStatus('item-2', 'fixed');
+    expect(controller.getState().statusOverrides).toEqual({
+      'item-1': 'in_progress',
+      'item-2': 'fixed',
+    });
+
+    // Server sends unchanged statuses: overrides remain pending.
+    controller.setItems(sampleItems);
+    expect(controller.getState().statusOverrides).toEqual({
+      'item-1': 'in_progress',
+      'item-2': 'fixed',
+    });
+
+    // Server confirms item-1 as in_progress and supersedes item-2 with parked.
+    controller.setItems([
+      { ...sampleItems[0]!, status: 'in_progress' },
+      { ...sampleItems[1]!, status: 'parked' },
+      sampleItems[2]!,
+    ]);
+    expect(controller.getState().statusOverrides).toEqual({});
+    expect(controller.getItem('item-1')?.status).toBe('in_progress');
+    expect(controller.getItem('item-2')?.status).toBe('parked');
+    expect(stateStore.loadState('triage-f2')?.statusOverrides).toEqual({});
+  });
 });
 
 describe('renderTriageListHtml & getTriageListCss', () => {
@@ -399,10 +488,36 @@ describe('renderTriageListHtml & getTriageListCss', () => {
     expect(html).toContain('&lt;script&gt;alert(&quot;xss&quot;)&lt;/script&gt;');
     expect(html).toContain('&lt;svg onload=alert(1)&gt;Title&lt;/svg&gt;');
     expect(html).toContain('href="https://example.org/evidence/1"');
-    expect(html).toContain('src="https://example.org/evidence/1.png"');
+    // S3: external agent images are blocked by default until host allowlists the origin.
+    expect(html).not.toContain('src="https://example.org/evidence/1.png"');
+    expect(html).toContain('data-as-image-blocked="true"');
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain('as-triage-status--needs-decision');
     expect(html).toContain('Action now (1)');
+
+    const htmlAllowlisted = renderTriageListHtml({
+      items: [
+        {
+          id: 'img-1',
+          title: 'Image test',
+          status: 'open',
+          evidence: [
+            {
+              label: 'Allowed shot',
+              image_url: 'https://example.org/evidence/1.png',
+            },
+            {
+              label: 'Other host shot',
+              image_url: 'https://other.example/leak.png',
+            },
+          ],
+        },
+      ],
+      allowedImageOrigins: ['https://example.org'],
+    });
+    expect(htmlAllowlisted).toContain('src="https://example.org/evidence/1.png"');
+    expect(htmlAllowlisted).not.toContain('https://other.example/leak.png');
+    expect(htmlAllowlisted).toContain('Image blocked: Other host shot');
   });
 
   it('renders hairline dividers between groups and omits collapsed group rows', () => {
@@ -440,17 +555,29 @@ describe('renderTriageListHtml & getTriageListCss', () => {
     expect(css).not.toContain('t3.widget.v1');
   });
 
-  it('sanitizes invalid severity and status values against XSS payloads', () => {
+  it('preserves unknown status as raw escaped text with diagnostic and sanitizes invalid severity (F4)', () => {
     const payload = '"><img src=x onerror=alert(1)>';
-    const normalized = normalizeTriageItem({
-      id: 'xss-enum',
-      title: 'Enum XSS',
-      status: payload as TriageItemV1['status'],
-      severity: payload as NonNullable<TriageItemV1['severity']>,
-    });
+    const diagnostics: unknown[] = [];
+    const normalized = normalizeTriageItem(
+      {
+        id: 'xss-enum',
+        title: 'Enum XSS',
+        status: payload as TriageItemV1['status'],
+        severity: payload as NonNullable<TriageItemV1['severity']>,
+      },
+      { onDiagnostic: (d) => diagnostics.push(d) },
+    );
 
-    expect(normalized.status).toBe('open');
+    expect(normalized.status).toBe(payload);
+    expect(normalized.raw_status).toBe(payload);
     expect(normalized.severity).toBeUndefined();
+    expect(diagnostics).toEqual([
+      expect.objectContaining({
+        code: 'UNKNOWN_STATUS',
+        itemId: 'xss-enum',
+        rawStatus: payload,
+      }),
+    ]);
 
     const html = renderTriageListHtml({
       items: [
@@ -467,11 +594,13 @@ describe('renderTriageListHtml & getTriageListCss', () => {
           ],
         },
       ],
+      allowedImageOrigins: ['https://example.org'],
     });
 
     expect(html).not.toContain('<img src=x');
-    expect(html).not.toContain('onerror=');
-    expect(html).toContain('data-as-status="open"');
+    expect(html).toContain('as-triage-status--unknown');
+    expect(html).toContain('data-as-status="&quot;&gt;&lt;img src=x onerror=alert(1)&gt;"');
+    expect(html).toContain('>&quot;&gt;&lt;img src=x onerror=alert(1)&gt;</span>');
     expect(html).toContain('referrerpolicy="no-referrer"');
   });
 
