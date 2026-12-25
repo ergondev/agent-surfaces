@@ -48,7 +48,9 @@ Run `pnpm tokens:generate` after editing `tokens/` and `pnpm tokens:check` to ve
 
 ## Catalogue
 
-`catalogue/` is a static page with every token, all 28 primitives and the large surfaces at their real size: a workspace, a thread with its composer, an editable text, a triage list and a choice. The primitives, the approval and the editable text are surface documents that run on the core of this package.
+`catalogue/` is a static page that opens with a complete agent UI at its real size: the threads, a live conversation with its composer, and a page that several people share. Findings to triage, a choice, an editable draft and the numbers of a test stand inside the conversation, and an approval stands in the composer. A person can use each of them there, while the agent goes on. After that come the foundations and a reference of all 28 primitives.
+
+The primitives, the approval and the draft are surface documents that run on the core of this package. The triage list and the choice run on its controllers.
 
 ```bash
 pnpm catalogue:dev      # work on it
@@ -56,7 +58,7 @@ pnpm catalogue:build    # write the static site to catalogue/dist
 pnpm catalogue:preview  # look at the built site
 ```
 
-There are two layouts. **Studio** shows one page with the list of pages, a live canvas, and the tokens and props that you can change. **Docs** is a guide with short rules, the same live examples, and code to copy.
+There are two layouts. **Studio** shows one page with the list of pages, a live canvas, and the tokens and props that you can change. The list starts with the live surfaces. The primitives are one closed line at its end, and the search finds them too. **Docs** is a guide with short rules, the same live examples, and code to copy.
 
 Five visual directions change every example. **Tonal Steps** is the default and has no borders. The other four are **Flat Typographic + Left Rail**, **Soft Luminous Inset**, **Borderless Chrome + Faint Row Dividers** and **Quiet Hairline**. A direction changes grounds, edges and lines, and never a word, a target or a focus ring.
 
