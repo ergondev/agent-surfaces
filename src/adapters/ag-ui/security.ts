@@ -1,4 +1,9 @@
-import { isSafeSurfaceUrl } from '../../core/index.js';
+import {
+  isSafeSurfaceUrl,
+  resolveSafeImageUrl,
+  type SurfaceDispatchErrorV1,
+  type SurfaceImagePolicyOptions,
+} from '../../core/index.js';
 import type {
   ChoiceAgentInfoV1,
   ChoiceArtifactV1,
@@ -25,14 +30,43 @@ import {
 
 const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 const PATCH_OP_SET = new Set<string>(AG_UI_JSON_PATCH_OPS);
+const MAX_AG_UI_NESTING_DEPTH = 128;
 const URL_FIELD_NAMES = new Set([
   'href',
   'url',
   'issue_url',
+  'issueUrl',
   'image_url',
+  'imageUrl',
   'avatar_url',
+  'avatarUrl',
   'thread_link',
+  'threadLink',
 ]);
+
+function isSafeRelativeUrl(url: string): boolean {
+  if (/[\u0000-\u001f\u007f]/.test(url) || url.includes('\\')) {
+    return false;
+  }
+  if (url.startsWith('//')) {
+    return false;
+  }
+  return url.startsWith('/') || url.startsWith('./') || url.startsWith('../');
+}
+
+function isSafeAgUiUrlValue(value: unknown): boolean {
+  if (value === null || value === undefined) {
+    return true;
+  }
+  if (typeof value !== 'string') {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return false;
+  }
+  return isSafeSurfaceUrl(trimmed) || isSafeRelativeUrl(trimmed);
+}
 
 export function isAgUiUnsafeKey(key: string): boolean {
   return UNSAFE_OBJECT_KEYS.has(key);
@@ -106,46 +140,120 @@ export function isSafeAgUiJsonPointer(path: unknown): path is string {
   return true;
 }
 
-function findUnsafeUrlInValue(
-  value: unknown,
-  currentKey?: string,
-  seen = new WeakSet<object>(),
-): string | null {
-  if (currentKey !== undefined && URL_FIELD_NAMES.has(currentKey)) {
-    if (typeof value !== 'string' || !isSafeSurfaceUrl(value.trim())) {
-      return currentKey;
+type UrlScanResult =
+  | { readonly ok: true }
+  | { readonly ok: false; readonly reason: 'UNSAFE_URL'; readonly field: string }
+  | { readonly ok: false; readonly reason: 'MAX_DEPTH_EXCEEDED' };
+
+function scanValueUrlsIterative(
+  rootValue: unknown,
+  rootKey?: string,
+): UrlScanResult {
+  const seen = new WeakSet<object>();
+  const stack: Array<{ value: unknown; key?: string; depth: number }> = [
+    rootKey !== undefined
+      ? { value: rootValue, key: rootKey, depth: 0 }
+      : { value: rootValue, depth: 0 },
+  ];
+
+  while (stack.length > 0) {
+    const current = stack.pop()!;
+    const { value, key, depth } = current;
+
+    if (depth > MAX_AG_UI_NESTING_DEPTH) {
+      return { ok: false, reason: 'MAX_DEPTH_EXCEEDED' };
     }
-    return null;
-  }
 
-  if (value === null || typeof value !== 'object') {
-    return null;
-  }
-  if (seen.has(value)) {
-    return null;
-  }
-  seen.add(value);
-
-  if (Array.isArray(value)) {
-    for (const item of value) {
-      const badKey = findUnsafeUrlInValue(item, undefined, seen);
-      if (badKey !== null) {
-        return badKey;
+    if (key !== undefined && URL_FIELD_NAMES.has(key)) {
+      if (!isSafeAgUiUrlValue(value)) {
+        return { ok: false, reason: 'UNSAFE_URL', field: key };
       }
+      continue;
     }
-    return null;
+
+    if (value === null || typeof value !== 'object') {
+      continue;
+    }
+    if (seen.has(value)) {
+      continue;
+    }
+    seen.add(value);
+
+    if (Array.isArray(value)) {
+      for (let i = value.length - 1; i >= 0; i -= 1) {
+        stack.push({ value: value[i], depth: depth + 1 });
+      }
+      continue;
+    }
+
+    const entries = Object.entries(value as Record<string, unknown>);
+    for (let i = entries.length - 1; i >= 0; i -= 1) {
+      const pair = entries[i];
+      if (!pair) {
+        continue;
+      }
+      const [entryKey, entryValue] = pair;
+      if (UNSAFE_OBJECT_KEYS.has(entryKey)) {
+        continue;
+      }
+      stack.push({ value: entryValue, key: entryKey, depth: depth + 1 });
+    }
   }
 
-  for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-    if (UNSAFE_OBJECT_KEYS.has(key)) {
-      continue;
-    }
-    if (URL_FIELD_NAMES.has(key) && entry === undefined) {
-      continue;
-    }
-    const badKey = findUnsafeUrlInValue(entry, key, seen);
-    if (badKey !== null) {
-      return badKey;
+  return { ok: true };
+}
+
+/**
+ * Post-patch state validator: iteratively inspects a materialized AG-UI state
+ * tree to ensure no URL field holds an unsafe URL and nesting depth is bounded.
+ */
+export function validateAgUiStateUrls(
+  state: unknown,
+): { readonly ok: true } | { readonly ok: false; readonly error: SurfaceDispatchErrorV1 } {
+  const scan = scanValueUrlsIterative(state);
+  if (scan.ok) {
+    return { ok: true };
+  }
+  if (scan.reason === 'MAX_DEPTH_EXCEEDED') {
+    return {
+      ok: false,
+      error: {
+        code: 'UNSAFE_PAYLOAD',
+        message: `AG-UI state exceeds maximum nesting depth of ${MAX_AG_UI_NESTING_DEPTH}`,
+      },
+    };
+  }
+  return {
+    ok: false,
+    error: {
+      code: 'UNSAFE_URL',
+      message: `AG-UI state URL field "${scan.field}" contains an unsafe URL`,
+    },
+  };
+}
+
+const URL_CONTAINER_FIELD_NAMES = new Set<string>([
+  'items',
+  'options',
+  'evidence',
+  'external_ref',
+  'externalRef',
+  'agent',
+  'artifacts',
+]);
+
+function pathTargetsUrlField(path: string): string | null {
+  if (path === '' || path === '/') {
+    return '/';
+  }
+  const rawSegments = path.slice(1).split('/');
+  const segments = rawSegments.map(unescapeJsonPointerSegment);
+  if (segments[0] === 'surfaces' && segments.length <= 2) {
+    return path;
+  }
+  for (const segment of segments) {
+    if (URL_FIELD_NAMES.has(segment) || URL_CONTAINER_FIELD_NAMES.has(segment)) {
+      return segment;
     }
   }
   return null;
@@ -224,6 +332,16 @@ export function validateAgUiStateDelta(
           },
         };
       }
+      const targetUrlField = pathTargetsUrlField(path);
+      if (targetUrlField !== null) {
+        return {
+          ok: false,
+          error: {
+            code: 'UNSAFE_URL',
+            message: `JSON Patch ${op} cannot target URL field "${targetUrlField}"`,
+          },
+        };
+      }
     } else if (from !== undefined && !isSafeAgUiJsonPointer(from)) {
       return {
         ok: false,
@@ -237,16 +355,25 @@ export function validateAgUiStateDelta(
     if ((op === 'add' || op === 'replace') && Object.prototype.hasOwnProperty.call(rawOp, 'value')) {
       const lastRawSegment = path.slice(path.lastIndexOf('/') + 1);
       const lastSegment = unescapeJsonPointerSegment(lastRawSegment);
-      const unsafeUrlField = findUnsafeUrlInValue(
+      const scan = scanValueUrlsIterative(
         rawOp['value'],
         URL_FIELD_NAMES.has(lastSegment) ? lastSegment : undefined,
       );
-      if (unsafeUrlField !== null) {
+      if (!scan.ok) {
+        if (scan.reason === 'MAX_DEPTH_EXCEEDED') {
+          return {
+            ok: false,
+            error: {
+              code: 'UNSAFE_PAYLOAD',
+              message: `JSON Patch ${op} value exceeds maximum nesting depth of ${MAX_AG_UI_NESTING_DEPTH}`,
+            },
+          };
+        }
         return {
           ok: false,
           error: {
             code: 'UNSAFE_URL',
-            message: `JSON Patch ${op} targeting URL field "${unsafeUrlField}" contains an unsafe URL`,
+            message: `JSON Patch ${op} targeting URL field "${scan.field}" contains an unsafe URL`,
           },
         };
       }
@@ -315,7 +442,10 @@ export function sanitizeAgUiOptionalUrl(url: unknown): string | undefined {
   return trimmed;
 }
 
-export function sanitizeAgUiChoiceOption(option: ChoiceOptionV1): ChoiceOptionV1 {
+export function sanitizeAgUiChoiceOption(
+  option: ChoiceOptionV1,
+  imagePolicy?: SurfaceImagePolicyOptions,
+): ChoiceOptionV1 {
   const clean: ChoiceOptionV1 = {
     id: option.id,
     label: option.label,
@@ -331,8 +461,8 @@ export function sanitizeAgUiChoiceOption(option: ChoiceOptionV1): ChoiceOptionV1
     if (option.agent.role !== undefined) {
       cleanAgent.role = option.agent.role;
     }
-    const safeAvatar = sanitizeAgUiOptionalUrl(option.agent.avatar_url);
-    if (safeAvatar !== undefined) {
+    const safeAvatar = resolveSafeImageUrl(option.agent.avatar_url, imagePolicy);
+    if (safeAvatar !== null) {
       cleanAgent.avatar_url = safeAvatar;
     }
     clean.agent = cleanAgent;
@@ -435,6 +565,14 @@ export function sanitizeAgUiChoiceState(
   if (typeof state?.committed === 'boolean') {
     result.committed = state.committed;
   }
+  if (Array.isArray(state?.committedOptionIds)) {
+    result.committedOptionIds = state.committedOptionIds.filter(
+      (id): id is string => typeof id === 'string' && id.length > 0,
+    );
+  }
+  if (typeof state?.committedNote === 'string') {
+    result.committedNote = state.committedNote;
+  }
 
   return result;
 }
@@ -452,7 +590,7 @@ export function parseAndSanitizeAgUiTriageItem(value: unknown): TriageItemV1 | n
   if (typeof title !== 'string' || title.trim().length === 0) {
     return null;
   }
-  if (!isTriageStatus(status)) {
+  if (typeof status !== 'string' || status.trim().length === 0) {
     return null;
   }
 
@@ -474,7 +612,7 @@ export function parseAndSanitizeAgUiTriageItem(value: unknown): TriageItemV1 | n
   } = {
     id,
     title,
-    status,
+    status: status as TriageStatusV1,
   };
 
   if (isAgUiPlainObject(value['external_ref'])) {

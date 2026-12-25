@@ -1,4 +1,8 @@
 import {
+  resolveSafeImageUrl,
+  type SurfaceImagePolicyOptions,
+} from '../../core/index.js';
+import {
   CHOICE_SURFACE_SCHEMA_ID,
   isChoiceSurfaceSpecV1,
   type ChoiceSurfaceSpecV1,
@@ -36,6 +40,30 @@ function assertSafeSurfaceId(surfaceId: string): string {
   return trimmed;
 }
 
+function applyImagePolicyToTriageItem(
+  item: TriageItemV1,
+  imagePolicy?: SurfaceImagePolicyOptions,
+): TriageItemV1 {
+  if (!item.evidence) {
+    return item;
+  }
+  const filteredEvidence = item.evidence.map((entry) => {
+    if (entry.image_url === undefined) {
+      return entry;
+    }
+    const safeImageUrl = resolveSafeImageUrl(entry.image_url, imagePolicy);
+    if (safeImageUrl !== null) {
+      return safeImageUrl === entry.image_url ? entry : { ...entry, image_url: safeImageUrl };
+    }
+    const { image_url: _dropped, ...rest } = entry;
+    return rest;
+  });
+  return {
+    ...item,
+    evidence: filteredEvidence,
+  };
+}
+
 export function toA2uiTriageMessages(
   surfaceId: string,
   items: readonly TriageItemV1[],
@@ -44,7 +72,9 @@ export function toA2uiTriageMessages(
   const safeSurfaceId = assertSafeSurfaceId(surfaceId);
   const rootId = options?.rootId?.trim() || 'root';
   const catalogId = options?.catalogId?.trim() || A2UI_CATALOG_ID;
-  const normalizedItems = items.map((item) => normalizeTriageItem(item));
+  const normalizedItems = items.map((item) =>
+    applyImagePolicyToTriageItem(normalizeTriageItem(item), options),
+  );
   const cleanState = sanitizeTriageState(options?.state);
 
   const itemComponentIds: string[] = [];
@@ -163,7 +193,9 @@ export function toA2uiChoiceMessages(
   const safeSurfaceId = assertSafeSurfaceId(spec.surface_id);
   const rootId = options?.rootId?.trim() || 'root';
   const catalogId = options?.catalogId?.trim() || A2UI_CATALOG_ID;
-  const sanitizedOptions = spec.options.map((option) => sanitizeChoiceOption(option));
+  const sanitizedOptions = spec.options.map((option) =>
+    sanitizeChoiceOption(option, options),
+  );
   const cleanState = sanitizeChoiceState(options?.state);
   const selectionMode = spec.selection_mode ?? 'single';
   const allowCustomNote = spec.allow_custom_note ?? false;

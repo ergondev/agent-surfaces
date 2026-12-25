@@ -83,12 +83,64 @@ export interface SurfaceHostAdapterV1<
 const SAFE_SURFACE_URL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:']);
 const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
+interface ParsedUrlLike {
+  readonly protocol: string;
+  readonly origin: string;
+  readonly hostname: string;
+  readonly pathname: string;
+  readonly search: string;
+  readonly hash: string;
+  readonly username: string;
+  readonly password: string;
+  readonly href: string;
+}
+
+interface UrlConstructorLike {
+  new (input: string): ParsedUrlLike;
+}
+
+function parseRuntimeUrl(input: string): ParsedUrlLike | null {
+  const UrlCtor = (globalThis as { URL?: UrlConstructorLike }).URL;
+  if (typeof UrlCtor !== 'function') {
+    return null;
+  }
+  try {
+    return new UrlCtor(input);
+  } catch {
+    return null;
+  }
+}
+
+function parseSafeHttpUrl(url: string): ParsedUrlLike | null {
+  if (typeof url !== 'string') {
+    return null;
+  }
+  if (/[\u0000-\u001f\u007f]/.test(url) || url.includes('\\')) {
+    return null;
+  }
+  const trimmed = url.trim();
+  if (!trimmed) {
+    return null;
+  }
+  const parsed = parseRuntimeUrl(trimmed);
+  if (!parsed) {
+    return null;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+    return null;
+  }
+  if (!parsed.hostname || parsed.username.length > 0 || parsed.password.length > 0) {
+    return null;
+  }
+  return parsed;
+}
+
 export function isSafeSurfaceUrl(url: string): boolean {
   if (typeof url !== 'string') {
     return false;
   }
 
-  if (/[\u0000-\u001f\u007f]/.test(url)) {
+  if (/[\u0000-\u001f\u007f]/.test(url) || url.includes('\\')) {
     return false;
   }
 
@@ -97,26 +149,26 @@ export function isSafeSurfaceUrl(url: string): boolean {
     return false;
   }
 
-  const match = /^([a-zA-Z][a-zA-Z0-9+.-]*):/.exec(trimmed);
-  if (!match || !match[1]) {
+  const parsed = parseRuntimeUrl(trimmed);
+  if (!parsed) {
     return false;
   }
 
-  const protocol = `${match[1].toLowerCase()}:`;
-  if (!SAFE_SURFACE_URL_PROTOCOLS.has(protocol)) {
+  if (!SAFE_SURFACE_URL_PROTOCOLS.has(parsed.protocol)) {
     return false;
   }
 
-  if (protocol === 'http:' || protocol === 'https:') {
-    return /^https?:\/\/[^/\s]+/i.test(trimmed);
+  if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+    return parsed.hostname.length > 0;
   }
 
-  return trimmed.length > protocol.length;
+  return trimmed.length > parsed.protocol.length;
 }
 
 export interface SurfaceImagePolicyOptions {
   /**
-   * Optional allowlist of permitted image origins (e.g. `https://assets.example.org`).
+   * Optional allowlist of permitted image origins (e.g. `https://assets.example.org`)
+   * or origin + path prefixes (e.g. `https://assets.example.org/team-a/`).
    * When omitted (and `resolveImageUrl` is omitted), external agent image URLs are
    * blocked by default and render safe fallback text instead.
    */
@@ -129,28 +181,8 @@ export interface SurfaceImagePolicyOptions {
   readonly resolveImageUrl?: (url: string) => string | boolean | null | undefined;
 }
 
-function extractHttpOrigin(url: string): string | null {
-  const match = /^(https?):\/\/([^/?#\s]+)/i.exec(url);
-  if (!match || !match[1] || !match[2]) {
-    return null;
-  }
-  const scheme = match[1].toLowerCase();
-  const authority = match[2].toLowerCase();
-  const atIndex = authority.lastIndexOf('@');
-  const hostPort = atIndex >= 0 ? authority.slice(atIndex + 1) : authority;
-  if (!hostPort) {
-    return null;
-  }
-  const normalizedHostPort =
-    (scheme === 'https' && hostPort.endsWith(':443')) ||
-    (scheme === 'http' && hostPort.endsWith(':80'))
-      ? hostPort.slice(0, hostPort.lastIndexOf(':'))
-      : hostPort;
-  return `${scheme}://${normalizedHostPort}`;
-}
-
-function matchesAllowedImageOrigin(
-  origin: string,
+function matchesAllowedImageEntry(
+  candidate: ParsedUrlLike,
   allowedOrigins: readonly string[] | ReadonlySet<string>,
 ): boolean {
   const entries =
@@ -159,12 +191,27 @@ function matchesAllowedImageOrigin(
     if (typeof entry !== 'string') {
       continue;
     }
-    const trimmed = entry.trim();
-    if (!trimmed) {
+    const allowed = parseSafeHttpUrl(entry);
+    if (!allowed) {
       continue;
     }
-    const allowedOrigin = extractHttpOrigin(trimmed);
-    if (allowedOrigin === origin) {
+    if (allowed.search.length > 0 || allowed.hash.length > 0) {
+      continue;
+    }
+    if (allowed.origin !== candidate.origin) {
+      continue;
+    }
+    if (allowed.pathname === '/') {
+      return true;
+    }
+    if (allowed.pathname.endsWith('/')) {
+      if (candidate.pathname.startsWith(allowed.pathname)) {
+        return true;
+      }
+    } else if (
+      candidate.pathname === allowed.pathname ||
+      candidate.pathname.startsWith(`${allowed.pathname}/`)
+    ) {
       return true;
     }
   }
@@ -174,7 +221,8 @@ function matchesAllowedImageOrigin(
 /**
  * Validates and resolves an agent-supplied image URL against the host policy.
  * Defaults to blocking all external image URLs when no host allowlist or resolver
- * is configured.
+ * is configured. Rejects backslashes and URL userinfo (`user:pass@host`) and
+ * returns the canonical parsed `.href`.
  */
 export function resolveSafeImageUrl(
   url: string | undefined,
@@ -183,8 +231,8 @@ export function resolveSafeImageUrl(
   if (typeof url !== 'string') {
     return null;
   }
-  const trimmed = url.trim();
-  if (!trimmed || !isSafeSurfaceUrl(trimmed)) {
+  const parsed = parseSafeHttpUrl(url);
+  if (!parsed) {
     return null;
   }
   if (!options) {
@@ -192,26 +240,20 @@ export function resolveSafeImageUrl(
   }
 
   if (options.resolveImageUrl) {
-    const resolved = options.resolveImageUrl(trimmed);
+    const resolved = options.resolveImageUrl(parsed.href);
     if (resolved === true) {
-      return trimmed;
+      return parsed.href;
     }
     if (typeof resolved === 'string') {
-      const resolvedTrimmed = resolved.trim();
-      return resolvedTrimmed && isSafeSurfaceUrl(resolvedTrimmed)
-        ? resolvedTrimmed
-        : null;
+      const resolvedParsed = parseSafeHttpUrl(resolved);
+      return resolvedParsed ? resolvedParsed.href : null;
     }
     return null;
   }
 
   if (options.allowedImageOrigins) {
-    const origin = extractHttpOrigin(trimmed);
-    if (!origin) {
-      return null;
-    }
-    return matchesAllowedImageOrigin(origin, options.allowedImageOrigins)
-      ? trimmed
+    return matchesAllowedImageEntry(parsed, options.allowedImageOrigins)
+      ? parsed.href
       : null;
   }
 
