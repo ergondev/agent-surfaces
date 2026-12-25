@@ -12,17 +12,10 @@ fn run_case(c: &Value) -> Vec<(String, &'static str)> {
     let list = |k: &str| c[k].as_array().expect("array field").as_slice();
     let result = match c["kind"].as_str().expect("kind") {
         "reduce" => {
-            let events: Vec<core::Event> =
-                serde_json::from_value(c["events"].clone()).expect("events");
+            let events: Vec<core::Event> = serde_json::from_value(c["events"].clone()).expect("events");
             let mut state = core::initial();
-            let effects: Vec<core::Effect> = events
-                .into_iter()
-                .flat_map(|e| core::reduce(&mut state, e))
-                .collect();
-            return vec![
-                (canonical(&core::view(&state)), "view"),
-                (canonical(&json!(effects)), "effects"),
-            ];
+            let effects: Vec<core::Effect> = events.into_iter().flat_map(|e| core::reduce(&mut state, e)).collect();
+            return vec![(canonical(&core::view(&state)), "view"), (canonical(&json!(effects)), "effects")];
         }
         "resolve" => surface::resolve(&c["doc"], &c["view"], &c["options"]),
         "press" => surface::press(list("actions"), &c["event"], &c["surfaceId"], &c["page"]),
@@ -50,13 +43,7 @@ fn assert_vector_file(name: &str) {
         }
     }
 
-    assert!(
-        diffs.is_empty(),
-        "{name}: {} diffs out of {} cases:\n{}",
-        diffs.len(),
-        cases.len(),
-        diffs.join("\n")
-    );
+    assert!(diffs.is_empty(), "{name}: {} diffs out of {} cases:\n{}", diffs.len(), cases.len(), diffs.join("\n"));
 }
 
 #[test]

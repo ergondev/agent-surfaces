@@ -427,4 +427,293 @@ describe('PR #10 security, parity, and hygiene regressions', () => {
     }
     expect(s.own['items']!.edits.length).toBeLessThanOrEqual(MAX_OWN_EDITS);
   });
+
+  it('R2-H1: handles internal pointers and event values at depths 63, 64, and 65 without throwing', () => {
+    const nest = (n: number, leaf: any) => {
+      let v = leaf;
+      for (let i = 0; i < n; i++) v = { a: v };
+      return v;
+    };
+    const lim = { depth: 32, nodes: 2000, rows: 100, work: 200000 };
+    const reg = { text: [1], card: [1], button: [1] };
+    const mk = (nodes: Record<string, any>, extra: Record<string, any> = {}) => ({
+      schema: 'agent-surfaces.surface.v1',
+      id: 's',
+      root: 'r',
+      nodes,
+      ...extra,
+    });
+
+    for (const depth of [63, 64, 65]) {
+      // P1: $bind at deep props with pending write
+      expect(() =>
+        resolve(
+          mk({ r: { type: 'text', props: nest(depth, { $bind: '/i/x' }) } }, { sources: { i: { source: 'i' } } }),
+          { data: { i: { x: 1 } }, pending: [{ target: 'i', paths: ['/x'], status: 'queued' }] },
+          { registry: reg, limits: lim },
+        ),
+      ).not.toThrow();
+
+      // P2: $msg at deep props with template
+      expect(() =>
+        resolve(
+          mk({ r: { type: 'card', props: nest(depth, { $msg: 'm' }) } }),
+          { data: {} },
+          { registry: reg, limits: lim, templates: { 'card@1': { roots: { card: 'b' }, nodes: { b: { type: 'text' } } } } },
+        ),
+      ).not.toThrow();
+
+      // P3: $event at deep payload + press
+      const r3 = resolve(
+        mk({ r: { type: 'button', on: { press: { type: 'pay', payload: nest(depth, { $event: '/value' }) } } } }),
+        { data: {} },
+        { registry: reg, limits: lim, actions: ['pay'] },
+      );
+      expect(press(r3.tree!.on!['press']!, { value: 1, actionId: 'a', time: '' }, 's', {}).events).toHaveLength(1);
+
+      // P4: template emit into deep payload
+      expect(() =>
+        resolve(
+          mk({ r: { type: 'card', on: { go: { type: 'pay', payload: nest(depth, { $event: '/value' }) } } } }),
+          { data: {} },
+          {
+            registry: reg,
+            limits: lim,
+            actions: ['pay'],
+            templates: { 'card@1': { roots: { card: 'b' }, nodes: { b: { type: 'button', on: { press: { emit: 'go', value: 1 } } } } } },
+          },
+        ),
+      ).not.toThrow();
+
+      // P5: template /state set with deep segments + press
+      const r5 = resolve(
+        mk({ r: { type: 'card' } }),
+        { data: {} },
+        {
+          registry: reg,
+          limits: lim,
+          templates: {
+            'card@1': {
+              roots: { card: 'b' },
+              nodes: { b: { type: 'button', on: { press: { set: { ['/state' + '/a'.repeat(depth - 1)]: 1 } } } } },
+            },
+          },
+        },
+      );
+      const on5 = r5.tree?.body?.on?.['press'];
+      if (on5) {
+        expect(press(on5, { value: 1, actionId: 'a', time: '' }, 's', { local: {} }).events).toHaveLength(1);
+      }
+
+      // P6: event.value at deep depth into payload.a
+      const r6 = resolve(
+        mk({ r: { type: 'button', on: { press: { type: 'pay', payload: { a: { $event: '/value' } } } } } }),
+        { data: {} },
+        { registry: reg, limits: lim, actions: ['pay'] },
+      );
+      expect(press(r6.tree!.on!['press']!, { value: nest(depth, 1), actionId: 'a', time: '' }, 's', {}).events).toHaveLength(1);
+    }
+  });
+
+  it('R2-M1 & R2-M2: rejects over-deep snapshots fatally and avoids per-op full-document scans', () => {
+    let deep: any = 1;
+    for (let i = 0; i < 70; i++) deep = { a: deep };
+    let s = reduce(initial(), { kind: 'open', sources: { i: { source: 'i' } }, limits: { attempts: 3 } }).state;
+    const snapRes = reduce(s, {
+      kind: 'frame',
+      alias: 'i',
+      sub: 1,
+      frame: { type: 'snapshot', epoch: 'e', seq: 1, value: { n: 0, d: deep } },
+    });
+    expect(snapRes.effects.filter((e) => e.kind === 'subscribe')).toHaveLength(0);
+    expect(snapRes.state.sources['i']?.fatal).toBe(true);
+    expect(snapRes.state.sources['i']?.error?.code).toBe('INVALID_FRAME');
+
+    // Performance regression check: 1000 ops on 20k-row doc should complete quickly
+    const big = Object.fromEntries(Array.from({ length: 20_000 }, (_, i) => [`k${i}`, { id: i }]));
+    const ops = Array.from({ length: 1000 }, (_, i) => ({ op: 'replace' as const, path: '/n', value: i }));
+    const start = performance.now();
+    const res = applyOps({ n: 0, rows: big }, ops);
+    const elapsed = performance.now() - start;
+    expect(res.ok).toBe(true);
+    expect(elapsed).toBeLessThan(200);
+  });
+
+  it('R2-M3 & R2-M4: validates malformed mutation results to unknown and normalises null optional fields', () => {
+    const base = () => {
+      let s = reduce(initial(), { kind: 'open', sources: { i: { source: 'i' } } }).state;
+      s = reduce(s, { kind: 'frame', alias: 'i', sub: 1, frame: { type: 'snapshot', epoch: 'e', seq: 1, value: {} } }).state;
+      s = reduce(s, {
+        kind: 'mutate',
+        mutation: {
+          surfaceId: 's',
+          type: 't',
+          actionId: 'a1',
+          target: 'i',
+          epoch: null as any,
+          metadata: null as any,
+          timestamp: null as any,
+          source: null as any,
+          cancel: null as any,
+        },
+      }).state;
+      return s;
+    };
+
+    for (const badResult of [
+      { ok: true, outcome: 'applied', at: { epoch: '', seq: 1 } },
+      { ok: true, outcome: 'applied', at: { epoch: 'e', seq: -5 } },
+      { ok: true, outcome: 'applied', at: { epoch: 'e', seq: '0' } },
+      { ok: true, outcome: 'applied', revision: 7 },
+      { ok: false, outcome: 'rejected', error: 'boom' },
+    ]) {
+      const r = reduce(base(), { kind: 'result', actionId: 'a1', result: badResult as any });
+      expect(r.state.pending[0]?.status).toBe('unknown');
+    }
+
+    const errState = reduce(
+      reduce(initial(), { kind: 'open', sources: { i: { source: 'i' } } }).state,
+      {
+        kind: 'frame',
+        alias: 'i',
+        sub: 1,
+        frame: { type: 'error', error: { code: 'x', message: '', retryable: null as any, details: null as any }, fatal: false },
+      },
+    ).state;
+    expect(view(errState).links['i']?.error).toEqual({ code: 'x', message: '' });
+  });
+
+  it('R2-M5 & L-a/L-b/L-d/L-e/L-f/L-g: SSE fatal EVENT_TOO_LARGE, retryAfter clamping, Worker port, $msg href, timeouts, classifyReadError', async () => {
+    // R2-M5: oversized SSE event emits fatal EVENT_TOO_LARGE (no retry loop)
+    const enc = new TextEncoder();
+    const sseFrames: SurfaceFrameV1[] = [];
+    const sseBinding = createHttpSseBinding({
+      baseUrl: 'https://x.test',
+      maxEventBytes: 128,
+      fetch: async () =>
+        new Response(
+          new ReadableStream({
+            start(c) {
+              c.enqueue(enc.encode(`data: {"type":"snapshot","epoch":"e","seq":1,"value":"${'x'.repeat(200)}"}\n\n`));
+              c.close();
+            },
+          }),
+        ),
+    });
+    await new Promise<void>((res) => {
+      sseBinding.subscribe({ source: 'i' }, (f) => {
+        sseFrames.push(f);
+        if (f.type === 'error' || f.type === 'lost') res();
+      });
+    });
+    expect(sseFrames).toHaveLength(1);
+    expect(sseFrames[0]?.type).toBe('error');
+    if (sseFrames[0]?.type === 'error') {
+      expect(sseFrames[0].fatal).toBe(true);
+      expect(sseFrames[0].error.code).toBe('EVENT_TOO_LARGE');
+    }
+
+    // L-g: SSE cap counts UTF-8 bytes, not UTF-16 code units (4-byte emoji = 4 bytes, 2 code units)
+    const multiByte = sseStream([`data: ${'😀'.repeat(10)}\n\n`]);
+    await expect(
+      (async () => {
+        for await (const _ of parseSseStream(multiByte, { maxEventBytes: 30 })) {
+          // should throw before emitting
+        }
+      })(),
+    ).rejects.toThrow(/exceeded maximum size/);
+
+    // L-a: Retry-After huge value and body frame retryAfterMs clamp to 300_000 (never 0)
+    const hugeHeaderFrames: SurfaceFrameV1[] = [];
+    const hugeHeaderBinding = createHttpSseBinding({
+      baseUrl: 'https://x.test',
+      fetch: async () => new Response('', { status: 429, headers: { 'retry-after': '1e308' } }),
+    });
+    await new Promise<void>((res) => {
+      hugeHeaderBinding.subscribe({ source: 'i' }, (f) => {
+        hugeHeaderFrames.push(f);
+        res();
+      });
+    });
+    expect(hugeHeaderFrames).toEqual([{ type: 'lost', retryAfterMs: 300_000 }]);
+
+    const hugeBodyFrames: SurfaceFrameV1[] = [];
+    const hugeBodyBinding = createHttpSseBinding({
+      baseUrl: 'https://x.test',
+      fetch: async () =>
+        new Response(sseStream(['data: {"type":"lost","retryAfterMs":99999999999000}\n\n'])),
+    });
+    await new Promise<void>((res) => {
+      hugeBodyBinding.subscribe({ source: 'i' }, (f) => {
+        hugeBodyFrames.push(f);
+        res();
+      });
+    });
+    expect(hugeBodyFrames).toEqual([{ type: 'lost', retryAfterMs: 300_000 }]);
+
+    // L-b: Worker-shaped target works without allowedOrigin/expectedSource
+    class WorkerLike extends EventTarget {
+      postMessage() {}
+      terminate() {}
+    }
+    expect(() => fromMessagePort(new WorkerLike() as any)).not.toThrow();
+
+    // L-d: href with $msg key having unsafe scheme emits unsafe_url
+    const msgHref = resolve(
+      {
+        schema: 'agent-surfaces.surface.v1',
+        id: 's',
+        root: 'l',
+        nodes: { l: { type: 'link', props: { href: { $msg: 'javascript:alert(1)' } } } },
+      },
+      { data: {} },
+      { registry: { link: [1] }, limits: { depth: 8, nodes: 100, rows: 10, work: 1000 } },
+    );
+    expect(msgHref.diagnostics.some((d) => d.code === 'unsafe_url')).toBe(true);
+    expect(msgHref.tree?.props['href']).toBeUndefined();
+
+    // L-e: non-aborting custom fetch still times out; conformance applies timeoutMs to mutate
+    const nonAborting = createHttpSseBinding({
+      baseUrl: 'https://x.test',
+      mutateTimeoutMs: 40,
+      fetch: () => new Promise(() => {}),
+    });
+    const rTimeout = await nonAborting.mutate(makeMutation('a-no-abort'));
+    expect(rTimeout.outcome).toBe('unknown');
+    expect(rTimeout.error?.code).toBe('TIMEOUT');
+
+    const report = await runBindingConformance({
+      timeoutMs: 40,
+      ref: { source: 'i' },
+      makeMutation: (a) => makeMutation(a),
+      binding: {
+        subscribe(_r, ob) {
+          ob({ type: 'snapshot', epoch: 'e', seq: 0, value: 0 });
+          return { close() {} };
+        },
+        mutate: () => new Promise(() => {}),
+      },
+    });
+    expect(report.passed).toBe(false);
+    expect(report.checks.some((c) => c.name === 'mutation-outcome' && !c.passed)).toBe(true);
+
+    // L-f: throwing classifyReadError emits lost without unhandled rejection
+    const refetchFrames: SurfaceFrameV1[] = [];
+    const refetch = createRefetchBinding({
+      read: async () => {
+        throw new Error('read boom');
+      },
+      write: async () => ({ ok: true, outcome: 'applied' }),
+      classifyReadError: () => {
+        throw new Error('classifier boom');
+      },
+    });
+    await new Promise<void>((res) => {
+      refetch.subscribe({ source: 'i' }, (f) => {
+        refetchFrames.push(f);
+        if (f.type === 'lost') res();
+      });
+    });
+    expect(refetchFrames).toEqual([{ type: 'lost' }]);
+  });
 });
