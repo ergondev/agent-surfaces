@@ -35,6 +35,17 @@ It targets interoperable agent UI protocols and reusable interaction surfaces:
 - **HTTP+SSE binding blocks redirects by default** (`redirect: 'error'`), caps SSE event buffers (1 MiB default), clamps `Retry-After` (5 minutes max), and times out mutations (including `headers()`) after 30 seconds by default.
 - **`fromMessagePort` rejects `Window`-like targets** unless both `allowedOrigin` and `expectedSource` are explicitly provided and verified on every incoming message event.
 
+## Tokens
+
+This package ships the neutral `agnostic` DTCG 2025.10 token source in `tokens/` and deterministic generated outputs in `generated/`:
+
+- TypeScript / JS: `import { AGNOSTIC_TOKENS, AGNOSTIC_TOKENS_CSS } from '@ergondev/agent-surfaces/tokens'`
+- Full CSS stylesheet (light, dark, reduced-motion, reduced-transparency, TV): `@ergondev/agent-surfaces/tokens/agnostic.css`
+- Legacy core CSS stylesheet: `@ergondev/agent-surfaces/tokens.css`
+- Native Rust, Kotlin (Jetpack Compose, package `org.ergondev.agentsurfaces.tokens`), Swift (SwiftUI), and resolved JSON: included in the published package under `generated/` (`generated/tokens.rs`, `generated/AgentSurfacesTokens.kt`, `generated/AgentSurfacesTokens.swift`, `generated/agnostic.tokens.json`).
+
+Run `pnpm tokens:generate` after editing `tokens/` and `pnpm tokens:check` to verify generated outputs are in sync.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

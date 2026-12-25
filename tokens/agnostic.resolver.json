@@ -1,0 +1,90 @@
+{
+  "$schema": "https://www.designtokens.org/schemas/2025.10/resolver.json",
+  "name": "agnostic",
+  "version": "2025.10",
+  "sets": {
+    "base": {
+      "sources": [
+        {
+          "$ref": "base.tokens.json"
+        },
+        {
+          "$ref": "extra.tokens.json"
+        }
+      ]
+    }
+  },
+  "modifiers": {
+    "mode": {
+      "default": "light",
+      "contexts": {
+        "light": [
+          {
+            "$ref": "light.tokens.json"
+          },
+          {
+            "$ref": "light.next.tokens.json"
+          }
+        ],
+        "dark": [
+          {
+            "$ref": "dark.tokens.json"
+          },
+          {
+            "$ref": "dark.next.tokens.json"
+          }
+        ]
+      }
+    },
+    "motion": {
+      "default": "normal",
+      "contexts": {
+        "normal": [],
+        "reduced": [
+          {
+            "$ref": "still.tokens.json"
+          }
+        ]
+      }
+    },
+    "transparency": {
+      "default": "normal",
+      "contexts": {
+        "normal": [],
+        "reduced": [
+          {
+            "$ref": "reduced-transparency.tokens.json"
+          }
+        ]
+      }
+    },
+    "device": {
+      "default": "near",
+      "contexts": {
+        "near": [],
+        "tv": [
+          {
+            "$ref": "tv.tokens.json"
+          }
+        ]
+      }
+    }
+  },
+  "resolutionOrder": [
+    {
+      "$ref": "#/sets/base"
+    },
+    {
+      "$ref": "#/modifiers/mode"
+    },
+    {
+      "$ref": "#/modifiers/motion"
+    },
+    {
+      "$ref": "#/modifiers/transparency"
+    },
+    {
+      "$ref": "#/modifiers/device"
+    }
+  ]
+}

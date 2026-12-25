@@ -1,0 +1,101 @@
+{
+  "size": {
+    "control": {
+      "$type": "dimension",
+      "$value": {
+        "value": 36,
+        "unit": "px"
+      }
+    },
+    "target": {
+      "$type": "dimension",
+      "$value": {
+        "value": 44,
+        "unit": "px"
+      }
+    },
+    "icon": {
+      "$type": "dimension",
+      "$value": {
+        "value": 16,
+        "unit": "px"
+      }
+    }
+  },
+  "focus": {
+    "width": {
+      "$type": "dimension",
+      "$value": {
+        "value": 3,
+        "unit": "px"
+      }
+    },
+    "distance": {
+      "$type": "dimension",
+      "$value": {
+        "value": 2,
+        "unit": "px"
+      }
+    }
+  },
+  "motion": {
+    "fast": {
+      "$type": "duration",
+      "$value": {
+        "value": 120,
+        "unit": "ms"
+      }
+    },
+    "normal": {
+      "$type": "duration",
+      "$value": {
+        "value": 200,
+        "unit": "ms"
+      }
+    },
+    "slow": {
+      "$type": "duration",
+      "$value": {
+        "value": 320,
+        "unit": "ms"
+      }
+    },
+    "skeleton-delay": {
+      "$type": "duration",
+      "$description": "Delay before showing a loading skeleton.",
+      "$value": {
+        "value": 150,
+        "unit": "ms"
+      }
+    },
+    "tool-group-fold": {
+      "$type": "duration",
+      "$description": "Delay before folding a finished tool group after its last call.",
+      "$value": {
+        "value": 450,
+        "unit": "ms"
+      }
+    },
+    "stagger-delay": {
+      "$type": "duration",
+      "$description": "Per-row delay when rows open together.",
+      "$value": {
+        "value": 20,
+        "unit": "ms"
+      }
+    },
+    "stagger-offset": {
+      "$type": "dimension",
+      "$description": "Initial vertical movement offset when rows open together.",
+      "$value": {
+        "value": 6,
+        "unit": "px"
+      }
+    }
+  },
+  "$extensions": {
+    "org.ergondev.agent-surfaces": {
+      "innerCornerRule": "outer - padding - border"
+    }
+  }
+}
