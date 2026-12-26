@@ -1,0 +1,553 @@
+// @vitest-environment happy-dom
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  validateReferenceAnchorV1,
+  type DocumentAnchorV1,
+} from '../src/contracts/reference-reply.v1.js';
+import { createDocumentPreview as createFromRoot } from '../src/index.js';
+import { DocumentPreview } from '../src/react/index.js';
+import {
+  createDocumentPreview,
+  type DocumentPreviewDiagnostic,
+  type DocumentPreviewEmission,
+  type DocumentPreviewPin,
+  type DocxStructuredDocument,
+  type PdfPageRendererAdapter,
+} from '../src/web/index.js';
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+
+async function flushMicrotasks(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+afterEach(() => {
+  document.body.innerHTML = '';
+});
+
+describe('Document preview surface (mo-t45db0)', () => {
+  it('re-exports createDocumentPreview from root, web, and react entrypoints', () => {
+    expect(createFromRoot).toBe(createDocumentPreview);
+    expect(typeof DocumentPreview).toBe('function');
+  });
+
+  describe('Markdown preview', () => {
+    const sampleMarkdown = [
+      '# Overview',
+      '',
+      'First paragraph with **bold** text.',
+      '',
+      '## Details',
+      '',
+      '- item one',
+      '- item two',
+      '',
+      '```ts',
+      'const answer = 42;',
+      '```',
+    ].join('\n');
+
+    it('renders headings, line gutters, and emits validated direct/tray anchors', () => {
+      const direct: DocumentPreviewEmission[] = [];
+      const tray: DocumentPreviewEmission[] = [];
+
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/docs/spec.md',
+          title: 'Spec',
+          content: sampleMarkdown,
+        },
+        onReplyDirect: (e) => direct.push(e),
+        onAddToTray: (e) => tray.push(e),
+      });
+      document.body.appendChild(preview.element);
+
+      const blocks = preview.element.querySelectorAll('.as-doc-md-block');
+      expect(blocks.length).toBe(5);
+      expect(blocks[0]?.getAttribute('data-as-md-heading-id')).toBe('overview');
+      expect(blocks[0]?.getAttribute('data-as-md-start-line')).toBe('1');
+      expect(blocks[0]?.querySelector('.as-doc-md-gutter')?.textContent).toBe('1');
+      expect(blocks[3]?.querySelector('.as-doc-md-gutter')?.textContent).toBe('7-8');
+
+      // Click heading block -> emit direct reply with note
+      (blocks[0] as HTMLElement).click();
+      const noteInput = preview.element.querySelector('.as-doc-note-input') as HTMLTextAreaElement;
+      noteInput.value = 'Clarify scope here';
+      (preview.element.querySelector('.as-doc-composer-actions .as-button-primary') as HTMLButtonElement).click();
+
+      expect(direct).toHaveLength(1);
+      expect(direct[0]?.noteText).toBe('Clarify scope here');
+      expect(direct[0]?.anchor.kind).toBe('document_anchor');
+      expect(direct[0]?.anchor.documentKind).toBe('markdown');
+      expect(direct[0]?.anchor.location).toEqual({
+        kind: 'markdown',
+        blockIndex: 0,
+        startLine: 1,
+        endLine: 1,
+        headingId: 'overview',
+      });
+      expect(validateReferenceAnchorV1(direct[0]?.anchor).ok).toBe(true);
+
+      // Select line range via Shift+click (paragraph -> list) -> add to tray
+      (blocks[1] as HTMLElement).click();
+      blocks[3]?.dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true }));
+      const trayBtn = Array.from(preview.element.querySelectorAll('.as-doc-composer-actions button')).find(
+        (b) => b.textContent === 'Add to tray',
+      ) as HTMLButtonElement;
+      trayBtn.click();
+
+      expect(tray).toHaveLength(1);
+      expect(tray[0]?.anchor.location).toEqual({
+        kind: 'markdown',
+        blockIndex: 1,
+        startLine: 3,
+        endLine: 8,
+      });
+      expect(validateReferenceAnchorV1(tray[0]?.anchor).ok).toBe(true);
+
+      preview.destroy();
+    });
+
+    it('renders pinned notes in margin and jumps back to heading/line location', () => {
+      const jumped: DocumentPreviewPin[] = [];
+      const pins: DocumentPreviewPin[] = [
+        {
+          id: 'pin-md-1',
+          anchor: {
+            kind: 'document_anchor',
+            documentKind: 'markdown',
+            uri: 'https://example.com/docs/spec.md',
+            quote: '## Details',
+            location: { kind: 'markdown', headingId: 'details', startLine: 5, endLine: 5 },
+          },
+          noteText: 'Expand this section',
+        },
+      ];
+
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/docs/spec.md',
+          content: sampleMarkdown,
+        },
+        pins,
+        onJumpToPin: (p) => jumped.push(p),
+      });
+      document.body.appendChild(preview.element);
+
+      const pinnedBlock = preview.element.querySelector('[data-as-md-heading-id="details"]');
+      expect(pinnedBlock?.getAttribute('data-as-doc-pinned')).toBe('true');
+
+      const pinCard = preview.element.querySelector('.as-doc-pin-card') as HTMLButtonElement;
+      expect(pinCard).not.toBeNull();
+      expect(pinCard.textContent).toContain('Expand this section');
+      pinCard.click();
+
+      expect(jumped).toHaveLength(1);
+      expect(jumped[0]?.id).toBe('pin-md-1');
+      expect(pinnedBlock?.getAttribute('data-as-doc-highlighted')).toBe('true');
+
+      preview.destroy();
+    });
+
+    it('supports keyboard selection (Enter) on blocks', () => {
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/docs/spec.md',
+          content: sampleMarkdown,
+        },
+      });
+      document.body.appendChild(preview.element);
+
+      const block = preview.element.querySelector('[data-as-md-block-index="2"]') as HTMLElement;
+      block.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(preview.getSelection()?.location).toEqual({
+        kind: 'markdown',
+        blockIndex: 2,
+        startLine: 5,
+        endLine: 5,
+        headingId: 'details',
+      });
+
+      preview.destroy();
+    });
+  });
+
+  describe('PDF preview', () => {
+    function createMockPdfAdapter(): PdfPageRendererAdapter {
+      return {
+        pageCount: 3,
+        async renderPage(pageNumber, { document: doc }) {
+          const canvas = doc.createElement('div');
+          canvas.setAttribute('data-mock-page', String(pageNumber));
+          canvas.textContent = `Rendered PDF page ${pageNumber}`;
+          return {
+            width: 800,
+            height: 1000,
+            element: canvas,
+            textRuns: [
+              {
+                text: `Summary line on page ${pageNumber}`,
+                x: 0.1,
+                y: 0.2,
+                width: 0.5,
+                height: 0.05,
+                startOffset: 0,
+                endOffset: 24,
+              },
+            ],
+          };
+        },
+      };
+    }
+
+    it('navigates pages, pins text spans, pins normalized rect regions, and jumps via overlays', async () => {
+      const direct: DocumentPreviewEmission[] = [];
+      const jumped: DocumentPreviewPin[] = [];
+      const pins: DocumentPreviewPin[] = [
+        {
+          id: 'pin-pdf-p2',
+          anchor: {
+            kind: 'document_anchor',
+            documentKind: 'pdf',
+            uri: 'https://example.com/report.pdf',
+            location: {
+              kind: 'pdf',
+              pageNumber: 2,
+              shape: { kind: 'rect', x: 0.2, y: 0.3, width: 0.4, height: 0.15 },
+            },
+          },
+          noteText: 'Check chart totals',
+        },
+      ];
+
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/report.pdf',
+          title: 'Annual Report',
+          adapter: createMockPdfAdapter(),
+        },
+        pins,
+        onReplyDirect: (e) => direct.push(e),
+        onJumpToPin: (p) => jumped.push(p),
+      });
+      document.body.appendChild(preview.element);
+      await flushMicrotasks();
+
+      expect(preview.getCurrentPage()).toBe(1);
+      expect(preview.element.querySelector('[data-mock-page="1"]')).not.toBeNull();
+      expect(preview.element.querySelectorAll('.as-doc-pdf-marker')).toHaveLength(0);
+
+      // Select text run on page 1 and emit
+      const textRun = preview.element.querySelector('.as-doc-pdf-text-run') as HTMLButtonElement;
+      expect(textRun).not.toBeNull();
+      textRun.click();
+      (preview.element.querySelector('.as-doc-composer-actions .as-button-primary') as HTMLButtonElement).click();
+
+      expect(direct).toHaveLength(1);
+      expect(direct[0]?.anchor.location).toEqual({
+        kind: 'pdf',
+        pageNumber: 1,
+        textSpan: { startOffset: 0, endOffset: 24 },
+      });
+      expect(direct[0]?.anchor.quote).toBe('Summary line on page 1');
+      expect(validateReferenceAnchorV1(direct[0]?.anchor).ok).toBe(true);
+
+      // Navigate to page 2 -> marker overlay renders
+      const nextBtn = preview.element.querySelector('[aria-label="Next page"]') as HTMLButtonElement;
+      nextBtn.click();
+      await flushMicrotasks();
+
+      expect(preview.getCurrentPage()).toBe(2);
+      expect(preview.element.querySelector('[data-mock-page="2"]')).not.toBeNull();
+      const marker = preview.element.querySelector('.as-doc-pdf-marker-rect') as HTMLButtonElement;
+      expect(marker).not.toBeNull();
+      expect(marker.style.left).toBe('20%');
+      expect(marker.style.top).toBe('30%');
+
+      // Drag a normalized rect region on stage
+      const stage = preview.element.querySelector('.as-doc-pdf-stage') as HTMLElement;
+      Object.defineProperty(stage, 'getBoundingClientRect', {
+        value: () => ({ left: 0, top: 0, width: 1000, height: 1000, right: 1000, bottom: 1000 }),
+      });
+
+      const pointerDown = new Event('pointerdown', { bubbles: true }) as PointerEvent;
+      Object.defineProperties(pointerDown, {
+        button: { value: 0 },
+        clientX: { value: 100 },
+        clientY: { value: 200 },
+      });
+      const pointerUp = new Event('pointerup', { bubbles: true }) as PointerEvent;
+      Object.defineProperties(pointerUp, {
+        button: { value: 0 },
+        clientX: { value: 450 },
+        clientY: { value: 500 },
+      });
+
+      stage.dispatchEvent(pointerDown);
+      stage.dispatchEvent(pointerUp);
+
+      const sel = preview.getSelection();
+      expect(sel?.location).toEqual({
+        kind: 'pdf',
+        pageNumber: 2,
+        shape: { kind: 'rect', x: 0.1, y: 0.2, width: 0.35, height: 0.3 },
+      });
+      expect(validateReferenceAnchorV1(sel).ok).toBe(true);
+
+      // Navigate back to page 1, then click pin in margin -> jumps back to page 2
+      (preview.element.querySelector('[aria-label="Previous page"]') as HTMLButtonElement).click();
+      await flushMicrotasks();
+      expect(preview.getCurrentPage()).toBe(1);
+
+      (preview.element.querySelector('[data-as-pin-id="pin-pdf-p2"]') as HTMLButtonElement).click();
+      await flushMicrotasks();
+      expect(preview.getCurrentPage()).toBe(2);
+      expect(jumped).toHaveLength(1);
+
+      preview.destroy();
+    });
+  });
+
+  describe('Word (.docx) preview', () => {
+    const structuredDoc: DocxStructuredDocument = {
+      sections: [
+        {
+          id: 'intro',
+          title: 'Introduction',
+          blocks: [
+            { kind: 'paragraph', text: 'Welcome to the specification.' },
+            { kind: 'paragraph', text: 'All requirements are binding.', style: 'quote' },
+            {
+              kind: 'table',
+              headers: ['Role', 'Access'],
+              rows: [['Admin', 'Read/Write'], ['Viewer', 'Read-only']],
+            },
+          ],
+        },
+      ],
+    };
+
+    it('renders structured sections, paragraphs, and tables with pinning & jump-to-location', () => {
+      const tray: DocumentPreviewEmission[] = [];
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/policy.docx',
+          title: 'Policy',
+          document: structuredDoc,
+        },
+        onAddToTray: (e) => tray.push(e),
+      });
+      document.body.appendChild(preview.element);
+
+      const paragraphs = preview.element.querySelectorAll('.as-doc-docx-paragraph');
+      expect(paragraphs).toHaveLength(2);
+      expect(preview.element.querySelectorAll('table.as-doc-docx-table td')).toHaveLength(4);
+
+      (paragraphs[1] as HTMLElement).click();
+      const trayBtn = Array.from(preview.element.querySelectorAll('.as-doc-composer-actions button')).find(
+        (b) => b.textContent === 'Add to tray',
+      ) as HTMLButtonElement;
+      trayBtn.click();
+
+      expect(tray).toHaveLength(1);
+      expect(tray[0]?.anchor.documentKind).toBe('docx');
+      expect(tray[0]?.anchor.location).toEqual({
+        kind: 'docx',
+        sectionId: 'intro',
+        paragraphIndex: 1,
+      });
+      expect(validateReferenceAnchorV1(tray[0]?.anchor).ok).toBe(true);
+
+      expect(preview.jumpToLocation({ kind: 'docx', sectionId: 'intro', paragraphIndex: 0 })).toBe(true);
+      expect(paragraphs[0]?.getAttribute('data-as-doc-highlighted')).toBe('true');
+
+      preview.destroy();
+    });
+
+    it('supports async DocxDocumentSourceAdapter extraction', async () => {
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/async.docx',
+          adapter: {
+            extract: async () => structuredDoc,
+          },
+        },
+      });
+      document.body.appendChild(preview.element);
+      await flushMicrotasks();
+
+      expect(preview.element.querySelectorAll('.as-doc-docx-paragraph')).toHaveLength(2);
+      preview.destroy();
+    });
+  });
+
+  describe('Security & contract validation', () => {
+    it.each([
+      'javascript:alert(1)',
+      'data:text/html,<script>alert(1)</script>',
+      'https:/relative-host-bypass',
+      'file:///etc/passwd',
+    ])('blocks unsafe URI %s and emits diagnostic', (unsafeUri) => {
+      const diagnostics: DocumentPreviewDiagnostic[] = [];
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: unsafeUri,
+          content: '# Should not render',
+        },
+        onDiagnostic: (d) => diagnostics.push(d),
+      });
+      document.body.appendChild(preview.element);
+
+      expect(preview.element.getAttribute('data-as-doc-error')).toBe('unsafe_url');
+      expect(preview.element.querySelector('.as-doc-md-block')).toBeNull();
+      expect(preview.element.querySelector('.as-doc-uri')?.hasAttribute('href')).toBe(false);
+      expect(diagnostics.some((d) => d.code === 'unsafe_url')).toBe(true);
+
+      preview.destroy();
+    });
+
+    it('neutralizes XSS payloads in Markdown and Word content without executing or creating script elements', () => {
+      const mdPreview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/xss.md',
+          content: 'Click [evil](javascript:alert(1)) or <img src=x onerror=alert(1)> <script>alert(2)</script>',
+        },
+      });
+      expect(mdPreview.element.querySelector('script')).toBeNull();
+      expect(mdPreview.element.querySelector('img')).toBeNull();
+      expect(mdPreview.element.querySelector('a.as-link[href^="javascript:"]')).toBeNull();
+      mdPreview.destroy();
+
+      const docxPreview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/xss.docx',
+          document: {
+            sections: [
+              {
+                id: 'sec',
+                blocks: [{ kind: 'paragraph', text: '<script>alert(1)</script>\u202Etxt' }],
+              },
+            ],
+          },
+        },
+      });
+      expect(docxPreview.element.querySelector('script')).toBeNull();
+      expect(docxPreview.element.querySelector('.as-doc-docx-paragraph')?.textContent).toContain('<script>');
+      docxPreview.destroy();
+    });
+
+    it('rejects invalid pins and non-document_anchor pins via validateReferenceAnchorV1', () => {
+      const diagnostics: DocumentPreviewDiagnostic[] = [];
+      const badAnchor = {
+        kind: 'document_anchor',
+        documentKind: 'pdf',
+        uri: 'javascript:alert(1)',
+        location: { kind: 'pdf', pageNumber: 1 },
+      } as unknown as DocumentAnchorV1;
+
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/doc.md',
+          content: '# Valid doc',
+        },
+        pins: [{ id: 'bad', anchor: badAnchor }],
+        onDiagnostic: (d) => diagnostics.push(d),
+      });
+
+      expect(preview.element.querySelectorAll('.as-doc-pin-card')).toHaveLength(0);
+      expect(diagnostics.some((d) => d.code === 'invalid_anchor')).toBe(true);
+      preview.destroy();
+    });
+  });
+
+  describe('React DocumentPreview adapter', () => {
+    it('mounts once, updates pins in place, routes callbacks via stable proxies, and cleans up', () => {
+      const host = document.createElement('div');
+      document.body.appendChild(host);
+      const root = createRoot(host);
+
+      const firstCallback = vi.fn();
+      const secondCallback = vi.fn();
+      const source = {
+        kind: 'markdown' as const,
+        uri: 'https://example.com/react.md',
+        title: 'React Doc',
+        content: '# Hello\n\nBody text.',
+      };
+
+      act(() => {
+        root.render(
+          createElement(DocumentPreview, {
+            source,
+            pins: [],
+            onReplyDirect: firstCallback,
+          }),
+        );
+      });
+
+      const mountedEl = host.querySelector('.as-doc-preview');
+      expect(mountedEl).not.toBeNull();
+
+      // Re-render with new callback & pin: must keep same root element (mount once)
+      const pin: DocumentPreviewPin = {
+        id: 'p1',
+        anchor: {
+          kind: 'document_anchor',
+          documentKind: 'markdown',
+          uri: 'https://example.com/react.md',
+          location: { kind: 'markdown', headingId: 'hello', startLine: 1, endLine: 1 },
+        },
+        noteText: 'Updated pin',
+      };
+
+      act(() => {
+        root.render(
+          createElement(DocumentPreview, {
+            source,
+            pins: [pin],
+            onReplyDirect: secondCallback,
+          }),
+        );
+      });
+
+      expect(host.querySelector('.as-doc-preview')).toBe(mountedEl);
+      expect(host.querySelectorAll('.as-doc-pin-card')).toHaveLength(1);
+
+      const block = host.querySelector('[data-as-md-heading-id="hello"]') as HTMLElement;
+      block.click();
+      (host.querySelector('.as-doc-composer-actions .as-button-primary') as HTMLButtonElement).click();
+
+      expect(firstCallback).not.toHaveBeenCalled();
+      expect(secondCallback).toHaveBeenCalledTimes(1);
+
+      act(() => {
+        root.unmount();
+      });
+      expect(host.querySelector('.as-doc-preview')).toBeNull();
+    });
+  });
+});

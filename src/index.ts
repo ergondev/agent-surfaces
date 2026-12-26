@@ -6,3 +6,26 @@ export * from './choice/index.js';
 export * from './adapters/openui/index.js';
 export * from './adapters/a2ui/index.js';
 export * from './adapters/ag-ui/index.js';
+export { createDocumentPreview } from './web/document-preview.js';
+export type {
+  DocumentPreviewController,
+  DocumentPreviewDiagnostic,
+  DocumentPreviewEmission,
+  DocumentPreviewKind,
+  DocumentPreviewOptions,
+  DocumentPreviewPin,
+  DocumentPreviewSource,
+  DocxBlock,
+  DocxDocumentSource,
+  DocxDocumentSourceAdapter,
+  DocxHeadingBlock,
+  DocxParagraphBlock,
+  DocxSection,
+  DocxStructuredDocument,
+  DocxTableBlock,
+  MarkdownDocumentSource,
+  PdfDocumentSource,
+  PdfPageRendererAdapter,
+  PdfRenderedPage,
+  PdfTextRun,
+} from './web/document-preview.js';

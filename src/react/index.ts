@@ -182,3 +182,6 @@ export type {
   WebRendererDiagnostic,
   WebRendererOptions,
 } from '../web/renderer.js';
+
+export { DocumentPreview } from './document-preview.js';
+export type { DocumentPreviewProps } from './document-preview.js';

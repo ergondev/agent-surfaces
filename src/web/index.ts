@@ -24,3 +24,27 @@ export type { ResolvedStatusMeta, StatusShape } from './statuses.js';
 
 export { ICON_PATHS, createSvgIcon, lookupIconPath } from './icons.js';
 export { renderSafeMarkdown } from './markdown.js';
+
+export { createDocumentPreview } from './document-preview.js';
+export type {
+  DocumentPreviewController,
+  DocumentPreviewDiagnostic,
+  DocumentPreviewEmission,
+  DocumentPreviewKind,
+  DocumentPreviewOptions,
+  DocumentPreviewPin,
+  DocumentPreviewSource,
+  DocxBlock,
+  DocxDocumentSource,
+  DocxDocumentSourceAdapter,
+  DocxHeadingBlock,
+  DocxParagraphBlock,
+  DocxSection,
+  DocxStructuredDocument,
+  DocxTableBlock,
+  MarkdownDocumentSource,
+  PdfDocumentSource,
+  PdfPageRendererAdapter,
+  PdfRenderedPage,
+  PdfTextRun,
+} from './document-preview.js';
