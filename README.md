@@ -49,6 +49,32 @@ This package ships the neutral `agnostic` DTCG 2025.10 token source in `tokens/`
 
 Run `pnpm tokens:generate` after editing `tokens/` and `pnpm tokens:check` to verify generated outputs are in sync.
 
+## Catalogue
+
+`catalogue/` is a static page that opens with a complete agent UI at its real size: the threads, a live conversation with its composer, and a page that several people share. Findings to triage, a choice, an editable draft and the numbers of a test stand inside the conversation, and an approval stands in the composer. A person can use each of them there, while the agent goes on. After that come the foundations and a reference of all 28 primitives.
+
+The primitives, the approval and the draft are surface documents that run on the core of this package. The triage list and the choice run on its controllers.
+
+```bash
+pnpm catalogue:dev      # work on it
+pnpm catalogue:build    # write the static site to catalogue/dist
+pnpm catalogue:preview  # look at the built site
+```
+
+There are two layouts. **Studio** shows one page with the list of pages, a live canvas, and the tokens and props that you can change. The list starts with the live surfaces. The primitives are one closed line at its end, and the search finds them too. **Docs** is a guide with short rules, the same live examples, and code to copy.
+
+Five visual directions change every example. **Tonal Steps** is the default and has no borders. The other four are **Flat Typographic + Left Rail**, **Soft Luminous Inset**, **Borderless Chrome + Faint Row Dividers** and **Quiet Hairline**. A direction changes grounds, edges and lines, and never a word, a target or a focus ring.
+
+The address holds the page and every choice, so a link shows the same view again: `/surfaces/approval?layout=docs&direction=rail&mode=light`.
+
+Each preview stands on a neutral canvas. What is inside its edge belongs to the component, and everything around it belongs to the catalogue.
+
+The built page carries its own content policy and loads nothing from another origin. The build knows no host and no product. A host sets these values from outside:
+
+- `CATALOGUE_BASE`: the path of the site, for example `/design/`. The default is `/`. The host must answer unknown paths below it with `index.html`.
+- `CATALOGUE_OVERLAY`: a JSON file with more skins (`--as-*` values only) and an optional link back to the host. A file with an unknown token, or with a CSS function in a value, stops the build.
+- `CATALOGUE_SHA`: the commit to show, when the build has no Git checkout.
+
 ## License
 
 MIT License. See [LICENSE](LICENSE).

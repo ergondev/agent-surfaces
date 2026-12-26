@@ -1,0 +1,329 @@
+/* The composite surfaces, made from the primitives. Every ground, edge and line reads a `--look-*` value, see looks.ts. */
+
+/* Two views of one thing in one place. The higher one gives the height, so a press that turns from one to the other moves nothing. */
+.same-place { display: grid; }
+.same-place > * { grid-area: 1 / 1; min-width: 0; }
+.same-place > :not([data-shown]) { visibility: hidden; }
+
+/* ---------------------------------------------------------------- the triage list */
+
+/* The ground of a row goes nearly to the edge of the object, and the box of its checkbox stands below the title. */
+.triage { --out: var(--as-space-3); display: grid; gap: var(--as-space-1); }
+.triage-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 0 var(--as-space-4); }
+/* One line for each answer of the host, so the rows below it never move. */
+.triage-says { display: flex; align-items: center; gap: var(--as-space-2); color: var(--as-text-muted); font-size: var(--as-font-size-xs); }
+.triage-says > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.triage-says[data-refused] { color: var(--as-text-primary); }
+.triage-bar {
+  display: grid;
+  grid-template-columns: var(--as-size-target) minmax(0, 1fr);
+  align-items: center;
+  min-height: var(--as-size-target);
+  margin-inline: calc(var(--out) * -1);
+  padding-inline-start: calc(var(--as-space-3) / 2);
+}
+.triage-bar .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+.triage-bulk { display: flex; align-items: center; gap: var(--as-space-2); }
+.triage-bulk > strong { margin-inline-end: var(--as-space-2); white-space: nowrap; }
+.triage-group > .as-disclosure-head { font-weight: var(--as-font-weight-regular); }
+
+.finding {
+  display: grid;
+  grid-template-columns: var(--as-size-target) minmax(0, 1fr) auto;
+  align-items: start;
+  margin-inline: calc(var(--out) * -1);
+  padding: var(--as-space-2) var(--as-space-3) var(--as-space-2) calc(var(--as-space-3) / 2);
+  border-radius: var(--look-row-radius);
+}
+.findings { display: grid; gap: 1px; }
+.findings > li + li { box-shadow: 0 -1px 0 var(--look-line); }
+.finding[data-pending] { box-shadow: var(--look-pending-edge); }
+.finding[data-picked] {
+  --look-control: color-mix(in srgb, var(--as-text-muted) 22%, transparent);
+  --look-hover: var(--look-control);
+  background: var(--look-chosen);
+  box-shadow: var(--look-chosen-edge);
+}
+#app .finding:focus-visible { outline-offset: calc(var(--as-focus-width) * -1); }
+/* The first line stands beside the box, and the target of the box is larger than the line. */
+.finding > .as-toggle { margin-block: calc((1lh - var(--as-size-target)) / 2); }
+.finding-text { display: grid; gap: 2px; }
+.finding-summary { color: var(--as-text-secondary); }
+/* The state, the weight and the place are three columns, so the eye goes straight down. */
+.finding-facts {
+  display: grid;
+  grid-template-columns: auto 12em 6.4em minmax(0, 1fr);
+  align-items: center;
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.finding[data-picked] .finding-facts { color: var(--as-text-secondary); }
+.finding-facts > code { overflow: hidden; direction: rtl; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.finding-facts .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+/* The menu looks like a part of the line. Its target has the full height, over the text around it that nobody presses. */
+.finding-facts .as-field { margin-block: calc((1lh - var(--as-size-target)) / 2); }
+.finding-facts .as-input { padding-inline: var(--as-space-2) 1.75em; background: none; box-shadow: none; color: var(--as-text-secondary); font-size: inherit; text-overflow: ellipsis; }
+.finding-facts .as-input:hover { color: var(--as-text-primary); }
+.finding-facts .as-menu > .as-icon:last-child { inset-inline-end: var(--as-space-2); }
+/* Each answer has its own column. An answer that a finding does not need leaves its place free, so no button changes its place. */
+.finding-acts { display: grid; grid-template-columns: 6em 4.5em var(--as-size-target); align-items: center; min-height: 2.25rem; margin-inline-start: var(--as-space-3); }
+.finding-acts > [data-k='approve'] { grid-column: 1; }
+.finding-acts > [data-k='defer'] { grid-column: 2; }
+.finding-acts > [data-k='talk'] { grid-column: 3; grid-row: 1; }
+.finding-acts > * { justify-self: start; }
+/* A quiet drawing with a target of 44 px. */
+:is(.finding-acts, .triage-bulk) .as-button { position: relative; min-height: 2.25rem; padding-block: 0; padding-inline: var(--as-space-3); }
+:is(.finding-acts, .triage-bulk) .as-button::after { content: ''; position: absolute; inset: calc((var(--as-size-target) - 2.25rem) / -2) 0; }
+.finding-acts .as-button[data-icon-only] { padding: 0; }
+
+/* The keys, for a person who has them. */
+.triage-keys { display: flex; flex-wrap: wrap; gap: 0 var(--as-space-4); color: var(--as-text-muted); font-size: var(--as-font-size-xs); }
+.triage-keys > span { display: inline-flex; align-items: center; gap: var(--as-space-1); }
+.triage-keys kbd { padding: 0 0.45em; border-radius: var(--as-radius-xs); background: var(--look-control); font: inherit; }
+@media (hover: none) {
+  .triage-keys { display: none; }
+}
+
+/* ---------------------------------------------------------------- the choice */
+
+.choice { display: grid; gap: var(--as-space-3); max-width: 70em; }
+.choice-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(var(--rows), auto); column-gap: var(--as-space-3); }
+.plan {
+  --look-control: var(--look-control-in);
+  --look-hover: var(--look-object-hover);
+  --here: var(--look-object-solid);
+  display: grid;
+  grid-row: span var(--rows);
+  grid-template-rows: subgrid;
+  gap: var(--as-space-2);
+  padding: var(--as-space-4);
+  border-radius: var(--look-object-radius);
+  background: var(--look-object);
+  box-shadow: var(--look-object-edge);
+}
+/* An object never lies on another object. */
+.object .plan { padding: var(--as-space-3); background: none; box-shadow: none; }
+.plan[data-picked],
+.object .plan[data-picked] { background: var(--look-chosen); box-shadow: var(--look-chosen-edge); }
+.plan-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--as-space-1) var(--as-space-2); }
+.plan-name { display: grid; align-content: start; gap: var(--as-space-1); }
+.plan-name strong { font-size: var(--as-font-size-md); }
+/* One line for each fact. The number stands at the end, so the three versions compare like a table. */
+.plan-metric { display: flex; align-items: baseline; justify-content: space-between; gap: var(--as-space-2); }
+.plan-points { display: grid; align-content: start; gap: var(--as-space-1); }
+.plan-points li { display: flex; align-items: baseline; gap: var(--as-space-2); }
+.plan-actions { display: flex; flex-wrap: wrap; align-items: end; gap: var(--as-space-1); }
+/* The button has the width of its longest word in each state, so a choice never breaks the line in another place. */
+.plan-pick::after { content: attr(data-longest); display: block; overflow: hidden; height: 0; visibility: hidden; }
+.plan-answer { align-items: end; }
+.plan-request { display: flex; flex-wrap: wrap; align-items: end; gap: var(--as-space-1); }
+.plan-request > .as-field { flex: 1 1 12em; }
+.plan-send { display: flex; gap: var(--as-space-1); }
+.plan-request .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+.plan[data-picked] .as-caption { color: var(--as-text-secondary); }
+.choice-foot { display: flex; flex-wrap: wrap; align-items: end; gap: var(--as-space-3); }
+.choice-foot > .as-field { flex-basis: 18em; }
+.choice-foot > .as-status { min-height: var(--as-size-target); }
+
+/* ---------------------------------------------------------------- a draft to change */
+
+/* One height in each view and in each state. A longer text scrolls in its own pane, so nothing below the draft moves while a person writes. */
+.editable { --body: 20em; max-width: 78em; }
+.editable .as-stack[data-direction='auto'] { height: var(--body); }
+.editable .as-stack[data-direction='auto'] > * { grid-template-rows: auto minmax(0, 1fr); min-height: 0; }
+.editable textarea.as-input { height: 100%; min-height: 0; padding: var(--as-space-3) var(--as-space-4); font-size: var(--as-font-size-sm); line-height: 1.6; resize: none; }
+.editable :is(textarea.as-input, .as-group > *) { scrollbar-width: thin; scrollbar-color: var(--as-border-strong) transparent; }
+.editable .as-group > :not(.as-heading) { overflow: hidden auto; min-height: 0; }
+/* The request stands beside the title, or on a line of its own when the feed is narrow. */
+.editable .as-text[data-tone='muted'] { flex-basis: 16em; }
+.editable .as-group { gap: var(--as-space-1); }
+.editable .as-group > .as-markdown { padding-block: var(--as-space-3); }
+.editable .as-select > .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+@media (pointer: coarse) {
+  .editable textarea.as-input { font-size: max(1rem, 1em); }
+}
+
+/* ---------------------------------------------------------------- artefacts in the feed: numbers and a picture */
+
+.results { display: grid; gap: var(--as-space-4); }
+.results-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--as-space-1) var(--as-space-4); }
+.bars { display: grid; gap: var(--as-space-3); }
+.bars-key { display: flex; flex-wrap: wrap; gap: var(--as-space-1) var(--as-space-4); color: var(--as-text-muted); font-size: var(--as-font-size-xs); }
+.bars-key > span::before { content: ''; display: inline-block; width: 0.75em; height: 0.75em; margin-inline-end: 0.5em; border-radius: 2px; background: var(--bar); }
+[data-when='before'] { --bar: color-mix(in srgb, var(--as-text-muted) 48%, transparent); }
+[data-when='after'] { --bar: var(--as-accent); }
+.bars-group { display: grid; grid-template-columns: 5em minmax(0, 1fr); align-items: center; gap: var(--as-space-3); }
+.bars-name { color: var(--as-text-secondary); font-variant-numeric: tabular-nums; }
+.bars-pair { display: grid; gap: 2px; }
+.bar-row { display: flex; align-items: center; gap: var(--as-space-2); min-height: 1.25em; }
+.bar-fill { flex: none; width: calc((100% - 7.5em) * var(--share)); min-width: 2px; height: 0.7em; border-radius: 2px; background: var(--bar); }
+.bar-value { color: var(--as-text-secondary); font-size: var(--as-font-size-xs); font-variant-numeric: tabular-nums; white-space: nowrap; }
+[data-when='after'] > .bar-value { color: var(--as-text-primary); font-weight: var(--as-font-weight-medium); }
+.picture { display: grid; gap: var(--as-space-2); }
+
+/* ---------------------------------------------------------------- the complete workspace */
+
+/* Only a small frame needs it. */
+.workspace-parts { display: none; }
+.workspace {
+  --window: clamp(calc(var(--least, 35rem) + 3rem), 100dvh - var(--around, 16rem), 64rem);
+  display: grid;
+  grid-template-columns: 14.5em minmax(0, 1fr) minmax(18em, 25%);
+  height: var(--window);
+  overflow: clip;
+  border-radius: var(--as-radius-lg);
+}
+.workspace > .thread { height: 100%; border-radius: 0; }
+.workspace :is(.side, .board) {
+  --here: var(--look-panel);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  background: var(--look-panel);
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.workspace > .side { border-inline-end: 1px solid var(--look-chrome-line); }
+.workspace > .board { border-inline-start: 1px solid var(--look-chrome-line); }
+
+.side { --look-field: var(--look-field-panel); --look-field-hover: var(--look-field-panel-hover); display: grid; align-content: start; gap: var(--as-space-3); padding: var(--as-space-4) var(--as-space-2); }
+.side > :not(section) { margin-inline: var(--as-space-2); }
+.side .as-label { position: absolute; overflow: hidden; width: 1px; height: 1px; clip-path: inset(50%); }
+.side-head { display: grid; }
+.side h4.as-heading { padding: var(--as-space-1) var(--as-space-2); }
+.side-list { display: grid; gap: 1px; }
+.side-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--as-space-2);
+  width: 100%;
+  min-height: var(--as-size-target);
+  padding: var(--as-space-2);
+  border: 0;
+  border-radius: var(--look-row-radius);
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.side-list > li + li { box-shadow: 0 -1px 0 var(--look-line); }
+.side-row:hover { background: var(--look-panel-hover); }
+.side-row[aria-current] { background: var(--look-panel-active); box-shadow: var(--look-panel-active-edge); }
+.side-row[aria-current] .as-caption { color: var(--as-text-secondary); }
+.side-row:focus-visible { outline-offset: calc(var(--as-focus-width) * -1); }
+.side-text { display: grid; line-height: var(--as-line-height-tight); gap: 2px; }
+.side-title { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.side-row:is([data-state='unseen'], [data-state='waiting'], [aria-current]) .side-title { font-weight: var(--as-font-weight-medium); }
+.side-note { display: flex; align-items: center; justify-content: space-between; gap: var(--as-space-2); }
+.side-faces { display: flex; flex: none; }
+.side-faces > .as-avatar + .as-avatar,
+.board-faces > .as-avatar + .as-avatar,
+.thread-side > .as-avatar + .as-avatar { margin-inline-start: -0.5em; }
+.thread-side { gap: 0; }
+.thread-side > .as-caption { margin-inline-end: var(--as-space-2); }
+
+.board { display: grid; align-content: start; }
+.board-head {
+  position: sticky;
+  z-index: 2;
+  inset-block-start: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  min-height: 3.25rem;
+  padding: var(--as-space-1) var(--as-space-4);
+  background: var(--look-panel);
+  box-shadow: 0 1px 0 var(--look-chrome-line);
+}
+.board-head > .as-status { overflow: hidden; color: var(--as-text-muted); font-size: var(--as-font-size-xs); white-space: nowrap; }
+.board-faces { display: flex; margin-inline-start: auto; }
+/* The start edge is free for the faces of the people who are here, so a face never covers a word. */
+.board-page { --edge: 2.25rem; display: grid; gap: var(--as-space-1); padding: var(--as-space-2) var(--as-space-5) var(--as-space-8) var(--edge); font-size: var(--as-font-size-md); }
+.board-page > .as-image { margin-block-end: var(--as-space-3); }
+.block { position: relative; }
+.block-text {
+  padding: var(--as-space-2);
+  border-radius: var(--as-radius-sm);
+  white-space: pre-wrap;
+}
+.block-text[contenteditable]:hover { background: var(--look-panel-hover); }
+.block-text[contenteditable]:focus-visible { outline-offset: 0; }
+h3.block-text { font-size: calc(var(--as-font-size-lg) * 1.2); font-weight: var(--as-font-weight-semibold); line-height: var(--as-line-height-tight); }
+.board-page h4.block-text { padding-block-start: var(--as-space-4); font-size: var(--as-font-size-md); font-weight: var(--as-font-weight-semibold); }
+/* Another person is here. A quiet ground in the colour of that person, and the face at the edge. */
+.block[data-does] > .block-text { background: color-mix(in srgb, var(--part) 13%, transparent); }
+.block[data-does='edits'] > .block-text { background: color-mix(in srgb, var(--part) 20%, transparent); }
+.block-who { position: absolute; inset-block-start: calc(var(--as-space-2) + 1px); inset-inline-end: calc(100% + var(--as-space-1)); display: grid; gap: 2px; width: max-content; }
+.caret { position: relative; display: inline-block; width: 2px; height: 1.15em; margin-inline: 1px; background: var(--part); vertical-align: text-bottom; }
+/* Below the last word, because no text stands there. */
+.caret-name {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 100%;
+  inset-inline-start: 0;
+  padding: 1px 6px;
+  border-radius: 0 var(--as-radius-xs) var(--as-radius-xs) var(--as-radius-xs);
+  background: color-mix(in srgb, var(--part) 34%, var(--look-ground));
+  color: var(--as-text-primary);
+  font-size: var(--as-font-size-xs);
+  line-height: 1.5;
+  white-space: nowrap;
+}
+.caret[data-end] > .caret-name { inset-inline: auto 0; border-radius: var(--as-radius-xs) 0 var(--as-radius-xs) var(--as-radius-xs); }
+.typing { display: inline-flex; gap: 3px; }
+.typing > i { width: 5px; height: 5px; border-radius: 50%; background: var(--part); animation: as-typing 1.2s ease-in-out infinite; }
+.typing > i:nth-child(2) { animation-delay: 0.16s; }
+.typing > i:nth-child(3) { animation-delay: 0.32s; }
+@keyframes as-typing {
+  0%, 60%, 100% { opacity: 0.35; }
+  30% { opacity: 1; }
+}
+
+/* A smaller workspace keeps all three parts, and the list of threads shows only its marks. */
+@container frame (min-width: 860px) and (max-width: 1119.98px) {
+  .workspace { grid-template-columns: 3.75rem minmax(0, 1fr) minmax(17em, 32%); }
+  .side > :not(section),
+  .side h4.as-heading,
+  .side-text { display: none; }
+  .side-row { grid-template-columns: auto; align-items: center; justify-content: center; }
+}
+/* A phone shows one part at a time. */
+@container frame (max-width: 859.98px) {
+  .workspace { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); }
+  .workspace-parts { display: block; padding: var(--as-space-1) var(--as-space-2) 0; }
+  .workspace-parts .as-options { width: 100%; }
+  .workspace-parts .as-option { flex: 1; }
+  .workspace-parts .as-option-face { justify-content: center; text-align: center; }
+  .workspace[data-shown='threads'] > :not(.side, .workspace-parts),
+  .workspace[data-shown='feed'] > :not(.thread, .workspace-parts),
+  .workspace[data-shown='page'] > :not(.board, .workspace-parts) { display: none; }
+  .workspace > :is(.side, .board) { border: 0; background: var(--look-ground); }
+  .workspace .board-head { background: var(--look-ground); }
+}
+@container as-surface (max-width: 759.98px) {
+  .finding-folder { display: none; }
+}
+/* Three versions stand side by side as long as their buttons fit. Then they stand below each other, and the facts share one row. */
+@container as-surface (max-width: 679.98px) {
+  .choice-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: var(--as-space-2); }
+  .plan { grid-row: auto; grid-template: none / repeat(3, minmax(0, 1fr)); }
+  .plan > :not(.plan-metric) { grid-column: 1 / -1; }
+  .plan-metric { display: grid; align-content: start; gap: 0; }
+}
+@container as-surface (max-width: 599.98px) {
+  /* The answers get a line of their own below the words. */
+  .finding { grid-template-columns: var(--as-size-target) minmax(0, 1fr); }
+  .finding-acts { grid-column: 2; grid-template-columns: 6em minmax(0, 1fr) var(--as-size-target); min-height: var(--as-size-target); margin-inline-start: 0; }
+  .finding-facts { grid-template-columns: auto 12em minmax(0, 1fr); }
+  .finding-facts > code { display: none; }
+  .triage-keys { display: none; }
+  .bars-group { grid-template-columns: 4em minmax(0, 1fr); }
+  /* The panes stand below each other here. The state of the draft has a line of its own, so a new button never adds one. */
+  .editable { --body: 27em; }
+  .editable .as-stack > .as-status { flex-basis: 100%; }
+}
+@media (max-width: 700px) {
+  .workspace { --window: clamp(38rem, 100dvh - 8.5rem, 52rem); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .typing > i { animation: none; }
+}

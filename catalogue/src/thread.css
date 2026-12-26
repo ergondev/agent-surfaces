@@ -1,0 +1,398 @@
+/* A thread with a busy agent, at its real size.
+
+   Why the transcript never jumps:
+   - One scroll area holds one list. A message that waits below the live reply is a normal row of that list.
+   - A free zone stands below the live reply. What comes next uses that zone first, so no row has to move.
+   - While the run reads a message, the next reply already has its line below it.
+   - A message that waits and the same message in its turn are one element with one size. Only its ground appears. */
+
+.thread {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  /* The page measures `--around`: what stands above and below the window. Where it does not, for example in the guide, a normal page head counts. */
+  height: var(--window, clamp(var(--least, 35rem), 100dvh - var(--around, var(--above, 19.5rem)), 62rem));
+  overflow: hidden;
+  /* The composer grows up with an approval. The page around the window must not take it as its fixed point, and scroll with it. */
+  overflow-anchor: none;
+  border-radius: var(--as-radius-lg);
+}
+
+.thread-head {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2) var(--as-space-4);
+  min-height: 3.25rem;
+  padding: var(--as-space-1) var(--as-space-4);
+  box-shadow: 0 1px 0 var(--look-chrome-line);
+}
+.thread-title {
+  overflow: hidden;
+  font-size: var(--as-font-size-md);
+  font-weight: var(--as-font-weight-semibold);
+  line-height: var(--as-line-height-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-head > .as-status {
+  flex: none;
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.thread-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--as-space-2);
+  margin-inline-start: auto;
+}
+/* What the other people do, beside their faces. A small panel keeps only the faces. */
+.here-now {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  margin-inline-end: var(--as-space-2);
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  white-space: nowrap;
+}
+
+.thread-scroll {
+  position: relative;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* The browser must not correct the position by itself: a jump would then hide from the meter. */
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.thread-scroll:focus-visible {
+  outline-offset: calc(var(--as-focus-width) * -1);
+}
+
+/* One axis for the text, the artefacts and the composer. `--prose` and `--breakout` come from measure.ts. */
+.thread-rows {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: var(--as-space-5);
+  padding-block: var(--as-space-5) 0;
+}
+.thread-rows > li {
+  width: var(--prose);
+  font-size: var(--as-font-size-md);
+}
+.thread-rows > .part[data-wide] {
+  width: var(--breakout);
+}
+.reply,
+.part {
+  display: grid;
+}
+.reply > * {
+  max-width: none;
+}
+.thread-rows > .part > * {
+  font-size: var(--as-font-size-sm);
+}
+
+/* ---------------------------------------------------------------- one message in the feed */
+
+.msg {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.bubble {
+  max-width: 88%;
+  padding: var(--as-space-2) var(--as-space-4);
+  border-radius: calc(var(--as-radius-lg) * 1.3);
+  background: var(--look-bubble);
+  box-shadow: var(--look-bubble-edge);
+  font-weight: var(--look-bubble-weight);
+}
+/* It waits: the same place and the same size, with a quieter ground and quieter words. */
+.msg:not([data-state='committed']) > .bubble {
+  background: var(--look-waiting);
+  box-shadow: none;
+  color: var(--as-text-secondary);
+}
+/* The line of the next reply. A message that comes now stands where it stays when that reply starts. One that waited here
+   before makes room softly, and nothing glides back later, because only this state has the transition. */
+.msg[data-state='steering'] + .msg:not([data-state='steering']) {
+  margin-block-start: calc(1lh + var(--as-space-5));
+  transition: margin-block-start var(--as-motion-fast) ease-out;
+}
+.msg-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--as-space-2);
+  max-width: 100%;
+  height: 1.5rem;
+  padding-inline: var(--as-space-2);
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  white-space: nowrap;
+}
+.msg-word {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A small drawing with a target of 44 px around it. */
+.mini {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-sm);
+  cursor: pointer;
+}
+.mini::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--as-size-target) - 1.5rem) / -2) -6px;
+}
+.mini:hover {
+  background: color-mix(in srgb, var(--as-text-muted) 22%, transparent);
+  color: var(--as-text-primary);
+}
+.mini + .mini { margin-inline-start: var(--as-space-2); }
+/* The one action with a word, because no drawing says it. */
+.mini[data-k='steer'] {
+  padding-inline: var(--as-space-2);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+}
+
+/* ---------------------------------------------------------------- the dock: the tray and the composer over the end of the feed */
+
+.thread-dock {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  display: grid;
+  /* The width follows the text size of the feed, so the text in the field stands exactly below the text above it. */
+  grid-template-columns: calc(var(--prose) + var(--as-space-8));
+  justify-content: center;
+  padding: var(--as-space-5) 0 var(--as-space-4);
+  background: linear-gradient(transparent, var(--look-ground) var(--as-space-5));
+  font-size: var(--as-font-size-md);
+  pointer-events: none;
+}
+.thread-dock > * {
+  font-size: var(--as-font-size-sm);
+  pointer-events: auto;
+}
+
+/* What waits for its own turn. It is quieter than the composer. Its start is the start of the text in the composer, so both rails are one line. */
+.tray {
+  margin-inline: var(--as-space-4);
+  padding: var(--as-space-2) var(--as-space-2) var(--as-space-1) var(--as-space-3);
+  border-radius: var(--look-tray-radius);
+  background: var(--look-tray);
+  box-shadow: var(--look-tray-edge);
+}
+.tray-head {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+/* It scrolls only when it has more than three rows. */
+.tray-list[tabindex] {
+  max-height: calc(var(--as-size-target) * 3.6);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.tray-list:focus-visible {
+  outline-offset: calc(var(--as-focus-width) * -1);
+}
+.tray-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--as-space-2);
+  height: var(--as-size-target);
+  color: var(--as-text-secondary);
+}
+.tray-row + .tray-row {
+  box-shadow: 0 -1px 0 var(--look-line);
+}
+.tray-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tray-state {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.tray-actions {
+  display: flex;
+  align-items: center;
+  min-width: 1.5rem;
+}
+
+.composer {
+  --pill: calc(var(--as-radius-lg) * 1.7);
+  --here: var(--look-pill);
+  display: grid;
+  overflow: clip;
+  border-radius: var(--pill);
+  background: var(--look-pill);
+  box-shadow: var(--look-pill-edge);
+}
+.composer:focus-within {
+  box-shadow: var(--look-pill-edge), 0 0 0 2px var(--as-border-focus);
+}
+.composer-line {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--as-space-1);
+  padding: var(--as-space-1);
+}
+.composer-line > textarea {
+  flex: 1;
+  min-height: var(--as-size-target);
+  max-height: 9rem;
+  padding: calc((var(--as-size-target) - 1lh) / 2) var(--as-space-3);
+  border: 0;
+  outline: 0;
+  background: none;
+  font-size: var(--as-font-size-md);
+  field-sizing: content;
+  resize: none;
+}
+.composer-line > textarea::placeholder {
+  color: var(--as-text-muted);
+  opacity: 1;
+}
+
+/* Two controls with a target of 44 px and a smaller drawing. */
+.way,
+.send {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: var(--as-size-target);
+  height: var(--as-size-target);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+.way > span {
+  padding: var(--as-space-1) var(--as-space-3);
+  border-radius: var(--as-radius-pill);
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+}
+.way:hover > span { background: var(--look-hover); color: var(--as-text-primary); }
+.way[aria-pressed='true'] > span { background: var(--as-accent-subtle); color: var(--as-text-primary); }
+.send > span {
+  display: grid;
+  place-items: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: var(--as-radius-pill);
+  background: var(--as-action);
+  color: var(--as-action-contrast);
+}
+.send:hover > span { background: var(--as-action-hover); }
+:is(.way, .send):focus-visible { outline: none; }
+:is(.way, .send):focus-visible > span {
+  outline: var(--as-focus-width) solid var(--as-border-focus);
+  outline-offset: 1px;
+}
+
+/* ---------------------------------------------------------------- the approval, inside the pill */
+
+.ask {
+  padding: var(--as-space-4) var(--as-space-4) var(--as-space-2);
+  border-block-end: 1px solid var(--look-chrome-line);
+}
+.ask > .as-stack {
+  padding-inline-start: var(--look-pending-pad);
+  box-shadow: var(--look-pending-edge);
+}
+.ask .as-text[data-role='heading'] { font-size: var(--as-font-size-md); }
+/* Who asks, and since when. It shares the line of the question. */
+.ask .as-text[data-tone='muted'],
+.ask .as-time { font-size: var(--as-font-size-xs); }
+.ask .as-code pre { max-height: 8rem; overflow: auto; }
+.ask .as-time { color: var(--as-text-muted); }
+.ask kbd {
+  font: inherit;
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-regular);
+  white-space: nowrap;
+}
+.ask .as-button:not([data-kind='primary']) kbd { color: var(--as-text-muted); }
+/* The answer is one quiet line. */
+.ask:not([data-state='pending'], [data-state='no-permission']) { padding-block: var(--as-space-3); }
+
+/* It is there only while the end of the live reply is out of view. It stands beside the composer, so it never covers a word. */
+.thread:not([data-away]) .latest { display: none; }
+.latest {
+  position: absolute;
+  /* `--prose` counts in the text size of the feed. */
+  font-size: var(--as-font-size-md);
+  inset-block-end: calc(var(--as-space-4) + var(--as-space-1));
+  inset-inline-end: calc((100% - var(--prose) - var(--as-space-8)) / 2 - var(--as-space-3) - var(--as-size-target));
+  display: grid;
+  place-items: center;
+  width: var(--as-size-target);
+  height: var(--as-size-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-pill);
+  background: var(--look-float);
+  box-shadow: var(--look-float-edge);
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- a narrow panel, a finger and a TV */
+
+@container as-surface (max-width: 639.98px) {
+  .here-now { display: none; }
+}
+@container as-surface (max-width: 559.98px) {
+  .thread-rows > li { width: var(--prose-narrow); }
+  .thread-rows > .part[data-wide] { width: var(--breakout-narrow); }
+  .thread-dock { grid-template-columns: calc(100cqi - var(--as-space-4)); padding-block-end: var(--as-space-2); }
+  /* The composer has the full width here, so the button stands above its end, where a line of text rarely reaches. */
+  .latest { inset-block-end: calc(100% - var(--as-space-3)); inset-inline-end: var(--as-space-2); }
+  .thread-head { padding-inline: var(--as-space-3); }
+  .ask { padding-inline: var(--as-space-3); }
+  .ask .as-button { padding-inline: var(--as-space-3); }
+  .tray { margin-inline: var(--as-space-3); }
+}
+/* No keyboard, no hint. A small panel gives the width to the three answers, and the hint stays in the title of each button. */
+@media (hover: none) {
+  .ask kbd { display: none; }
+}
+@container as-surface (max-width: 459.98px) {
+  .ask kbd { display: none; }
+}
+/* A phone gives the thread nearly all of its screen. */
+@media (max-width: 700px) {
+  .thread { height: var(--window, clamp(35rem, 100dvh - 8.5rem, 48rem)); }
+}
+@media (pointer: coarse) {
+  .composer-line > textarea { font-size: max(1rem, 1em); }
+}
+[data-as-device='tv'] .thread { height: var(--window, 60rem); }
+[data-as-device='tv'] .msg-line { height: 2.75rem; }
+[data-as-device='tv'] .send > span { width: 3.5rem; height: 3.5rem; }
+[data-as-device='tv'] .mini { min-width: 2.25rem; height: 2.25rem; }
