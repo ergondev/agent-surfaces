@@ -455,4 +455,250 @@ describe('createImageAnnotator', () => {
     });
     expect(container.querySelector('.as-annotator')).toBeNull();
   });
+
+  it('inverts full transform (zoom, rotationDeg, scaleX, scaleY) about stage centre', () => {
+    const W = 400;
+    const H = 200;
+    const cases = [
+      {},
+      { zoom: 2 },
+      { scaleX: -1 },
+      { scaleY: -1 },
+      { scaleX: 0.5 },
+      { rotationDeg: 90 },
+      { rotationDeg: 180 },
+      { rotationDeg: 15 },
+      { zoom: 1.5, rotationDeg: 90, scaleX: -1 },
+    ];
+
+    for (const transform of cases) {
+      const submitted: ImageRegionSubmission[] = [];
+      const controller = createImageAnnotator({
+        mediaId: 'm1',
+        uri: SAMPLE_URL,
+        imagePolicy: ALLOW_POLICY,
+        tool: 'pin',
+        transform,
+        onReplyDirect: (sub) => submitted.push(sub),
+      });
+      document.body.appendChild(controller.element);
+
+      const z = transform.zoom ?? 1;
+      const r = ((transform.rotationDeg ?? 0) * Math.PI) / 180;
+      const sx = transform.scaleX ?? 1;
+      const sy = transform.scaleY ?? 1;
+      const fwd = (u: number, v: number): [number, number] => {
+        const x = (u - 0.5) * W * sx;
+        const y = (v - 0.5) * H * sy;
+        return [
+          W / 2 + z * (x * Math.cos(r) - y * Math.sin(r)),
+          H / 2 + z * (x * Math.sin(r) + y * Math.cos(r)),
+        ];
+      };
+      const corners = [fwd(0, 0), fwd(1, 0), fwd(0, 1), fwd(1, 1)];
+      const xs = corners.map((p) => p[0]);
+      const ys = corners.map((p) => p[1]);
+      const left = Math.min(...xs);
+      const top = Math.min(...ys);
+      mockStageRect(controller.element, {
+        left,
+        top,
+        width: Math.max(...xs) - left,
+        height: Math.max(...ys) - top,
+      });
+
+      const svg = controller.element.querySelector('svg.as-annotator-overlay')!;
+      const [px, py] = fwd(0.25, 0.75);
+      firePointer(svg, 'pointerdown', px, py);
+      (controller.element.querySelector('.as-annotator-reply-btn') as HTMLButtonElement).click();
+
+      const shape = submitted[0]?.anchor.shape;
+      expect(shape?.kind).toBe('pin');
+      if (shape?.kind === 'pin') {
+        expect(shape.x).toBeCloseTo(0.25, 4);
+        expect(shape.y).toBeCloseTo(0.75, 4);
+      }
+      controller.destroy();
+    }
+  });
+
+  it('cancels pending shape and clears note when mediaId or uri changes', () => {
+    const submitted: ImageRegionSubmission[] = [];
+    const controller = createImageAnnotator({
+      mediaId: 'm1',
+      uri: SAMPLE_URL,
+      imagePolicy: ALLOW_POLICY,
+      tool: 'pin',
+      onReplyDirect: (sub) => submitted.push(sub),
+    });
+    document.body.appendChild(controller.element);
+    mockStageRect(controller.element, { left: 0, top: 0, width: 400, height: 200 });
+
+    const svg = controller.element.querySelector('svg.as-annotator-overlay')!;
+    const note = controller.element.querySelector('textarea.as-annotator-note') as HTMLTextAreaElement;
+    const replyBtn = controller.element.querySelector('.as-annotator-reply-btn') as HTMLButtonElement;
+
+    firePointer(svg, 'pointerdown', 100, 50);
+    note.value = 'about m1';
+    controller.update({ mediaId: 'm2', uri: 'https://cdn.example.test/other.png' });
+    expect(note.value).toBe('');
+    expect(controller.element.querySelector('.as-annotator-composer')?.hasAttribute('hidden')).toBe(true);
+    replyBtn.click();
+    expect(submitted).toHaveLength(0);
+
+    // Also cancel when only uri changes
+    firePointer(svg, 'pointerdown', 100, 50);
+    note.value = 'about url1';
+    controller.update({ uri: 'https://cdn.example.test/third.png' });
+    expect(note.value).toBe('');
+    replyBtn.click();
+    expect(submitted).toHaveLength(0);
+    controller.destroy();
+  });
+
+  it('maps letterboxed and zoomed coordinates accurately and aligns overlay to rendered image box', () => {
+    const W = 400;
+    const H = 400;
+    for (const z of [1, 2]) {
+      const submitted: ImageRegionSubmission[] = [];
+      const controller = createImageAnnotator({
+        mediaId: 'm1',
+        uri: SAMPLE_URL,
+        imagePolicy: ALLOW_POLICY,
+        tool: 'pin',
+        transform: { zoom: z },
+        onReplyDirect: (sub) => submitted.push(sub),
+      });
+      document.body.appendChild(controller.element);
+
+      const left = W / 2 - (W * z) / 2;
+      const top = H / 2 - (H * z) / 2;
+      mockStageRect(controller.element, { left, top, width: W * z, height: H * z });
+      const img = controller.element.querySelector('img') as HTMLImageElement;
+      Object.defineProperty(img, 'naturalWidth', { value: 1000 });
+      Object.defineProperty(img, 'naturalHeight', { value: 500 });
+
+      // Stage 400x400 with 2:1 image => rendered box top=100 (25%), height=200 (50%).
+      // Image point (0.5, 0.25) => unzoomed stage (200, 150).
+      const px = W / 2 + z * (200 - W / 2);
+      const py = H / 2 + z * (150 - H / 2);
+      const svg = controller.element.querySelector('svg.as-annotator-overlay') as SVGSVGElement;
+      const badges = controller.element.querySelector('.as-annotator-badges') as HTMLElement;
+      firePointer(svg, 'pointerdown', px, py);
+
+      expect(svg.style.top).toBe('25%');
+      expect(svg.style.height).toBe('50%');
+      expect(badges.style.top).toBe('25%');
+      expect(badges.style.height).toBe('50%');
+
+      const draftCircle = controller.element.querySelector('.as-annotator-layer-draft circle')!;
+      expect(draftCircle.getAttribute('cy')).toBe('250');
+
+      (controller.element.querySelector('.as-annotator-reply-btn') as HTMLButtonElement).click();
+      expect(submitted[0]?.anchor.shape).toEqual({ kind: 'pin', x: 0.5, y: 0.25 });
+      controller.destroy();
+    }
+  });
+
+  it('omits anchor.uri for host-resolved asset IDs and rejects malformed or mismatched entries', () => {
+    const submitted: ImageRegionSubmission[] = [];
+    const diagnostics: ImageAnnotatorDiagnostic[] = [];
+    const controller = createImageAnnotator({
+      mediaId: 'm1',
+      uri: 'asset:screen-1',
+      defaultLabel: '   ',
+      imagePolicy: {
+        resolveAssetUrl: () => 'https://cdn.example.test/a.png?X-Signature=abc',
+      },
+      tool: 'pin',
+      annotations: [
+        null as unknown as ImageAnnotationEntry,
+        {
+          id: 'bad-author',
+          author: { kind: 'agent', id: 'a1', label: 5 as unknown as string },
+          anchor: {
+            kind: 'image_region',
+            mediaId: 'm1',
+            shape: { kind: 'pin', x: 0.2, y: 0.2 },
+          },
+        },
+        {
+          id: 'wrong-media',
+          anchor: {
+            kind: 'image_region',
+            mediaId: 'other-media',
+            shape: { kind: 'pin', x: 0.5, y: 0.5 },
+          },
+        },
+        {
+          id: 'bidi-author',
+          author: { kind: 'agent', id: 'a2', label: 'Bot\u202Egnp' },
+          anchor: {
+            kind: 'image_region',
+            mediaId: 'm1',
+            shape: { kind: 'pin', x: 0.4, y: 0.4 },
+          },
+        },
+      ],
+      onReplyDirect: (sub) => submitted.push(sub),
+      onDiagnostic: (d) => diagnostics.push(d),
+    });
+    document.body.appendChild(controller.element);
+    mockStageRect(controller.element, { left: 0, top: 0, width: 400, height: 200 });
+
+    // Only m1 valid entries kept (null and wrong-media skipped)
+    expect(controller.getAnnotations().map((a) => a.id)).toEqual(['bad-author', 'bidi-author']);
+    expect(diagnostics.some((d) => d.code === 'invalid_anchor' && d.annotationId === 'wrong-media')).toBe(true);
+
+    const bidiBadge = controller.element.querySelector('.as-annotator-badge[data-as-annotation-id="bidi-author"]')!;
+    expect(bidiBadge.textContent).toContain('[U+202E]');
+    expect(bidiBadge.textContent).toContain('(agent)');
+
+    // Host-resolved signed URL must NOT be copied to anchor.uri; whitespace defaultLabel omitted
+    const svg = controller.element.querySelector('svg.as-annotator-overlay')!;
+    firePointer(svg, 'pointerdown', 100, 50);
+    (controller.element.querySelector('.as-annotator-reply-btn') as HTMLButtonElement).click();
+    expect(submitted).toHaveLength(1);
+    expect(submitted[0]?.anchor.uri).toBeUndefined();
+    expect(submitted[0]?.anchor.label).toBeUndefined();
+    controller.destroy();
+  });
+
+  it('clears stuck drags on pointercancel and deduplicates polygon double-click final vertex', () => {
+    const submitted: ImageRegionSubmission[] = [];
+    const controller = createImageAnnotator({
+      mediaId: 'm1',
+      uri: SAMPLE_URL,
+      imagePolicy: ALLOW_POLICY,
+      tool: 'rect',
+      onReplyDirect: (sub) => submitted.push(sub),
+    });
+    document.body.appendChild(controller.element);
+    mockStageRect(controller.element, { left: 0, top: 0, width: 400, height: 200 });
+
+    const svg = controller.element.querySelector('svg.as-annotator-overlay')!;
+    firePointer(svg, 'pointerdown', 10, 10);
+    firePointer(svg, 'pointermove', 200, 100);
+    expect(controller.element.querySelectorAll('.as-annotator-layer-draft rect')).toHaveLength(1);
+    svg.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, cancelable: true }));
+    expect(controller.element.querySelectorAll('.as-annotator-layer-draft rect')).toHaveLength(0);
+    firePointer(svg, 'pointermove', 300, 150);
+    expect(controller.element.querySelectorAll('.as-annotator-layer-draft rect')).toHaveLength(0);
+
+    // Polygon double-click should not duplicate the final vertex
+    controller.setTool('polygon');
+    firePointer(svg, 'pointerdown', 10, 10);
+    firePointer(svg, 'pointerdown', 100, 10);
+    firePointer(svg, 'pointerdown', 100, 100);
+    firePointer(svg, 'pointerdown', 100, 100);
+    svg.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
+    (controller.element.querySelector('.as-annotator-reply-btn') as HTMLButtonElement).click();
+
+    const shape = submitted[0]?.anchor.shape;
+    expect(shape?.kind).toBe('polygon');
+    if (shape?.kind === 'polygon') {
+      expect(shape.points).toHaveLength(3);
+    }
+    controller.destroy();
+  });
 });

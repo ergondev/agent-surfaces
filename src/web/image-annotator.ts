@@ -11,9 +11,14 @@ import {
   type SpatialShapeKindV1,
   type SpatialShapeV1,
 } from '../contracts/reference-reply.v1.js';
-import type { SurfaceImagePolicyOptions } from '../core/contracts.js';
+import { isSafeSurfaceUrl, type SurfaceImagePolicyOptions } from '../core/contracts.js';
 import { SVG_NS, clearChildren, isTextInputLike } from './dom.js';
-import { resolveSafeMediaUrl, setAttrIfChanged, setTextIfChanged } from './security.js';
+import {
+  resolveSafeMediaUrl,
+  revealBidiControls,
+  setAttrIfChanged,
+  setTextIfChanged,
+} from './security.js';
 
 export type ImageAnnotatorMediaPolicy = SurfaceImagePolicyOptions & {
   readonly resolveAssetUrl?: (assetId: string) => string | boolean | null | undefined;
@@ -194,9 +199,83 @@ export function computeRenderedImageBox(
   };
 }
 
+export interface ClientToNormalizedOptions {
+  readonly transform?: ImageAnnotatorTransform | undefined;
+  readonly stageWidth?: number | undefined;
+  readonly stageHeight?: number | undefined;
+}
+
+function getNormalizedTransform(transform: ImageAnnotatorTransform | undefined): {
+  zoom: number;
+  rotationDeg: number;
+  scaleX: number;
+  scaleY: number;
+} {
+  const zoom =
+    typeof transform?.zoom === 'number' && Number.isFinite(transform.zoom) && transform.zoom > 0
+      ? transform.zoom
+      : 1;
+  const rotationDeg =
+    typeof transform?.rotationDeg === 'number' && Number.isFinite(transform.rotationDeg)
+      ? transform.rotationDeg
+      : 0;
+  const scaleX =
+    typeof transform?.scaleX === 'number' && Number.isFinite(transform.scaleX)
+      ? transform.scaleX
+      : 1;
+  const scaleY =
+    typeof transform?.scaleY === 'number' && Number.isFinite(transform.scaleY)
+      ? transform.scaleY
+      : 1;
+  return { zoom, rotationDeg, scaleX, scaleY };
+}
+
+function inferUntransformedStageSize(
+  bboxRect: RectLike,
+  transform: { zoom: number; rotationDeg: number; scaleX: number; scaleY: number },
+  explicitWidth?: number,
+  explicitHeight?: number,
+): { width: number; height: number } {
+  if (
+    typeof explicitWidth === 'number' &&
+    Number.isFinite(explicitWidth) &&
+    explicitWidth > 0 &&
+    typeof explicitHeight === 'number' &&
+    Number.isFinite(explicitHeight) &&
+    explicitHeight > 0
+  ) {
+    return { width: explicitWidth, height: explicitHeight };
+  }
+  const absSx = Math.abs(transform.scaleX);
+  const absSy = Math.abs(transform.scaleY);
+  if (absSx === 0 || absSy === 0 || transform.zoom <= 0) {
+    return { width: 0, height: 0 };
+  }
+  const rad = (transform.rotationDeg * Math.PI) / 180;
+  const absCos = Math.abs(Math.cos(rad));
+  const absSin = Math.abs(Math.sin(rad));
+  const det = absCos * absCos - absSin * absSin;
+  if (Math.abs(det) > 1e-6) {
+    const scaledW = (bboxRect.width * absCos - bboxRect.height * absSin) / det;
+    const scaledH = (bboxRect.height * absCos - bboxRect.width * absSin) / det;
+    if (scaledW > 0 && scaledH > 0) {
+      return {
+        width: scaledW / (transform.zoom * absSx),
+        height: scaledH / (transform.zoom * absSy),
+      };
+    }
+  }
+  const denom = absCos + absSin || 1;
+  return {
+    width: bboxRect.width / (transform.zoom * absSx * denom),
+    height: bboxRect.height / (transform.zoom * absSy * denom),
+  };
+}
+
 /**
  * Convert client viewport coordinates into canonical normalized `[0..1]` image coordinates,
- * resilient to responsive scaling, CSS zoom, and aspect-ratio letterboxing.
+ * inverting the full stage transform (`zoom`, `rotationDeg`, `scaleX`, `scaleY`) about the
+ * stage centre and accounting for aspect-ratio letterboxing.
  */
 export function clientToNormalizedPoint(
   clientX: number,
@@ -206,19 +285,45 @@ export function clientToNormalizedPoint(
   naturalHeight = 0,
   objectFit: 'contain' | 'cover' | 'fill' = 'contain',
   zoom = 1,
+  options?: ClientToNormalizedOptions,
 ): NormalizedPointV1 {
-  const safeZoom = Number.isFinite(zoom) && zoom > 0 ? zoom : 1;
-  const effectiveViewport: RectLike =
-    safeZoom === 1
-      ? viewportRect
-      : {
-          left: viewportRect.left,
-          top: viewportRect.top,
-          width: viewportRect.width / safeZoom,
-          height: viewportRect.height / safeZoom,
-        };
+  const effectiveTransform = getNormalizedTransform(
+    options?.transform ?? (zoom !== 1 ? { zoom } : undefined),
+  );
+  if (
+    effectiveTransform.scaleX === 0 ||
+    effectiveTransform.scaleY === 0 ||
+    effectiveTransform.zoom <= 0
+  ) {
+    return { x: 0, y: 0 };
+  }
+
+  const stageSize = inferUntransformedStageSize(
+    viewportRect,
+    effectiveTransform,
+    options?.stageWidth,
+    options?.stageHeight,
+  );
+  if (stageSize.width <= 0 || stageSize.height <= 0) {
+    return { x: 0, y: 0 };
+  }
+
+  // Forward CSS transform order (right-to-left around centre):
+  // scale(scaleX, scaleY) -> rotate(rotationDeg) -> scale(zoom)
+  const cx = viewportRect.left + viewportRect.width / 2;
+  const cy = viewportRect.top + viewportRect.height / 2;
+  const dx = (clientX - cx) / effectiveTransform.zoom;
+  const dy = (clientY - cy) / effectiveTransform.zoom;
+  const rad = (effectiveTransform.rotationDeg * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const ux = dx * cos + dy * sin;
+  const uy = -dx * sin + dy * cos;
+  const localX = ux / effectiveTransform.scaleX + stageSize.width / 2;
+  const localY = uy / effectiveTransform.scaleY + stageSize.height / 2;
+
   const box = computeRenderedImageBox(
-    effectiveViewport,
+    { left: 0, top: 0, width: stageSize.width, height: stageSize.height },
     naturalWidth,
     naturalHeight,
     objectFit,
@@ -226,8 +331,8 @@ export function clientToNormalizedPoint(
   if (box.width <= 0 || box.height <= 0) {
     return { x: 0, y: 0 };
   }
-  const x = (clientX - box.left) / safeZoom / box.width;
-  const y = (clientY - box.top) / safeZoom / box.height;
+  const x = (localX - box.left) / box.width;
+  const y = (localY - box.top) / box.height;
   return {
     x: roundCoord(x),
     y: roundCoord(y),
@@ -326,14 +431,30 @@ function shapeAnchorPosition(shape: SpatialShapeV1): NormalizedPointV1 {
 
 function authorBadgeText(author: ReplyAuthorV1 | undefined, label: string | undefined): string {
   const parts: string[] = [];
-  if (author) {
-    const base = author.label?.trim() || author.kind;
-    parts.push(base);
+  if (author && typeof author === 'object') {
+    const rawLabel = typeof author.label === 'string' ? author.label.trim() : '';
+    const rawKind = typeof author.kind === 'string' ? author.kind.trim() : '';
+    const base = rawLabel || rawKind;
+    if (base) {
+      parts.push(revealBidiControls(base));
+    }
   }
-  if (label?.trim()) {
-    parts.push(label.trim());
+  if (typeof label === 'string' && label.trim()) {
+    parts.push(revealBidiControls(label.trim()));
   }
   return parts.join(' · ') || 'Annotation';
+}
+
+function authorKindSuffix(author: ReplyAuthorV1 | undefined): string {
+  if (!author || typeof author !== 'object') {
+    return '';
+  }
+  const rawLabel = typeof author.label === 'string' ? author.label.trim() : '';
+  const rawKind = typeof author.kind === 'string' ? author.kind.trim() : '';
+  if (!rawLabel || !rawKind || rawLabel.toLowerCase() === rawKind.toLowerCase()) {
+    return '';
+  }
+  return revealBidiControls(rawKind);
 }
 
 function buildTransformStyle(transform: ImageAnnotatorTransform | undefined): string {
@@ -367,11 +488,15 @@ function buildCropClipPath(transform: ImageAnnotatorTransform | undefined): stri
   return `inset(${top}% ${right}% ${bottom}% ${left}%)`;
 }
 
-function isSafeAnchorUri(url: string | null): boolean {
-  if (!url) {
-    return false;
+function getSafeAnchorUri(rawUri: string | undefined): string | undefined {
+  if (typeof rawUri !== 'string') {
+    return undefined;
   }
-  return /^https?:\/\/[^/?#]/i.test(url);
+  const trimmed = rawUri.trim();
+  if (!trimmed || !/^https?:\/\/[^/?#]/i.test(trimmed) || !isSafeSurfaceUrl(trimmed)) {
+    return undefined;
+  }
+  return trimmed;
 }
 
 /**
@@ -397,9 +522,12 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
   // Active drawing state
   let dragStart: NormalizedPointV1 | null = null;
   let dragCurrent: NormalizedPointV1 | null = null;
+  let activePointerId: number | null = null;
   let freehandPoints: NormalizedPointV1[] = [];
   let polygonPoints: NormalizedPointV1[] = [];
   let pendingShape: SpatialShapeV1 | null = null;
+  let pendingMediaId: string | null = null;
+  let pendingUri: string | null = null;
 
   const root = doc.createElement('div');
   root.className = 'as-annotator';
@@ -549,9 +677,61 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     return `ann-${seq}`;
   }
 
+  function getStageLayoutSize(rect: RectLike): { width: number; height: number } {
+    const offsetW = stage.offsetWidth;
+    const offsetH = stage.offsetHeight;
+    if (offsetW > 0 && offsetH > 0) {
+      return { width: offsetW, height: offsetH };
+    }
+    return inferUntransformedStageSize(rect, getNormalizedTransform(state.transform));
+  }
+
+  function syncOverlayBox(): void {
+    const rect = stage.getBoundingClientRect();
+    const stageSize = getStageLayoutSize(rect);
+    if (stageSize.width <= 0 || stageSize.height <= 0) {
+      return;
+    }
+    const contentBox = computeRenderedImageBox(
+      { left: 0, top: 0, width: stageSize.width, height: stageSize.height },
+      img.naturalWidth || 0,
+      img.naturalHeight || 0,
+      state.objectFit ?? 'contain',
+    );
+    const leftPct = `${(contentBox.left / stageSize.width) * 100}%`;
+    const topPct = `${(contentBox.top / stageSize.height) * 100}%`;
+    const widthPct = `${(contentBox.width / stageSize.width) * 100}%`;
+    const heightPct = `${(contentBox.height / stageSize.height) * 100}%`;
+    if (svg.style.left !== leftPct) {
+      svg.style.left = leftPct;
+    }
+    if (svg.style.top !== topPct) {
+      svg.style.top = topPct;
+    }
+    if (svg.style.width !== widthPct) {
+      svg.style.width = widthPct;
+    }
+    if (svg.style.height !== heightPct) {
+      svg.style.height = heightPct;
+    }
+    if (badgesLayer.style.left !== leftPct) {
+      badgesLayer.style.left = leftPct;
+    }
+    if (badgesLayer.style.top !== topPct) {
+      badgesLayer.style.top = topPct;
+    }
+    if (badgesLayer.style.width !== widthPct) {
+      badgesLayer.style.width = widthPct;
+    }
+    if (badgesLayer.style.height !== heightPct) {
+      badgesLayer.style.height = heightPct;
+    }
+  }
+
   function getPointFromPointer(event: PointerEvent | MouseEvent): NormalizedPointV1 {
     const rect = stage.getBoundingClientRect();
-    const zoom = state.transform?.zoom ?? 1;
+    const offsetW = stage.offsetWidth;
+    const offsetH = stage.offsetHeight;
     return clientToNormalizedPoint(
       event.clientX,
       event.clientY,
@@ -559,7 +739,11 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       img.naturalWidth || 0,
       img.naturalHeight || 0,
       state.objectFit ?? 'contain',
-      zoom,
+      state.transform?.zoom ?? 1,
+      {
+        transform: state.transform,
+        ...(offsetW > 0 && offsetH > 0 ? { stageWidth: offsetW, stageHeight: offsetH } : {}),
+      },
     );
   }
 
@@ -572,6 +756,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     if (img.style.clipPath !== clipPath) {
       img.style.clipPath = clipPath;
     }
+    syncOverlayBox();
   }
 
   function syncMedia(): void {
@@ -656,6 +841,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
   }
 
   function renderDraftLayer(): void {
+    syncOverlayBox();
     clearChildren(draftLayer);
     if (pendingShape) {
       draftLayer.appendChild(createShapeElement(pendingShape, 'as-annotator-shape as-annotator-shape-draft'));
@@ -721,18 +907,34 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
   }
 
   function renderAnnotations(): void {
+    syncOverlayBox();
     clearChildren(existingLayer);
     clearChildren(badgesLayer);
     validEntries = [];
 
-    const source = state.annotations ?? [];
+    const source = Array.isArray(state.annotations) ? state.annotations : [];
     for (const entry of source) {
+      if (!entry || typeof entry !== 'object' || typeof entry.id !== 'string' || !entry.id) {
+        emitDiagnostic({
+          code: 'invalid_anchor',
+          message: 'Annotation entry must be an object with a non-empty string id.',
+        });
+        continue;
+      }
       const check = validateReferenceAnchorV1(entry.anchor, `annotations[${entry.id}]`);
       if (!check.ok || check.value.kind !== 'image_region') {
         emitDiagnostic({
           code: 'invalid_anchor',
           annotationId: entry.id,
           message: check.ok ? 'Expected an image_region anchor.' : check.error,
+        });
+        continue;
+      }
+      if (check.value.mediaId !== state.mediaId) {
+        emitDiagnostic({
+          code: 'invalid_anchor',
+          annotationId: entry.id,
+          message: `Anchor mediaId "${check.value.mediaId}" does not match active mediaId "${state.mediaId}".`,
         });
         continue;
       }
@@ -744,7 +946,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       const shapeEl = createShapeElement(shape, 'as-annotator-shape');
       shapeEl.setAttribute('data-as-annotation-id', entry.id);
       shapeEl.setAttribute('data-as-shape-kind', shape.kind);
-      if (entry.author) {
+      if (entry.author && typeof entry.author.kind === 'string') {
         shapeEl.setAttribute('data-as-author-kind', entry.author.kind);
       }
       if (entry.readOnly) {
@@ -759,10 +961,10 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       shapeEl.setAttribute('tabindex', '0');
       shapeEl.setAttribute('role', 'button');
       const badgeLabel = authorBadgeText(entry.author, check.value.label);
-      shapeEl.setAttribute(
-        'aria-label',
-        entry.noteText ? `${badgeLabel}: ${entry.noteText}` : badgeLabel,
-      );
+      const kindSuffix = authorKindSuffix(entry.author);
+      const safeNoteText = typeof entry.noteText === 'string' ? revealBidiControls(entry.noteText) : '';
+      const ariaBase = kindSuffix ? `${badgeLabel} (${kindSuffix})` : badgeLabel;
+      shapeEl.setAttribute('aria-label', safeNoteText ? `${ariaBase}: ${safeNoteText}` : ariaBase);
 
       shapeEl.addEventListener('pointerenter', () => setHighlighted(entry.id));
       shapeEl.addEventListener('pointerleave', () => setHighlighted(null));
@@ -789,7 +991,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       badge.type = 'button';
       badge.className = 'as-annotator-badge';
       badge.setAttribute('data-as-annotation-id', entry.id);
-      if (entry.author) {
+      if (entry.author && typeof entry.author.kind === 'string') {
         badge.setAttribute('data-as-author-kind', entry.author.kind);
       }
       if (isSelected) {
@@ -806,10 +1008,17 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       authorSpan.textContent = badgeLabel;
       badge.appendChild(authorSpan);
 
-      if (entry.noteText) {
+      if (kindSuffix) {
+        const kindSpan = doc.createElement('span');
+        kindSpan.className = 'as-annotator-badge-kind';
+        kindSpan.textContent = ` (${kindSuffix})`;
+        badge.appendChild(kindSpan);
+      }
+
+      if (safeNoteText) {
         const noteSpan = doc.createElement('span');
         noteSpan.className = 'as-annotator-badge-note';
-        noteSpan.textContent = entry.noteText;
+        noteSpan.textContent = safeNoteText;
         badge.appendChild(noteSpan);
       }
 
@@ -827,12 +1036,14 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
   }
 
   function finishPendingShape(shape: SpatialShapeV1): void {
+    const safeAnchorUri = getSafeAnchorUri(state.uri);
+    const trimmedLabel = state.defaultLabel?.trim();
     const candidateAnchor: ImageRegionAnchorV1 = {
       kind: 'image_region',
       mediaId: state.mediaId,
-      ...(isSafeAnchorUri(resolvedUrl) ? { uri: resolvedUrl! } : {}),
+      ...(safeAnchorUri ? { uri: safeAnchorUri } : {}),
       shape,
-      ...(state.defaultLabel ? { label: state.defaultLabel } : {}),
+      ...(trimmedLabel ? { label: trimmedLabel } : {}),
     };
     const check = validateReferenceAnchorV1(candidateAnchor, 'pendingAnchor');
     if (!check.ok) {
@@ -843,11 +1054,25 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       return;
     }
     pendingShape = shape;
+    pendingMediaId = state.mediaId;
+    pendingUri = state.uri;
     noteInput.value = '';
     renderDraftLayer();
     syncToolbar();
     syncComposer();
     noteInput.focus();
+  }
+
+  function releaseActivePointerCapture(): void {
+    if (activePointerId !== null) {
+      const id = activePointerId;
+      activePointerId = null;
+      try {
+        svg.releasePointerCapture?.(id);
+      } catch {
+        // Ignore if capture was not active or unsupported.
+      }
+    }
   }
 
   function commitPolygon(): void {
@@ -860,11 +1085,14 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
   }
 
   function cancelDrawing(): void {
+    releaseActivePointerCapture();
     dragStart = null;
     dragCurrent = null;
     freehandPoints = [];
     polygonPoints = [];
     pendingShape = null;
+    pendingMediaId = null;
+    pendingUri = null;
     noteInput.value = '';
     renderDraftLayer();
     syncToolbar();
@@ -875,12 +1103,18 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     if (!pendingShape || state.readOnly || !resolvedUrl) {
       return;
     }
+    if (pendingMediaId !== state.mediaId || pendingUri !== state.uri) {
+      cancelDrawing();
+      return;
+    }
+    const safeAnchorUri = getSafeAnchorUri(state.uri);
+    const trimmedLabel = state.defaultLabel?.trim();
     const anchor: ImageRegionAnchorV1 = {
       kind: 'image_region',
       mediaId: state.mediaId,
-      ...(isSafeAnchorUri(resolvedUrl) ? { uri: resolvedUrl } : {}),
+      ...(safeAnchorUri ? { uri: safeAnchorUri } : {}),
       shape: pendingShape,
-      ...(state.defaultLabel ? { label: state.defaultLabel } : {}),
+      ...(trimmedLabel ? { label: trimmedLabel } : {}),
     };
     const check = validateReferenceAnchorV1(anchor, 'submissionAnchor');
     if (!check.ok || check.value.kind !== 'image_region') {
@@ -897,6 +1131,8 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       annotationId: nextId(),
     };
     pendingShape = null;
+    pendingMediaId = null;
+    pendingUri = null;
     noteInput.value = '';
     renderDraftLayer();
     syncComposer();
@@ -946,7 +1182,11 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     }
     if (activeTool === 'polygon') {
       event.preventDefault();
-      if (polygonPoints.length < MAX_POLYGON_POINTS_V1) {
+      const last = polygonPoints[polygonPoints.length - 1];
+      if (
+        polygonPoints.length < MAX_POLYGON_POINTS_V1 &&
+        (!last || last.x !== pt.x || last.y !== pt.y)
+      ) {
         polygonPoints.push(pt);
       }
       renderDraftLayer();
@@ -957,12 +1197,24 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       event.preventDefault();
       dragStart = pt;
       dragCurrent = pt;
+      activePointerId = event.pointerId;
+      try {
+        svg.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable for synthetic events.
+      }
       renderDraftLayer();
       return;
     }
     if (activeTool === 'freehand') {
       event.preventDefault();
       freehandPoints = [pt];
+      activePointerId = event.pointerId;
+      try {
+        svg.setPointerCapture?.(event.pointerId);
+      } catch {
+        // Ignore if pointer capture is unavailable for synthetic events.
+      }
       renderDraftLayer();
     }
   }
@@ -991,6 +1243,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       return;
     }
     if (activeTool === 'rect' && dragStart) {
+      releaseActivePointerCapture();
       const end = getPointFromPointer(event);
       const rect = rectFromPoints(dragStart, end);
       dragStart = null;
@@ -1003,6 +1256,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       return;
     }
     if (activeTool === 'freehand' && freehandPoints.length > 0) {
+      releaseActivePointerCapture();
       const end = getPointFromPointer(event);
       const last = freehandPoints[freehandPoints.length - 1]!;
       if (end.x !== last.x || end.y !== last.y) {
@@ -1016,6 +1270,19 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       } else {
         renderDraftLayer();
       }
+    }
+  }
+
+  function handlePointerCancel(): void {
+    if (destroyed) {
+      return;
+    }
+    if (dragStart || freehandPoints.length > 0 || activePointerId !== null) {
+      releaseActivePointerCapture();
+      dragStart = null;
+      dragCurrent = null;
+      freehandPoints = [];
+      renderDraftLayer();
     }
   }
 
@@ -1082,11 +1349,24 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     }
   }
 
+  function handleImageLoad(): void {
+    if (!destroyed) {
+      syncOverlayBox();
+    }
+  }
+
   svg.addEventListener('pointerdown', handlePointerDown);
   svg.addEventListener('pointermove', handlePointerMove);
   svg.addEventListener('pointerup', handlePointerUp);
+  svg.addEventListener('pointercancel', handlePointerCancel);
+  svg.addEventListener('lostpointercapture', handlePointerCancel);
   svg.addEventListener('dblclick', handleDoubleClick);
+  img.addEventListener('load', handleImageLoad);
   root.addEventListener('keydown', handleKeyDown);
+
+  const resizeObserver =
+    typeof ResizeObserver === 'function' ? new ResizeObserver(() => syncOverlayBox()) : null;
+  resizeObserver?.observe(stage);
 
   function syncAll(): void {
     syncMedia();
@@ -1104,12 +1384,18 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       if (destroyed) {
         return;
       }
+      const mediaChanged =
+        (patch.mediaId !== undefined && patch.mediaId !== state.mediaId) ||
+        (patch.uri !== undefined && patch.uri !== state.uri);
       state = { ...state, ...patch };
       if (patch.tool !== undefined) {
         activeTool = patch.tool;
       }
       if (patch.selectedAnnotationId !== undefined) {
         selectedId = patch.selectedAnnotationId;
+      }
+      if (mediaChanged) {
+        cancelDrawing();
       }
       syncAll();
     },
@@ -1123,10 +1409,14 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
         return;
       }
       destroyed = true;
+      resizeObserver?.disconnect();
       svg.removeEventListener('pointerdown', handlePointerDown);
       svg.removeEventListener('pointermove', handlePointerMove);
       svg.removeEventListener('pointerup', handlePointerUp);
+      svg.removeEventListener('pointercancel', handlePointerCancel);
+      svg.removeEventListener('lostpointercapture', handlePointerCancel);
       svg.removeEventListener('dblclick', handleDoubleClick);
+      img.removeEventListener('load', handleImageLoad);
       root.removeEventListener('keydown', handleKeyDown);
       root.remove();
     },
