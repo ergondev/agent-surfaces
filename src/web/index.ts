@@ -48,3 +48,23 @@ export type {
   ReplyTrayOptionsUpdate,
   ReplyTrayState,
 } from './reply-tray.js';
+
+export {
+  clientToNormalizedPoint,
+  computeRenderedImageBox,
+  createImageAnnotator,
+  rectFromPoints,
+  thinPoints,
+} from './image-annotator.js';
+export type {
+  ImageAnnotationEntry,
+  ImageAnnotatorController,
+  ImageAnnotatorCrop,
+  ImageAnnotatorDiagnostic,
+  ImageAnnotatorMediaPolicy,
+  ImageAnnotatorOptions,
+  ImageAnnotatorOptionsUpdate,
+  ImageAnnotatorTransform,
+  ImageRegionSubmission,
+  RectLike,
+} from './image-annotator.js';
