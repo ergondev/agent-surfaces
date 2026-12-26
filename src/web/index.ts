@@ -24,6 +24,15 @@ export type { ResolvedStatusMeta, StatusShape } from './statuses.js';
 
 export { ICON_PATHS, createSvgIcon, lookupIconPath } from './icons.js';
 export { renderSafeMarkdown } from './markdown.js';
+export { captureTextExcerptAnchor, createReplyTray } from './reply-tray.js';
+export type {
+  CaptureSelectionOptions,
+  ReplyTrayController,
+  ReplyTrayEnterAction,
+  ReplyTrayOptions,
+  ReplyTrayOptionsUpdate,
+  ReplyTrayState,
+} from './reply-tray.js';
 
 export {
   clientToNormalizedPoint,
