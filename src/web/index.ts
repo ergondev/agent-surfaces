@@ -68,3 +68,27 @@ export type {
   ImageRegionSubmission,
   RectLike,
 } from './image-annotator.js';
+
+export { createDocumentPreview } from './document-preview.js';
+export type {
+  DocumentPreviewController,
+  DocumentPreviewDiagnostic,
+  DocumentPreviewEmission,
+  DocumentPreviewKind,
+  DocumentPreviewOptions,
+  DocumentPreviewPin,
+  DocumentPreviewSource,
+  DocxBlock,
+  DocxDocumentSource,
+  DocxDocumentSourceAdapter,
+  DocxHeadingBlock,
+  DocxParagraphBlock,
+  DocxSection,
+  DocxStructuredDocument,
+  DocxTableBlock,
+  MarkdownDocumentSource,
+  PdfDocumentSource,
+  PdfPageRendererAdapter,
+  PdfRenderedPage,
+  PdfTextRun,
+} from './document-preview.js';

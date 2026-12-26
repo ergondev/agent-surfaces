@@ -223,3 +223,6 @@ export type {
   ImageAnnotatorTransform,
   ImageRegionSubmission,
 } from './image-annotator.js';
+
+export { DocumentPreview } from './document-preview.js';
+export type { DocumentPreviewProps } from './document-preview.js';
