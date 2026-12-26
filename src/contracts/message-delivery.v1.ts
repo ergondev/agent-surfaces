@@ -4,26 +4,26 @@
 export const MESSAGE_DELIVERY_SCHEMA_VERSION_V1 = 'agent-foundry.message-delivery.v1' as const;
 export type MessageDeliverySchemaVersionV1 = typeof MESSAGE_DELIVERY_SCHEMA_VERSION_V1;
 
-export const DELIVERY_STATES_V1 = [
+export const DELIVERY_STATES_V1 = Object.freeze([
   'sending',
   'queued',
   'steering',
   'committed',
   'failed',
-] as const;
+] as const);
 
 export type DeliveryStateV1 = (typeof DELIVERY_STATES_V1)[number];
 
 export const ALLOWED_DELIVERY_TRANSITIONS_V1: Readonly<
   Record<DeliveryStateV1 | 'null', readonly DeliveryStateV1[]>
-> = {
-  null: ['sending'],
-  sending: ['queued', 'steering', 'committed', 'failed'],
-  queued: ['steering', 'committed', 'failed'],
-  steering: ['committed'],
-  failed: ['sending'],
-  committed: [],
-};
+> = Object.freeze({
+  null: Object.freeze(['sending'] as const),
+  sending: Object.freeze(['queued', 'steering', 'committed', 'failed'] as const),
+  queued: Object.freeze(['steering', 'committed', 'failed'] as const),
+  steering: Object.freeze(['committed'] as const),
+  failed: Object.freeze(['sending'] as const),
+  committed: Object.freeze([] as const),
+});
 
 const DELIVERY_STATE_SET = new Set<string>(DELIVERY_STATES_V1);
 
@@ -52,8 +52,11 @@ const EVENT_KEYS = [
 
 const NON_WHITESPACE_RE = /\S/;
 // RFC 3339 date-time with mandatory timezone designator (`Z`/`z` or `±HH:MM`).
+// Captures YYYY, MM, DD for strict calendar-date validation (no leap seconds `:60`).
 const RFC3339_DATE_TIME_RE =
-  /^\d{4}-(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])[Tt](?:[01]\d|2[0-3]):[0-5]\d:(?:[0-5]\d|60)(?:\.\d+)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+  /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])[Tt](?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:[Zz]|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+const DAYS_IN_MONTH = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] as const;
 
 interface MessageDeliveryEnvelopeBaseV1 {
   readonly schemaVersion: MessageDeliverySchemaVersionV1;
@@ -136,24 +139,46 @@ function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && NON_WHITESPACE_RE.test(value);
 }
 
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
 function isRfc3339DateTime(value: unknown): value is string {
-  if (typeof value !== 'string' || !RFC3339_DATE_TIME_RE.test(value)) {
+  if (typeof value !== 'string') {
     return false;
   }
-  const parsed = Date.parse(value);
-  return Number.isFinite(parsed);
+  const match = RFC3339_DATE_TIME_RE.exec(value);
+  if (!match) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const maxDay = month === 2 && isLeapYear(year) ? 29 : (DAYS_IN_MONTH[month] ?? 0);
+  return day >= 1 && day <= maxDay;
+}
+
+function formatUnexpectedValue(value: unknown): string {
+  if (typeof value === 'string') {
+    return `"${value}"`;
+  }
+  if (value === null) {
+    return 'null';
+  }
+  return `<${typeof value}>`;
 }
 
 /**
- * Validates a zero-based monotonic integer representable safely in IEEE-754 JSON numbers.
- * The wire schema allows uint64 (`0..18446744073709551615`).
+ * Validates a zero-based monotonic integer representable safely in IEEE-754 JSON numbers
+ * (`0..Number.MAX_SAFE_INTEGER`). The wire schema allows uint64 (`0..18446744073709551615`),
+ * and values above `Number.MAX_SAFE_INTEGER` are rejected to avoid JSON precision loss.
  */
-function isUint64Number(value: unknown): value is number {
+function isSafeNonNegativeInteger(value: unknown): value is number {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 function isQueuePositionNumber(value: unknown): value is number {
-  return isUint64Number(value) && value >= 1;
+  return isSafeNonNegativeInteger(value) && value >= 1;
 }
 
 function checkExactKeys(
@@ -189,6 +214,12 @@ export function isAllowedDeliveryTransitionV1(
   fromState: DeliveryStateV1 | null,
   toState: DeliveryStateV1,
 ): boolean {
+  if (fromState !== null && !isDeliveryStateV1(fromState)) {
+    return false;
+  }
+  if (!isDeliveryStateV1(toState)) {
+    return false;
+  }
   const key = fromState === null ? 'null' : fromState;
   const allowed = ALLOWED_DELIVERY_TRANSITIONS_V1[key];
   return allowed.includes(toState);
@@ -235,7 +266,7 @@ export function validateMessageDeliveryEnvelopeV1(
   if (!isDeliveryStateV1(value.deliveryState)) {
     return {
       ok: false,
-      error: `envelope: unknown deliveryState "${String(value.deliveryState)}"`,
+      error: `envelope: unknown deliveryState ${formatUnexpectedValue(value.deliveryState)}`,
     };
   }
 
@@ -272,7 +303,10 @@ export function validateMessageDeliveryEnvelopeV1(
         return { ok: false, error: 'envelope: queued requires sequenceOrdinal to be null' };
       }
       if (!isQueuePositionNumber(queuePosition)) {
-        return { ok: false, error: 'envelope: queued requires integer queuePosition >= 1' };
+        return {
+          ok: false,
+          error: 'envelope: queued requires safe integer queuePosition >= 1 (<= Number.MAX_SAFE_INTEGER)',
+        };
       }
       if (failureReason !== null) {
         return { ok: false, error: 'envelope: queued requires failureReason to be null' };
@@ -293,10 +327,10 @@ export function validateMessageDeliveryEnvelopeV1(
           error: `envelope: ${deliveryState} requires non-empty string boundRunId`,
         };
       }
-      if (!isUint64Number(sequenceOrdinal)) {
+      if (!isSafeNonNegativeInteger(sequenceOrdinal)) {
         return {
           ok: false,
-          error: `envelope: ${deliveryState} requires integer sequenceOrdinal >= 0`,
+          error: `envelope: ${deliveryState} requires safe integer sequenceOrdinal >= 0 (<= Number.MAX_SAFE_INTEGER)`,
         };
       }
       if (queuePosition !== null) {
@@ -372,11 +406,17 @@ export function validateDeliveryTransitionEventV1(
   }
 
   if (value.fromState !== null && !isDeliveryStateV1(value.fromState)) {
-    return { ok: false, error: `event: unknown fromState "${String(value.fromState)}"` };
+    return {
+      ok: false,
+      error: `event: unknown fromState ${formatUnexpectedValue(value.fromState)}`,
+    };
   }
 
   if (!isDeliveryStateV1(value.toState)) {
-    return { ok: false, error: `event: unknown toState "${String(value.toState)}"` };
+    return {
+      ok: false,
+      error: `event: unknown toState ${formatUnexpectedValue(value.toState)}`,
+    };
   }
 
   if (!isRfc3339DateTime(value.occurredAt)) {

@@ -314,22 +314,79 @@ describe('agent-foundry.message-delivery.v1 contract alignment', () => {
       validateMessageDeliveryEnvelopeV1({ ...VALID_ENVELOPES.sending, clientMessageId: '   ' }).ok,
     ).toBe(false);
 
-    // Invalid RFC 3339 timestamps rejected
-    expect(
-      validateMessageDeliveryEnvelopeV1({
-        ...VALID_ENVELOPES.sending,
-        updatedAt: '2026-12-26T00:00:00',
-      }).ok,
-    ).toBe(false);
+    // Invalid RFC 3339 timestamps rejected (missing tz, impossible calendar dates, leap seconds)
+    for (const badTs of [
+      '2026-12-26T00:00:00',
+      '2026-02-29T00:00:00Z',
+      '1900-02-29T00:00:00Z',
+      '2026-02-30T00:00:00Z',
+      '2026-02-31T00:00:00+07:00',
+      '2026-04-31T00:00:00Z',
+      '2026-12-26T23:59:60Z',
+    ]) {
+      expect(
+        validateMessageDeliveryEnvelopeV1({
+          ...VALID_ENVELOPES.sending,
+          updatedAt: badTs,
+        }).ok,
+        `Expected envelope updatedAt "${badTs}" to be rejected`,
+      ).toBe(false);
+    }
 
-    // queuePosition must be >= 1
+    // Valid leap-day RFC 3339 timestamps accepted
+    for (const goodTs of ['2024-02-29T00:00:00Z', '2000-02-29T23:59:59+07:00']) {
+      expect(
+        validateMessageDeliveryEnvelopeV1({
+          ...VALID_ENVELOPES.sending,
+          updatedAt: goodTs,
+        }).ok,
+        `Expected envelope updatedAt "${goodTs}" to be accepted`,
+      ).toBe(true);
+    }
+
+    // Hostile non-primitive deliveryState must return { ok: false }, never throw
+    const hostileObj = JSON.parse('{"toString":1,"valueOf":1}');
+    const hostileEnvResult = validateMessageDeliveryEnvelopeV1({
+      ...VALID_ENVELOPES.sending,
+      deliveryState: hostileObj,
+    });
+    expect(hostileEnvResult.ok).toBe(false);
+    if (!hostileEnvResult.ok) {
+      expect(hostileEnvResult.error).toContain('<object>');
+    }
+
+    // queuePosition must be safe integer >= 1
     expect(
       validateMessageDeliveryEnvelopeV1({ ...VALID_ENVELOPES.queued, queuePosition: 0 }).ok,
     ).toBe(false);
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.queued,
+        queuePosition: Number.MAX_SAFE_INTEGER,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.queued,
+        queuePosition: Number.MAX_SAFE_INTEGER + 1,
+      }).ok,
+    ).toBe(false);
 
-    // sequenceOrdinal must be integer >= 0
+    // sequenceOrdinal must be safe integer >= 0
     expect(
       validateMessageDeliveryEnvelopeV1({ ...VALID_ENVELOPES.committed, sequenceOrdinal: -1 }).ok,
+    ).toBe(false);
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.committed,
+        sequenceOrdinal: Number.MAX_SAFE_INTEGER,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.committed,
+        sequenceOrdinal: Number.MAX_SAFE_INTEGER + 1,
+      }).ok,
     ).toBe(false);
   });
 
@@ -363,18 +420,72 @@ describe('agent-foundry.message-delivery.v1 contract alignment', () => {
         messageId: 'msg_different',
       }).ok,
     ).toBe(false);
+
+    // Impossible calendar dates rejected on occurredAt
+    expect(
+      validateDeliveryTransitionEventV1({
+        ...VALID_EVENTS['initial-to-sending'],
+        occurredAt: '2026-02-29T00:00:00Z',
+      }).ok,
+    ).toBe(false);
+
+    // Hostile non-primitive fromState and toState must return { ok: false }, never throw
+    const hostileObj = JSON.parse('{"toString":1,"valueOf":1}');
+    const hostileFromResult = validateDeliveryTransitionEventV1({
+      ...VALID_EVENTS['queued-to-steering'],
+      fromState: hostileObj,
+    });
+    expect(hostileFromResult.ok).toBe(false);
+    if (!hostileFromResult.ok) {
+      expect(hostileFromResult.error).toContain('<object>');
+    }
+
+    const hostileToResult = validateDeliveryTransitionEventV1({
+      ...VALID_EVENTS['queued-to-steering'],
+      toState: hostileObj,
+    });
+    expect(hostileToResult.ok).toBe(false);
+    if (!hostileToResult.ok) {
+      expect(hostileToResult.error).toContain('<object>');
+    }
   });
 
-  it('matches the complete canonical transition matrix', () => {
+  it('matches the complete canonical transition matrix and freezes transition tables', () => {
+    const expectedMatrix: Record<DeliveryStateV1 | 'null', readonly DeliveryStateV1[]> = {
+      null: ['sending'],
+      sending: ['queued', 'steering', 'committed', 'failed'],
+      queued: ['steering', 'committed', 'failed'],
+      steering: ['committed'],
+      failed: ['sending'],
+      committed: [],
+    };
     const allFrom: readonly (DeliveryStateV1 | null)[] = [null, ...DELIVERY_STATES_V1];
     for (const from of allFrom) {
       const key = from === null ? 'null' : from;
-      const expected = new Set(ALLOWED_DELIVERY_TRANSITIONS_V1[key]);
+      const expected = new Set(expectedMatrix[key]);
       for (const to of DELIVERY_STATES_V1) {
         expect(isAllowedDeliveryTransitionV1(from, to), `${key} -> ${to}`).toBe(
           expected.has(to),
         );
       }
+    }
+
+    // Prototype/untyped keys return false without throwing
+    expect(isAllowedDeliveryTransitionV1('constructor' as unknown as DeliveryStateV1, 'sending')).toBe(
+      false,
+    );
+    expect(isAllowedDeliveryTransitionV1('__proto__' as unknown as DeliveryStateV1, 'sending')).toBe(
+      false,
+    );
+    expect(isAllowedDeliveryTransitionV1('sending', 'constructor' as unknown as DeliveryStateV1)).toBe(
+      false,
+    );
+
+    // Runtime immutability
+    expect(Object.isFrozen(DELIVERY_STATES_V1)).toBe(true);
+    expect(Object.isFrozen(ALLOWED_DELIVERY_TRANSITIONS_V1)).toBe(true);
+    for (const list of Object.values(ALLOWED_DELIVERY_TRANSITIONS_V1)) {
+      expect(Object.isFrozen(list)).toBe(true);
     }
   });
 
