@@ -58,7 +58,8 @@ pub fn exceeds_depth(value: &Value, max_depth: usize) -> bool {
     false
 }
 /// Mirrors TypeScript `isSafeSurfaceUrl`: allows only `http:`, `https:`, and `mailto:`
-/// with no ASCII control characters or backslashes, and requires a non-empty host for http(s).
+/// with no ASCII control characters or backslashes, and requires `//` followed by a
+/// non-empty host for http(s).
 pub fn is_safe_surface_url(url: &str) -> bool {
     if url.bytes().any(|b| b <= 0x1f || b == 0x7f || b == b'\\') {
         return false;
@@ -79,6 +80,9 @@ pub fn is_safe_surface_url(url: &str) -> bool {
             };
             let host_end = after_slashes.find(['/', '?', '#']).unwrap_or(after_slashes.len());
             let authority = &after_slashes[..host_end];
+            if authority.bytes().any(|b| b.is_ascii_whitespace()) {
+                return false;
+            }
             let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
             !host.is_empty() && !host.starts_with(':')
         }

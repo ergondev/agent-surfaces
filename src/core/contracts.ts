@@ -81,6 +81,7 @@ export interface SurfaceHostAdapterV1<
 }
 
 const SAFE_SURFACE_URL_PROTOCOLS = new Set(['https:', 'http:', 'mailto:']);
+const WEB_URL_WITH_HOST_RE = /^https?:\/\/[^/?#]/i;
 const UNSAFE_OBJECT_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 
 interface ParsedUrlLike {
@@ -119,7 +120,7 @@ function parseSafeHttpUrl(url: string): ParsedUrlLike | null {
     return null;
   }
   const trimmed = url.trim();
-  if (!trimmed) {
+  if (!trimmed || !WEB_URL_WITH_HOST_RE.test(trimmed)) {
     return null;
   }
   const parsed = parseRuntimeUrl(trimmed);
@@ -159,7 +160,7 @@ export function isSafeSurfaceUrl(url: string): boolean {
   }
 
   if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-    return parsed.hostname.length > 0;
+    return WEB_URL_WITH_HOST_RE.test(trimmed) && parsed.hostname.length > 0;
   }
 
   return trimmed.length > parsed.protocol.length;

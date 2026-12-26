@@ -156,6 +156,40 @@ describe('isSafeSurfaceUrl', () => {
     expect(isSafeSurfaceUrl('java\tscript:alert(1)')).toBe(false);
     expect(isSafeSurfaceUrl('https://example.org/\u0000bad')).toBe(false);
   });
+
+  it('rejects http(s) URLs without // and a non-empty host (mo-yy5ux5)', () => {
+    for (const bad of [
+      'https:/settings/delete',
+      'https:/settings/delete?confirm=1',
+      'https:settings',
+      'https:settings/delete',
+      'http:/x',
+      'HTTPS:/x',
+      'https:///path',
+      'http://',
+      'https://',
+      'https://?q=1',
+      'https://#frag',
+      'https://   /path',
+      'https://ex ample.com/ok',
+      'https://user@',
+      'https://:8080/path',
+      'https:',
+      'http:',
+      'mailto:',
+    ]) {
+      expect(isSafeSurfaceUrl(bad), bad).toBe(false);
+    }
+    for (const ok of [
+      'https://example.com/ok',
+      'http://example.com/ok',
+      'https://example.com:8443/path?a=1#b',
+      'https://[::1]/ok',
+      'mailto:team@example.org',
+    ]) {
+      expect(isSafeSurfaceUrl(ok), ok).toBe(true);
+    }
+  });
 });
 
 describe('SurfaceHostAdapterV1 contract integration', () => {

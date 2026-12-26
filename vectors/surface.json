@@ -120,5 +120,150 @@
 {"kind":"resolve","name":"two lists with one row node","doc":{"schema":"agent-surfaces.surface.v1","id":"s","sources":{"t":{"source":"demo"}},"root":"root","nodes":{"root":{"type":"stack","children":["inbox","all","v","w"]},"inbox":{"type":"list","children":{"each":"/a","node":"r"}},"all":{"type":"list","children":{"each":"/a","node":"r"}},"v":{"type":"later","fallback":"inbox"},"w":{"type":"later","fallback":"inbox"},"r":{"type":"text"}}},"view":{"data":{"a":[{"id":"x"},{"id":"y:z"}]}},"options":{"registry":{"stack":[1],"grid":[1],"list":[1],"card":[1],"group":[1],"tabs":[1],"disclosure":[1],"overlay":[1],"divider":[1],"text":[1],"markdown":[1],"code":[1],"image":[1],"icon":[1],"media":[1],"badge":[1],"status":[1],"avatar":[1],"link":[1],"progress":[1],"sparkline":[1],"table":[1],"time":[1],"button":[1],"field":[1],"toggle":[1],"select":[1],"slider":[1],"question":[1],"project-tree":[1],"task-card":[1],"record-grid":[1],"feed":[1]},"templates":{"question@1":{"state":{"answers":{}},"roots":{"card":"card","line":"line"},"nodes":{"line":{"type":"stack","props":{"direction":"row"},"children":["lineTitle","lineState"]},"lineTitle":{"type":"text","props":{"text":{"$bind":"/props/title"},"lines":1}},"lineState":{"type":"status","props":{"value":{"$bind":"/props/status"}}},"card":{"type":"group","name":{"$bind":"/props/title"},"children":["title","changed","prompts","send","wait","result"],"announce":true},"title":{"type":"text","props":{"text":{"$bind":"/props/title"},"role":"heading"}},"prompts":{"type":"stack","when":{"value":{"$bind":"/props/status"},"equals":"open"},"children":{"each":"/props/prompts","node":"prompt"}},"prompt":{"type":"stack","children":["promptText","options","free"]},"promptText":{"type":"markdown","props":{"text":{"$bind":"prompt"}}},"options":{"type":"select","when":{"value":{"$count":"options"}},"name":{"$bind":"prompt"},"props":{"options":{"$bind":"options"},"multiple":{"$bind":"multiple","else":false},"value":{"$bind":"/state/answers/@key/options"}},"on":{"change":{"set":{"/state/answers/@key/options":{"$event":"/value"},"/state/seen":{"$bind":"/state/seen","else":{"$bind":"/props/revision"}}}}}},"free":{"type":"field","when":{"value":{"$bind":"allowText"}},"name":{"$msg":"question.own_words"},"props":{"value":{"$bind":"/state/answers/@key/text","else":""},"multiline":true},"on":{"change":{"set":{"/state/answers/@key/text":{"$event":"/value"},"/state/seen":{"$bind":"/state/seen","else":{"$bind":"/props/revision"}}}}}},"send":{"type":"button","when":{"value":{"$count":"/state/answers","filled":true},"equals":{"$count":"/props/prompts"}},"props":{"label":{"$msg":"question.send"},"kind":"primary"},"on":{"press":{"emit":"answer","value":{"answers":{"$bind":"/state/answers"},"revision":{"$bind":"/state/seen"}}}}},"wait":{"type":"text","when":{"value":{"$count":"/state/answers","filled":true},"equals":{"$count":"/props/prompts"},"not":true},"props":{"text":{"$msg":"question.progress","args":{"done":{"$count":"/state/answers","filled":true},"total":{"$count":"/props/prompts"}}},"tone":"muted"}},"result":{"type":"text","when":{"value":{"$bind":"/props/result"}},"props":{"text":{"$bind":"/props/result"}}},"changed":{"type":"text","announce":true,"when":[{"value":{"$bind":"/state/seen"}},{"value":{"$bind":"/state/seen"},"equals":{"$bind":"/props/revision"},"not":true}],"props":{"text":{"$msg":"question.changed"}}}}},"project-tree@1":{"state":{"open":{}},"roots":{"card":"tree","line":"tree"},"nodes":{"tree":{"type":"list","name":{"$bind":"/props/title"},"props":{"role":"tree"},"children":{"each":"/props/nodes","node":"row"}},"row":{"type":"disclosure","props":{"open":{"$bind":"/state/open/@key","else":false},"expandable":{"$bind":"hasChildren","else":false}},"on":{"change":{"set":{"/state/open/@key":{"$event":"/value"}}}},"children":["head","kids"]},"head":{"type":"button","props":{"label":{"$bind":"title"},"kind":"row"},"on":{"press":{"emit":"open","value":{"id":{"$bind":"id"}}}},"children":["dot","eta","count"]},"dot":{"type":"status","when":{"value":{"$bind":"activity"},"equals":"idle","not":true},"props":{"value":{"$bind":"activity"},"attention":{"$bind":"attention","else":"none"}}},"eta":{"type":"time","when":{"value":{"$bind":"eta"}},"props":{"at":{"$bind":"eta"}}},"count":{"type":"badge","when":{"value":{"$bind":"waiting"}},"props":{"value":{"$bind":"waiting"}}},"kids":{"type":"stack","when":{"value":{"$bind":"/state/open/@key"}},"children":{"each":"children","node":"row"}}}}},"limits":{"depth":32,"nodes":2000,"rows":100,"work":200000}},"expect":"{\"complete\":true,\"diagnostics\":[{\"code\":\"unknown_component\",\"node\":\"v\"},{\"code\":\"unknown_component\",\"node\":\"w\"}],\"tree\":{\"children\":[{\"children\":[{\"children\":[],\"key\":\"r[inbox:x]\",\"props\":{},\"row\":{\"at\":0,\"id\":\"x\"},\"type\":\"text\",\"v\":1},{\"children\":[],\"key\":\"r[inbox:y%3az]\",\"props\":{},\"row\":{\"at\":1,\"id\":\"y:z\"},\"type\":\"text\",\"v\":1}],\"key\":\"inbox\",\"props\":{},\"rows\":2,\"type\":\"list\",\"v\":1},{\"children\":[{\"children\":[],\"key\":\"r[all:x]\",\"props\":{},\"row\":{\"at\":0,\"id\":\"x\"},\"type\":\"text\",\"v\":1},{\"children\":[],\"key\":\"r[all:y%3az]\",\"props\":{},\"row\":{\"at\":1,\"id\":\"y:z\"},\"type\":\"text\",\"v\":1}],\"key\":\"all\",\"props\":{},\"rows\":2,\"type\":\"list\",\"v\":1},{\"children\":[{\"children\":[],\"key\":\"r[v:x]\",\"props\":{},\"row\":{\"at\":0,\"id\":\"x\"},\"type\":\"text\",\"v\":1},{\"children\":[],\"key\":\"r[v:y%3az]\",\"props\":{},\"row\":{\"at\":1,\"id\":\"y:z\"},\"type\":\"text\",\"v\":1}],\"key\":\"v\",\"props\":{},\"rows\":2,\"type\":\"list\",\"v\":1},{\"children\":[{\"children\":[],\"key\":\"r[w:x]\",\"props\":{},\"row\":{\"at\":0,\"id\":\"x\"},\"type\":\"text\",\"v\":1},{\"children\":[],\"key\":\"r[w:y%3az]\",\"props\":{},\"row\":{\"at\":1,\"id\":\"y:z\"},\"type\":\"text\",\"v\":1}],\"key\":\"w\",\"props\":{},\"rows\":2,\"type\":\"list\",\"v\":1}],\"key\":\"root\",\"props\":{},\"type\":\"stack\",\"v\":1}}"},
 {"kind":"resolve","name":"levels 40","doc":{"schema":"agent-surfaces.surface.v1","id":"s","sources":{"t":{"source":"demo"}},"root":"root","nodes":{"root":{"type":"text","props":{"a":{"$bind":"/t"}}}}},"view":{"data":{"t":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}},"options":{"registry":{"stack":[1],"grid":[1],"list":[1],"card":[1],"group":[1],"tabs":[1],"disclosure":[1],"overlay":[1],"divider":[1],"text":[1],"markdown":[1],"code":[1],"image":[1],"icon":[1],"media":[1],"badge":[1],"status":[1],"avatar":[1],"link":[1],"progress":[1],"sparkline":[1],"table":[1],"time":[1],"button":[1],"field":[1],"toggle":[1],"select":[1],"slider":[1],"question":[1],"project-tree":[1],"task-card":[1],"record-grid":[1],"feed":[1]},"templates":{"question@1":{"state":{"answers":{}},"roots":{"card":"card","line":"line"},"nodes":{"line":{"type":"stack","props":{"direction":"row"},"children":["lineTitle","lineState"]},"lineTitle":{"type":"text","props":{"text":{"$bind":"/props/title"},"lines":1}},"lineState":{"type":"status","props":{"value":{"$bind":"/props/status"}}},"card":{"type":"group","name":{"$bind":"/props/title"},"children":["title","changed","prompts","send","wait","result"],"announce":true},"title":{"type":"text","props":{"text":{"$bind":"/props/title"},"role":"heading"}},"prompts":{"type":"stack","when":{"value":{"$bind":"/props/status"},"equals":"open"},"children":{"each":"/props/prompts","node":"prompt"}},"prompt":{"type":"stack","children":["promptText","options","free"]},"promptText":{"type":"markdown","props":{"text":{"$bind":"prompt"}}},"options":{"type":"select","when":{"value":{"$count":"options"}},"name":{"$bind":"prompt"},"props":{"options":{"$bind":"options"},"multiple":{"$bind":"multiple","else":false},"value":{"$bind":"/state/answers/@key/options"}},"on":{"change":{"set":{"/state/answers/@key/options":{"$event":"/value"},"/state/seen":{"$bind":"/state/seen","else":{"$bind":"/props/revision"}}}}}},"free":{"type":"field","when":{"value":{"$bind":"allowText"}},"name":{"$msg":"question.own_words"},"props":{"value":{"$bind":"/state/answers/@key/text","else":""},"multiline":true},"on":{"change":{"set":{"/state/answers/@key/text":{"$event":"/value"},"/state/seen":{"$bind":"/state/seen","else":{"$bind":"/props/revision"}}}}}},"send":{"type":"button","when":{"value":{"$count":"/state/answers","filled":true},"equals":{"$count":"/props/prompts"}},"props":{"label":{"$msg":"question.send"},"kind":"primary"},"on":{"press":{"emit":"answer","value":{"answers":{"$bind":"/state/answers"},"revision":{"$bind":"/state/seen"}}}}},"wait":{"type":"text","when":{"value":{"$count":"/state/answers","filled":true},"equals":{"$count":"/props/prompts"},"not":true},"props":{"text":{"$msg":"question.progress","args":{"done":{"$count":"/state/answers","filled":true},"total":{"$count":"/props/prompts"}}},"tone":"muted"}},"result":{"type":"text","when":{"value":{"$bind":"/props/result"}},"props":{"text":{"$bind":"/props/result"}}},"changed":{"type":"text","announce":true,"when":[{"value":{"$bind":"/state/seen"}},{"value":{"$bind":"/state/seen"},"equals":{"$bind":"/props/revision"},"not":true}],"props":{"text":{"$msg":"question.changed"}}}}},"project-tree@1":{"state":{"open":{}},"roots":{"card":"tree","line":"tree"},"nodes":{"tree":{"type":"list","name":{"$bind":"/props/title"},"props":{"role":"tree"},"children":{"each":"/props/nodes","node":"row"}},"row":{"type":"disclosure","props":{"open":{"$bind":"/state/open/@key","else":false},"expandable":{"$bind":"hasChildren","else":false}},"on":{"change":{"set":{"/state/open/@key":{"$event":"/value"}}}},"children":["head","kids"]},"head":{"type":"button","props":{"label":{"$bind":"title"},"kind":"row"},"on":{"press":{"emit":"open","value":{"id":{"$bind":"id"}}}},"children":["dot","eta","count"]},"dot":{"type":"status","when":{"value":{"$bind":"activity"},"equals":"idle","not":true},"props":{"value":{"$bind":"activity"},"attention":{"$bind":"attention","else":"none"}}},"eta":{"type":"time","when":{"value":{"$bind":"eta"}},"props":{"at":{"$bind":"eta"}}},"count":{"type":"badge","when":{"value":{"$bind":"waiting"}},"props":{"value":{"$bind":"waiting"}}},"kids":{"type":"stack","when":{"value":{"$bind":"/state/open/@key"}},"children":{"each":"children","node":"row"}}}}},"limits":{"depth":32,"nodes":2000,"rows":100,"work":100}},"expect":"{\"complete\":true,\"diagnostics\":[],\"tree\":{\"children\":[],\"key\":\"root\",\"props\":{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]},\"type\":\"text\",\"v\":1}}"},
 {"kind":"resolve","name":"levels 60","doc":{"schema":"agent-surfaces.surface.v1","id":"s","sources":{"t":{"source":"demo"}},"root":"root","nodes":{"root":{"type":"text","props":{"a":{"$bind":"/t"}}}}},"view":{"data":{"t":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]}},"options":{"registry":{"stack":[1],"grid":[1],"list":[1],"card":[1],"group":[1],"tabs":[1],"disclosure":[1],"overlay":[1],"divider":[1],"text":[1],"markdown":[1],"code":[1],"image":[1],"icon":[1],"media":[1],"badge":[1],"status":[1],"avatar":[1],"link":[1],"progress":[1],"sparkline":[1],"table":[1],"time":[1],"button":[1],"field":[1],"toggle":[1],"select":[1],"slider":[1],"question":[1],"project-tree":[1],"task-card":[1],"record-grid":[1],"feed":[1]},"templates":{"question@1":{"state":{"answers":{}},"roots":{"card":"card","line":"line"},"nodes":{"line":{"type":"stack","props":{"direction":"row"},"children":["lineTitle","lineState"]},"lineTitle":{"type":"text","props":{"text":{"$bind":"/props/title"},"lines":1}},"lineState":{"type":"status","props":{"value":{"$bind":"/props/status"}}},"card":{"type":"group","name":{"$bind":"/props/title"},"children":["title","changed","prompts","send","wait","result"],"announce":true},"title":{"type":"text","props":{"text":{"$bind":"/props/title"},"role":"heading"}},"prompts":{"type":"stack","when":{"value":{"$bind":"/props/status"},"equals":"open"},"children":{"each":"/props/prompts","node":"prompt"}},"prompt":{"type":"stack","children":["promptText","options","free"]},"promptText":{"type":"markdown","props":{"text":{"$bind":"prompt"}}},"options":{"type":"select","when":{"value":{"$count":"options"}},"name":{"$bind":"prompt"},"props":{"options":{"$bind":"options"},"multiple":{"$bind":"multiple","else":false},"value":{"$bind":"/state/answers/@key/options"}},"on":{"change":{"set":{"/state/answers/@key/options":{"$event":"/value"},"/state/seen":{"$bind":"/state/seen","else":{"$bind":"/props/revision"}}}}}},"free":{"type":"field","when":{"value":{"$bind":"allowText"}},"name":{"$msg":"question.own_words"},"props":{"value":{"$bind":"/state/answers/@key/text","else":""},"multiline":true},"on":{"change":{"set":{"/state/answers/@key/text":{"$event":"/value"},"/state/seen":{"$bind":"/state/seen","else":{"$bind":"/props/revision"}}}}}},"send":{"type":"button","when":{"value":{"$count":"/state/answers","filled":true},"equals":{"$count":"/props/prompts"}},"props":{"label":{"$msg":"question.send"},"kind":"primary"},"on":{"press":{"emit":"answer","value":{"answers":{"$bind":"/state/answers"},"revision":{"$bind":"/state/seen"}}}}},"wait":{"type":"text","when":{"value":{"$count":"/state/answers","filled":true},"equals":{"$count":"/props/prompts"},"not":true},"props":{"text":{"$msg":"question.progress","args":{"done":{"$count":"/state/answers","filled":true},"total":{"$count":"/props/prompts"}}},"tone":"muted"}},"result":{"type":"text","when":{"value":{"$bind":"/props/result"}},"props":{"text":{"$bind":"/props/result"}}},"changed":{"type":"text","announce":true,"when":[{"value":{"$bind":"/state/seen"}},{"value":{"$bind":"/state/seen"},"equals":{"$bind":"/props/revision"},"not":true}],"props":{"text":{"$msg":"question.changed"}}}}},"project-tree@1":{"state":{"open":{}},"roots":{"card":"tree","line":"tree"},"nodes":{"tree":{"type":"list","name":{"$bind":"/props/title"},"props":{"role":"tree"},"children":{"each":"/props/nodes","node":"row"}},"row":{"type":"disclosure","props":{"open":{"$bind":"/state/open/@key","else":false},"expandable":{"$bind":"hasChildren","else":false}},"on":{"change":{"set":{"/state/open/@key":{"$event":"/value"}}}},"children":["head","kids"]},"head":{"type":"button","props":{"label":{"$bind":"title"},"kind":"row"},"on":{"press":{"emit":"open","value":{"id":{"$bind":"id"}}}},"children":["dot","eta","count"]},"dot":{"type":"status","when":{"value":{"$bind":"activity"},"equals":"idle","not":true},"props":{"value":{"$bind":"activity"},"attention":{"$bind":"attention","else":"none"}}},"eta":{"type":"time","when":{"value":{"$bind":"eta"}},"props":{"at":{"$bind":"eta"}}},"count":{"type":"badge","when":{"value":{"$bind":"waiting"}},"props":{"value":{"$bind":"waiting"}}},"kids":{"type":"stack","when":{"value":{"$bind":"/state/open/@key"}},"children":{"each":"children","node":"row"}}}}},"limits":{"depth":32,"nodes":2000,"rows":100,"work":100}},"expect":"{\"complete\":false,\"diagnostics\":[{\"code\":\"limit\",\"node\":\"root\"}],\"tree\":{\"children\":[],\"key\":\"root\",\"props\":{\"a\":[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]},\"type\":\"text\",\"v\":1}}"},
-{"kind":"resolve","name":"M6: negative zero, non-ASCII text, and null links","doc":{"schema":"agent-surfaces.surface.v1","id":"s-m6","root":"root","nodes":{"root":{"type":"stack","children":["neg","txt"]},"neg":{"type":"text","props":{"value":{"$bind":"/local/n"}}},"txt":{"type":"text","props":{"value":"กรุงเทพฯ — café 日本語 🚀"}}}},"view":{"data":{"local":{"n":0}},"links":null,"pending":[]},"options":{"registry":{"stack":[1],"text":[1]},"limits":{"depth":8,"nodes":100,"rows":20,"work":10000},"actions":[]},"expect":"{\"complete\":true,\"diagnostics\":[],\"tree\":{\"children\":[{\"children\":[],\"key\":\"neg\",\"props\":{\"value\":0},\"type\":\"text\",\"v\":1},{\"children\":[],\"key\":\"txt\",\"props\":{\"value\":\"กรุงเทพฯ — café 日本語 🚀\"},\"type\":\"text\",\"v\":1}],\"key\":\"root\",\"props\":{},\"type\":\"stack\",\"v\":1}}"}
+{"kind":"resolve","name":"M6: negative zero, non-ASCII text, and null links","doc":{"schema":"agent-surfaces.surface.v1","id":"s-m6","root":"root","nodes":{"root":{"type":"stack","children":["neg","txt"]},"neg":{"type":"text","props":{"value":{"$bind":"/local/n"}}},"txt":{"type":"text","props":{"value":"กรุงเทพฯ — café 日本語 🚀"}}}},"view":{"data":{"local":{"n":0}},"links":null,"pending":[]},"options":{"registry":{"stack":[1],"text":[1]},"limits":{"depth":8,"nodes":100,"rows":20,"work":10000},"actions":[]},"expect":"{\"complete\":true,\"diagnostics\":[],\"tree\":{\"children\":[{\"children\":[],\"key\":\"neg\",\"props\":{\"value\":0},\"type\":\"text\",\"v\":1},{\"children\":[],\"key\":\"txt\",\"props\":{\"value\":\"กรุงเทพฯ — café 日本語 🚀\"},\"type\":\"text\",\"v\":1}],\"key\":\"root\",\"props\":{},\"type\":\"stack\",\"v\":1}}"},
+  {
+    "kind": "resolve",
+    "name": "mo-yy5ux5: http(s) URLs require // and non-empty host",
+    "doc": {
+      "schema": "agent-surfaces.surface.v1",
+      "id": "s-mo-yy5ux5",
+      "root": "root",
+      "nodes": {
+        "root": {
+          "type": "stack",
+          "children": [
+            "bad_single_slash_https",
+            "bad_no_slash_https",
+            "bad_single_slash_http",
+            "bad_single_slash_upper",
+            "bad_triple_slash",
+            "bad_empty_host_http",
+            "bad_empty_host_query",
+            "bad_empty_host_hash",
+            "bad_whitespace_host",
+            "bad_empty_mailto",
+            "ok_https",
+            "ok_http",
+            "ok_mailto"
+          ]
+        },
+        "bad_single_slash_https": {
+          "type": "link",
+          "props": {
+            "label": "bad_single_slash_https",
+            "href": "https:/settings/delete"
+          }
+        },
+        "bad_no_slash_https": {
+          "type": "link",
+          "props": {
+            "label": "bad_no_slash_https",
+            "href": "https:settings"
+          }
+        },
+        "bad_single_slash_http": {
+          "type": "link",
+          "props": {
+            "label": "bad_single_slash_http",
+            "href": "http:/x"
+          }
+        },
+        "bad_single_slash_upper": {
+          "type": "link",
+          "props": {
+            "label": "bad_single_slash_upper",
+            "href": "HTTPS:/x"
+          }
+        },
+        "bad_triple_slash": {
+          "type": "link",
+          "props": {
+            "label": "bad_triple_slash",
+            "href": "https:///path"
+          }
+        },
+        "bad_empty_host_http": {
+          "type": "link",
+          "props": {
+            "label": "bad_empty_host_http",
+            "href": "http://"
+          }
+        },
+        "bad_empty_host_query": {
+          "type": "link",
+          "props": {
+            "label": "bad_empty_host_query",
+            "href": "https://?q=1"
+          }
+        },
+        "bad_empty_host_hash": {
+          "type": "link",
+          "props": {
+            "label": "bad_empty_host_hash",
+            "href": "https://#frag"
+          }
+        },
+        "bad_whitespace_host": {
+          "type": "link",
+          "props": {
+            "label": "bad_whitespace_host",
+            "href": "https://   /path"
+          }
+        },
+        "bad_empty_mailto": {
+          "type": "link",
+          "props": {
+            "label": "bad_empty_mailto",
+            "href": "mailto:"
+          }
+        },
+        "ok_https": {
+          "type": "link",
+          "props": {
+            "label": "ok_https",
+            "href": "https://example.com/ok"
+          }
+        },
+        "ok_http": {
+          "type": "link",
+          "props": {
+            "label": "ok_http",
+            "href": "http://example.com/ok"
+          }
+        },
+        "ok_mailto": {
+          "type": "link",
+          "props": {
+            "label": "ok_mailto",
+            "href": "mailto:team@example.org"
+          }
+        }
+      }
+    },
+    "view": {
+      "data": {
+        "local": {}
+      },
+      "links": {},
+      "pending": []
+    },
+    "options": {
+      "registry": {
+        "stack": [
+          1
+        ],
+        "link": [
+          1
+        ]
+      },
+      "limits": {
+        "depth": 8,
+        "nodes": 100,
+        "rows": 20,
+        "work": 10000
+      },
+      "actions": []
+    },
+    "expect": "{\"complete\":true,\"diagnostics\":[{\"code\":\"unsafe_url\",\"node\":\"bad_single_slash_https\"},{\"code\":\"unsafe_url\",\"node\":\"bad_no_slash_https\"},{\"code\":\"unsafe_url\",\"node\":\"bad_single_slash_http\"},{\"code\":\"unsafe_url\",\"node\":\"bad_single_slash_upper\"},{\"code\":\"unsafe_url\",\"node\":\"bad_triple_slash\"},{\"code\":\"unsafe_url\",\"node\":\"bad_empty_host_http\"},{\"code\":\"unsafe_url\",\"node\":\"bad_empty_host_query\"},{\"code\":\"unsafe_url\",\"node\":\"bad_empty_host_hash\"},{\"code\":\"unsafe_url\",\"node\":\"bad_whitespace_host\"},{\"code\":\"unsafe_url\",\"node\":\"bad_empty_mailto\"}],\"tree\":{\"children\":[{\"children\":[],\"key\":\"bad_single_slash_https\",\"props\":{\"label\":\"bad_single_slash_https\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_no_slash_https\",\"props\":{\"label\":\"bad_no_slash_https\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_single_slash_http\",\"props\":{\"label\":\"bad_single_slash_http\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_single_slash_upper\",\"props\":{\"label\":\"bad_single_slash_upper\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_triple_slash\",\"props\":{\"label\":\"bad_triple_slash\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_empty_host_http\",\"props\":{\"label\":\"bad_empty_host_http\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_empty_host_query\",\"props\":{\"label\":\"bad_empty_host_query\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_empty_host_hash\",\"props\":{\"label\":\"bad_empty_host_hash\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_whitespace_host\",\"props\":{\"label\":\"bad_whitespace_host\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"bad_empty_mailto\",\"props\":{\"label\":\"bad_empty_mailto\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"ok_https\",\"props\":{\"href\":\"https://example.com/ok\",\"label\":\"ok_https\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"ok_http\",\"props\":{\"href\":\"http://example.com/ok\",\"label\":\"ok_http\"},\"type\":\"link\",\"v\":1},{\"children\":[],\"key\":\"ok_mailto\",\"props\":{\"href\":\"mailto:team@example.org\",\"label\":\"ok_mailto\"},\"type\":\"link\",\"v\":1}],\"key\":\"root\",\"props\":{},\"type\":\"stack\",\"v\":1}}"
+  }
 ]
