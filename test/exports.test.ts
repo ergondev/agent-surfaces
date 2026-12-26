@@ -10,6 +10,8 @@ import * as choiceModule from '../src/choice/index.js';
 import * as openuiModule from '../src/adapters/openui/index.js';
 import * as a2uiModule from '../src/adapters/a2ui/index.js';
 import * as agUiModule from '../src/adapters/ag-ui/index.js';
+import * as webModule from '../src/web/index.js';
+import * as reactModule from '../src/react/index.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -131,6 +133,9 @@ describe('@ergondev/agent-surfaces subpath exports', () => {
     expect(rootModule.OPENUI_ADAPTER_METADATA).toEqual(openuiModule.OPENUI_ADAPTER_METADATA);
     expect(rootModule.A2UI_ADAPTER_METADATA).toEqual(a2uiModule.A2UI_ADAPTER_METADATA);
     expect(rootModule.AG_UI_ADAPTER_METADATA).toEqual(agUiModule.AG_UI_ADAPTER_METADATA);
+    expect(rootModule.createReplyTray).toBe(webModule.createReplyTray);
+    expect(rootModule.captureTextExcerptAnchor).toBe(webModule.captureTextExcerptAnchor);
+    expect(typeof reactModule.ReplyTray).toBe('function');
   });
 
   it('resolves every built package subpath export when dist artifacts exist', async () => {

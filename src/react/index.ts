@@ -199,3 +199,13 @@ export type {
   VideoVoiceDictationChunk,
   VideoVoiceDictationContext,
 } from './video-annotator.js';
+export { ReplyTray } from './reply-tray.js';
+export type {
+  CaptureSelectionOptions,
+  ReplyTrayController,
+  ReplyTrayEnterAction,
+  ReplyTrayOptions,
+  ReplyTrayOptionsUpdate,
+  ReplyTrayProps,
+  ReplyTrayState,
+} from './reply-tray.js';

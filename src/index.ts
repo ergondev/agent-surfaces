@@ -21,3 +21,12 @@ export type {
   VideoVoiceDictationChunk,
   VideoVoiceDictationContext,
 } from './web/video-annotator.js';
+export { captureTextExcerptAnchor, createReplyTray } from './web/reply-tray.js';
+export type {
+  CaptureSelectionOptions,
+  ReplyTrayController,
+  ReplyTrayEnterAction,
+  ReplyTrayOptions,
+  ReplyTrayOptionsUpdate,
+  ReplyTrayState,
+} from './web/reply-tray.js';
