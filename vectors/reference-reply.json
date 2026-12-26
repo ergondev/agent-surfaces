@@ -1,0 +1,780 @@
+[
+  {
+    "name": "valid-direct-user-message",
+    "valid": true,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_001",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1", "label": "Reviewer" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "item_001",
+          "createdAt": "2026-12-26T09:59:30Z",
+          "noteText": "Please tighten this timeout.",
+          "anchor": {
+            "kind": "message",
+            "messageId": "msg_100",
+            "threadId": "thr_200",
+            "partId": "part_1",
+            "authorKind": "agent",
+            "quote": "Request timed out after 30s"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid-batch-agent-to-agent-mixed",
+    "valid": true,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_002",
+      "dispatchMode": "batch",
+      "author": { "kind": "agent", "id": "agt_reviewer", "label": "Security Reviewer" },
+      "summaryText": "Two follow-ups before merge.",
+      "createdAt": "2024-02-29T23:59:59+07:00",
+      "items": [
+        {
+          "itemId": "item_a",
+          "createdAt": "2024-02-29T23:58:00+07:00",
+          "noteText": "Confirm boundary check.",
+          "anchor": {
+            "kind": "text_excerpt",
+            "sourceId": "src_diff_42",
+            "quote": "if (offset <= endOffset)",
+            "prefix": "",
+            "suffix": " {",
+            "startOffset": 120,
+            "endOffset": 144,
+            "startLine": 12,
+            "endLine": 12
+          }
+        },
+        {
+          "itemId": "item_b",
+          "createdAt": "2024-02-29T23:59:00+07:00",
+          "noteText": "Button clips on narrow width.",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_001",
+            "uri": "https://cdn.example.org/captures/shot.png",
+            "label": "Header action",
+            "shape": { "kind": "rect", "x": 0.1, "y": 0.2, "width": 0.3, "height": 0.4 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid-image-shapes-pin-polygon-freehand",
+    "valid": true,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_003",
+      "dispatchMode": "batch",
+      "author": { "kind": "system", "id": "sys_bot" },
+      "createdAt": "2026-12-26T10:05:00Z",
+      "items": [
+        {
+          "itemId": "item_pin",
+          "createdAt": "2026-12-26T10:05:00Z",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_p",
+            "shape": { "kind": "pin", "x": 0.5, "y": 0.5 }
+          }
+        },
+        {
+          "itemId": "item_poly",
+          "createdAt": "2026-12-26T10:05:00Z",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_poly",
+            "shape": {
+              "kind": "polygon",
+              "points": [
+                { "x": 0.1, "y": 0.1 },
+                { "x": 0.4, "y": 0.1 },
+                { "x": 0.25, "y": 0.4 }
+              ]
+            }
+          }
+        },
+        {
+          "itemId": "item_free",
+          "createdAt": "2026-12-26T10:05:00Z",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_free",
+            "shape": {
+              "kind": "freehand",
+              "points": [
+                { "x": 0, "y": 0 },
+                { "x": 1, "y": 1 }
+              ]
+            }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid-video-pause-highlight-play-with-voice",
+    "valid": true,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_004",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_2" },
+      "createdAt": "2026-12-26T10:10:00Z",
+      "items": [
+        {
+          "itemId": "item_vid",
+          "createdAt": "2026-12-26T10:09:00Z",
+          "noteText": "Transition flickers across this span.",
+          "voiceSegments": [
+            {
+              "startMs": 1200,
+              "endMs": 4500,
+              "transcript": "Watch the top-left badge flicker here.",
+              "audioRef": "aud_901"
+            }
+          ],
+          "anchor": {
+            "kind": "video_annotation",
+            "mediaId": "vid_01",
+            "uri": "https://cdn.example.org/clips/demo.mp4",
+            "timestampMs": 1000,
+            "endMs": 5000,
+            "persistShapeAcrossSpan": true,
+            "shape": { "kind": "rect", "x": 0.05, "y": 0.05, "width": 0.2, "height": 0.15 },
+            "voiceSegments": [
+              {
+                "startMs": 1000,
+                "endMs": 3200,
+                "transcript": "Highlight stays visible while playing."
+              }
+            ],
+            "label": "Flicker region"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid-document-anchors-all-locations",
+    "valid": true,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_005",
+      "dispatchMode": "batch",
+      "author": { "kind": "agent", "id": "agt_docs" },
+      "createdAt": "2026-12-26T10:15:00Z",
+      "items": [
+        {
+          "itemId": "doc_md",
+          "createdAt": "2026-12-26T10:15:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "markdown",
+            "uri": "https://docs.example.org/spec.md",
+            "title": "Architecture Spec",
+            "location": { "kind": "markdown", "headingId": "overview", "blockIndex": 2, "startLine": 10, "endLine": 18 }
+          }
+        },
+        {
+          "itemId": "doc_pdf",
+          "createdAt": "2026-12-26T10:15:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "pdf",
+            "uri": "https://docs.example.org/report.pdf",
+            "quote": "Section 4.2 budget",
+            "location": {
+              "kind": "pdf",
+              "pageNumber": 4,
+              "shape": { "kind": "rect", "x": 0.2, "y": 0.3, "width": 0.5, "height": 0.2 },
+              "textSpan": { "startOffset": 10, "endOffset": 28 }
+            }
+          }
+        },
+        {
+          "itemId": "doc_docx",
+          "createdAt": "2026-12-26T10:15:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "docx",
+            "uri": "https://docs.example.org/contract.docx",
+            "location": { "kind": "docx", "sectionId": "sec-2", "paragraphIndex": 3, "startOffset": 0, "endOffset": 40 }
+          }
+        },
+        {
+          "itemId": "doc_code",
+          "createdAt": "2026-12-26T10:15:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "code",
+            "uri": "https://git.example.org/org/repo/blob/main/src/index.ts",
+            "location": { "kind": "line_range", "startLine": 15, "endLine": 15, "startColumn": 4, "endColumn": 22 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "valid-external-anchors-web-desktop-game",
+    "valid": true,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_006",
+      "dispatchMode": "batch",
+      "author": { "kind": "user", "id": "usr_3" },
+      "createdAt": "2026-12-26T10:20:00Z",
+      "items": [
+        {
+          "itemId": "ext_web",
+          "createdAt": "2026-12-26T10:20:00Z",
+          "anchor": {
+            "kind": "external_anchor",
+            "sourceKind": "website",
+            "title": "Pricing Page",
+            "url": "https://example.org/pricing",
+            "selector": "#pro-tier > button",
+            "shape": { "kind": "pin", "x": 0.75, "y": 0.4 }
+          }
+        },
+        {
+          "itemId": "ext_desktop",
+          "createdAt": "2026-12-26T10:20:00Z",
+          "anchor": {
+            "kind": "external_anchor",
+            "sourceKind": "desktop_app",
+            "appName": "VectorStudio",
+            "windowTitle": "Main Canvas"
+          }
+        },
+        {
+          "itemId": "ext_game",
+          "createdAt": "2026-12-26T10:20:00Z",
+          "anchor": {
+            "kind": "external_anchor",
+            "sourceKind": "game",
+            "appName": "SandboxEngine",
+            "clipSpanMs": { "startMs": 2000, "endMs": 6500 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-wrong-schema-version",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v2",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-empty-items",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "batch",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": []
+    }
+  },
+  {
+    "name": "invalid-direct-mode-multiple-items",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        { "itemId": "i1", "createdAt": "2026-12-26T10:00:00Z", "anchor": { "kind": "message", "messageId": "m1" } },
+        { "itemId": "i2", "createdAt": "2026-12-26T10:00:00Z", "anchor": { "kind": "message", "messageId": "m2" } }
+      ]
+    }
+  },
+  {
+    "name": "invalid-duplicate-item-id",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "batch",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        { "itemId": "dup", "createdAt": "2026-12-26T10:00:00Z", "anchor": { "kind": "message", "messageId": "m1" } },
+        { "itemId": "dup", "createdAt": "2026-12-26T10:00:00Z", "anchor": { "kind": "message", "messageId": "m2" } }
+      ]
+    }
+  },
+  {
+    "name": "invalid-extra-property",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "unexpected": true,
+      "items": [
+        { "itemId": "i1", "createdAt": "2026-12-26T10:00:00Z", "anchor": { "kind": "message", "messageId": "m1" } }
+      ]
+    }
+  },
+  {
+    "name": "invalid-prototype-pollution-key",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1", "constructor": true },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        { "itemId": "i1", "createdAt": "2026-12-26T10:00:00Z", "anchor": { "kind": "message", "messageId": "m1" } }
+      ]
+    }
+  },
+  {
+    "name": "invalid-rect-overflow",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_1",
+            "shape": { "kind": "rect", "x": 0.7, "y": 0.2, "width": 0.4, "height": 0.2 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-rect-zero-width",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_1",
+            "shape": { "kind": "rect", "x": 0.1, "y": 0.2, "width": 0, "height": 0.2 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-polygon-too-few-points",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_1",
+            "shape": { "kind": "polygon", "points": [{ "x": 0, "y": 0 }, { "x": 1, "y": 1 }] }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-freehand-too-few-points",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_1",
+            "shape": { "kind": "freehand", "points": [{ "x": 0, "y": 0 }] }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-voice-segment-inverted-range",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "voiceSegments": [{ "startMs": 500, "endMs": 400, "transcript": "oops" }],
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-video-persist-without-end-ms",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "video_annotation",
+            "mediaId": "vid_1",
+            "timestampMs": 1000,
+            "persistShapeAcrossSpan": true,
+            "shape": { "kind": "pin", "x": 0.5, "y": 0.5 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-video-persist-without-shape",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "video_annotation",
+            "mediaId": "vid_1",
+            "timestampMs": 1000,
+            "endMs": 2000,
+            "persistShapeAcrossSpan": true
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-video-end-before-timestamp",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "video_annotation",
+            "mediaId": "vid_1",
+            "timestampMs": 3000,
+            "endMs": 2000
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-image-unsafe-uri",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "image_region",
+            "mediaId": "img_1",
+            "uri": "javascript:alert(1)",
+            "shape": { "kind": "pin", "x": 0.5, "y": 0.5 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-document-unsafe-uri",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "pdf",
+            "uri": "data:text/html,<script>alert(1)</script>",
+            "location": { "kind": "pdf", "pageNumber": 1 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-document-markdown-empty-location",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "markdown",
+            "uri": "https://docs.example.org/a.md",
+            "location": { "kind": "markdown" }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-document-pdf-page-zero",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "pdf",
+            "uri": "https://docs.example.org/a.pdf",
+            "location": { "kind": "pdf", "pageNumber": 0 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-document-docx-no-section-or-paragraph",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "docx",
+            "uri": "https://docs.example.org/a.docx",
+            "location": { "kind": "docx", "startOffset": 0, "endOffset": 5 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-document-line-range-inverted-columns",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "document_anchor",
+            "documentKind": "code",
+            "uri": "https://git.example.org/org/repo/blob/main/a.ts",
+            "location": { "kind": "line_range", "startLine": 5, "endLine": 5, "startColumn": 10, "endColumn": 4 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-external-website-missing-url",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "external_anchor",
+            "sourceKind": "website",
+            "title": "No URL"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-external-website-unsafe-url",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "external_anchor",
+            "sourceKind": "website",
+            "url": "https://evil.test\\@example.org/"
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-text-excerpt-inverted-offsets",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "text_excerpt",
+            "sourceId": "s1",
+            "quote": "hello",
+            "startOffset": 10,
+            "endOffset": 5
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-non-leap-rfc3339",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-02-29T00:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-hostile-author-kind-object",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad",
+      "dispatchMode": "direct",
+      "author": { "kind": { "toString": 1, "valueOf": 1 }, "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  }
+]

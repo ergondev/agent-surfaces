@@ -2,4 +2,5 @@
 //! Shared test vectors under `vectors/` verify byte-for-byte parity with the TypeScript core.
 pub mod core;
 pub mod json;
+pub mod reference_reply;
 pub mod surface;

@@ -27,6 +27,7 @@ const REQUIRED_SUBPATHS = [
   '.',
   './core',
   './contracts/message-delivery',
+  './contracts/reference-reply',
   './triage',
   './choice',
   './tokens',
