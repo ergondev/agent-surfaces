@@ -60,6 +60,9 @@ export interface VideoVoiceDictationContext {
 /**
  * Host-agnostic voice dictation adapter interface.
  * Hosts can plug in Web Speech, Whisper, or native mobile/desktop dictation engines.
+ *
+ * Note: chunks emitted during or after `stop()` are dropped by design because the active
+ * dictation session is cleared before `adapter.stop()` is invoked.
  */
 export interface VideoVoiceDictationAdapter {
   start(context: VideoVoiceDictationContext): void | Promise<void>;
@@ -250,8 +253,7 @@ function redactDiagnosticUri(raw: string): string {
     }
     return parsed.protocol;
   } catch {
-    const qIndex = trimmed.search(/[?#]/);
-    return qIndex >= 0 ? trimmed.slice(0, qIndex) : trimmed;
+    return '[invalid-uri]';
   }
 }
 
@@ -610,7 +612,11 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       candidate.persistShapeAcrossSpan = true;
     }
     if (currentDraft.voiceSegments.length > 0) {
-      candidate.voiceSegments = currentDraft.voiceSegments.map((seg) => ({ ...seg }));
+      candidate.voiceSegments = currentDraft.voiceSegments.map((seg) => {
+        const segStart = clampToDuration(seg.startMs);
+        const segEnd = Math.max(segStart, clampToDuration(seg.endMs));
+        return { ...seg, startMs: segStart, endMs: segEnd };
+      });
     }
     const label = trimmedNote.length > 0 ? trimmedNote : currentDraft.label?.trim();
     if (label && label.length > 0) {
@@ -634,6 +640,22 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       lastBlockedDiagnosticKey = null;
       if (video.hasAttribute('src')) {
         video.removeAttribute('src');
+      }
+      try {
+        video.pause?.();
+      } catch {
+        // Ignore synthetic media errors.
+      }
+      try {
+        video.load?.();
+      } catch {
+        // Ignore synthetic media errors.
+      }
+      if (isPlaying) {
+        isPlaying = false;
+        recordDictationClockSample();
+        renderControls();
+        currentOptions.onPlayStateChange?.(false);
       }
       blockedBanner.hidden = true;
       video.hidden = false;
@@ -910,19 +932,31 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       };
       notifyDraftChange();
     }
+    let playRejectedSync = false;
     try {
       const maybePromise = video.play?.();
       if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
         (maybePromise as Promise<void>).catch(() => {
-          // Ignore autoplay rejections in headless/non-interactive environments.
+          if (destroyed || !isPlaying) {
+            return;
+          }
+          isPlaying = false;
+          recordDictationClockSample();
+          renderControls();
+          renderOverlay();
+          currentOptions.onPlayStateChange?.(false);
         });
       }
     } catch {
-      // Ignore synthetic media errors.
+      playRejectedSync = true;
+      isPlaying = false;
+      recordDictationClockSample();
     }
     renderControls();
     renderOverlay();
-    currentOptions.onPlayStateChange?.(true);
+    if (!playRejectedSync) {
+      currentOptions.onPlayStateChange?.(true);
+    }
   }
 
   function pause(): void {
@@ -1067,6 +1101,18 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
           emitVoiceChunk(chunk);
         },
       });
+      if (destroyed || activeDictationSessionId !== sessionId) {
+        try {
+          const maybePromise = adapter.stop();
+          if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
+            void (maybePromise as Promise<void>).catch(() => {
+              // Ignore async errors when stopping a stale dictation session.
+            });
+          }
+        } catch {
+          // Ignore sync errors when stopping a stale dictation session.
+        }
+      }
     } catch (error) {
       if (activeDictationSessionId === sessionId) {
         activeDictationSessionId = null;
@@ -1201,6 +1247,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
     currentOptions = { ...currentOptions, ...next };
 
     if (prevMediaId !== currentOptions.mediaId) {
+      noteInput.value = '';
       cancelDraft();
     }
     if (hasOwn(next, 'annotations')) {

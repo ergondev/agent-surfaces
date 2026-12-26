@@ -16,6 +16,7 @@ import {
   type DocumentPreviewPin,
   type DocxStructuredDocument,
   type PdfPageRendererAdapter,
+  type PdfRenderedPage,
 } from '../src/web/index.js';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -766,6 +767,111 @@ describe('Document preview surface (mo-t45db0)', () => {
         root.unmount();
       });
       expect(host.querySelector('.as-doc-preview')).toBeNull();
+    });
+  });
+
+  describe('Security & parity hardening (mo-lwaicn)', () => {
+    it('clears PDF text layer during async page load and binds clicks to the rendered page', async () => {
+      let resolvePage2!: (value: PdfRenderedPage) => void;
+      const adapter: PdfPageRendererAdapter = {
+        pageCount: 2,
+        renderPage(pageNumber) {
+          if (pageNumber === 1) {
+            return {
+              width: 800,
+              height: 1000,
+              textRuns: [{ text: 'Page one text\u202E', x: 0.1, y: 0.1, width: 0.5, height: 0.05 }],
+            };
+          }
+          return new Promise<PdfRenderedPage>((resolve) => {
+            resolvePage2 = resolve;
+          });
+        },
+      };
+
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/spec.pdf',
+          adapter,
+          initialPage: Number.NaN,
+        },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(preview.getCurrentPage()).toBe(1);
+      const textRun = preview.element.querySelector('.as-doc-pdf-text-run') as HTMLButtonElement;
+      expect(textRun.textContent).toContain('[U+202E]');
+
+      // Start navigating to page 2; text layer must be cleared immediately while loading.
+      const navPromise = preview.goToPage(2);
+      expect(preview.element.querySelectorAll('.as-doc-pdf-text-run')).toHaveLength(0);
+
+      // Clicking stale button reference from page 1 must still report page 1.
+      textRun.click();
+      expect(preview.getSelection()?.location).toEqual({
+        kind: 'pdf',
+        pageNumber: 1,
+        textSpan: { startOffset: 0, endOffset: 'Page one text\u202E'.length },
+      });
+
+      resolvePage2({
+        width: 800,
+        height: 1000,
+        textRuns: [{ text: 'Page two text', x: 0.1, y: 0.1, width: 0.5, height: 0.05 }],
+      });
+      await navPromise;
+      expect(preview.element.querySelectorAll('.as-doc-pdf-text-run')).toHaveLength(1);
+      preview.destroy();
+    });
+
+    it('reveals bidi controls in DOCX body text and matches non-canonical pin URIs', () => {
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com',
+          document: {
+            sections: [
+              {
+                id: 'sec-1',
+                title: 'Title\u202E',
+                blocks: [
+                  { kind: 'heading', level: 2, text: 'Heading\u202D' },
+                  { kind: 'paragraph', text: 'Body\u2066text' },
+                  {
+                    kind: 'table',
+                    caption: 'Cap\u202E',
+                    headers: ['Col\u202E'],
+                    rows: [['Cell\u202E']],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        pins: [
+          {
+            id: 'pin-upper',
+            anchor: {
+              kind: 'document_anchor',
+              documentKind: 'docx',
+              uri: 'https://EXAMPLE.com',
+              location: { kind: 'docx', sectionId: 'sec-1', paragraphIndex: 0 },
+            },
+            noteText: 'Matched normalized URI',
+          },
+        ],
+      });
+
+      expect(preview.element.textContent).toContain('Title[U+202E]');
+      expect(preview.element.textContent).toContain('Heading[U+202D]');
+      expect(preview.element.textContent).toContain('Body[U+2066]text');
+      expect(preview.element.textContent).toContain('Cap[U+202E]');
+      expect(preview.element.textContent).toContain('Col[U+202E]');
+      expect(preview.element.textContent).toContain('Cell[U+202E]');
+      expect(preview.element.querySelectorAll('.as-doc-pin-card')).toHaveLength(1);
+      preview.destroy();
     });
   });
 });

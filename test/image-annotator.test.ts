@@ -701,4 +701,92 @@ describe('createImageAnnotator', () => {
     }
     controller.destroy();
   });
+
+  it('sets referrerpolicy="no-referrer" before src (mo-lwaicn)', () => {
+    const controller = createImageAnnotator({
+      mediaId: 'm-ref',
+      uri: SAMPLE_URL,
+      imagePolicy: ALLOW_POLICY,
+    });
+    const img = controller.element.querySelector('img.as-annotator-image')!;
+    expect(img.getAttribute('referrerpolicy')).toBe('no-referrer');
+    expect(img.getAttribute('src')).toBe(SAMPLE_URL);
+    controller.destroy();
+  });
+
+  it('compensates for scaled CSS ancestors when mapping pointer coordinates (mo-lwaicn)', () => {
+    // Layout stage is 400x200, ancestor applies scale(0.5) so visual rect is 200x100.
+    const pt = clientToNormalizedPoint(
+      150,
+      75,
+      { left: 0, top: 0, width: 200, height: 100 },
+      400,
+      200,
+      'fill',
+      1,
+      { stageWidth: 400, stageHeight: 200 },
+    );
+    expect(pt.x).toBeCloseTo(0.75, 4);
+    expect(pt.y).toBeCloseTo(0.75, 4);
+  });
+
+  it('handles non-square 45-degree synthetic-rect fallback without distorting center (mo-lwaicn)', () => {
+    // 400x200 image rotated 45 deg has bounding box ~424.26x424.26.
+    const side = (400 + 200) * Math.SQRT1_2;
+    const center = clientToNormalizedPoint(
+      side / 2,
+      side / 2,
+      { left: 0, top: 0, width: side, height: side },
+      400,
+      200,
+      'contain',
+      1,
+      { transform: { rotationDeg: 45 } },
+    );
+    expect(center.x).toBeCloseTo(0.5, 4);
+    expect(center.y).toBeCloseTo(0.5, 4);
+
+    // Non-square synthetic rect at 45 deg still maps its center accurately.
+    const nonSquareCenter = clientToNormalizedPoint(
+      200,
+      100,
+      { left: 0, top: 0, width: 400, height: 200 },
+      400,
+      200,
+      'contain',
+      1,
+      { transform: { rotationDeg: 45 } },
+    );
+    expect(nonSquareCenter.x).toBeCloseTo(0.5, 4);
+    expect(nonSquareCenter.y).toBeCloseTo(0.5, 4);
+  });
+
+  it('ignores secondary pointers so another touch cannot hijack an active drag (mo-lwaicn)', () => {
+    const submitted: ImageRegionSubmission[] = [];
+    const controller = createImageAnnotator({
+      mediaId: 'm-ptr',
+      uri: SAMPLE_URL,
+      imagePolicy: ALLOW_POLICY,
+      tool: 'rect',
+      onReplyDirect: (sub) => submitted.push(sub),
+    });
+    document.body.appendChild(controller.element);
+    mockStageRect(controller.element, { left: 0, top: 0, width: 400, height: 200 });
+
+    const svg = controller.element.querySelector('svg.as-annotator-overlay')!;
+    svg.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 40, clientY: 20, bubbles: true }));
+    // Secondary pointer tries to move/end the drag — must be ignored.
+    svg.dispatchEvent(new PointerEvent('pointermove', { pointerId: 2, button: 0, clientX: 380, clientY: 180, bubbles: true }));
+    svg.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, button: 0, clientX: 380, clientY: 180, bubbles: true }));
+    svg.dispatchEvent(new PointerEvent('pointercancel', { pointerId: 2, bubbles: true }));
+
+    // Original pointer finishes at (200, 100) => rect (0.1, 0.1) to (0.5, 0.5).
+    svg.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, button: 0, clientX: 200, clientY: 100, bubbles: true }));
+    (controller.element.querySelector('.as-annotator-reply-btn') as HTMLButtonElement).click();
+
+    expect(submitted).toHaveLength(1);
+    const shape = submitted[0]?.anchor.shape;
+    expect(shape).toEqual({ kind: 'rect', x: 0.1, y: 0.1, width: 0.4, height: 0.4 });
+    controller.destroy();
+  });
 });

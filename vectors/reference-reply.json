@@ -895,5 +895,135 @@
         }
       ]
     }
+  },
+  {
+    "name": "invalid-audio-ref-leading-bom",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad_audio_bom_lead",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "voiceSegments": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "transcript": "check this",
+              "audioRef": "\ufeffaud_1"
+            }
+          ],
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-audio-ref-trailing-bom",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad_audio_bom_trail",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "voiceSegments": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "transcript": "check this",
+              "audioRef": "aud_1\ufeff"
+            }
+          ],
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-audio-ref-leading-nel",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad_audio_nel_lead",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "voiceSegments": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "transcript": "check this",
+              "audioRef": "\u0085aud_1"
+            }
+          ],
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-audio-ref-trailing-nel",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad_audio_nel_trail",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "voiceSegments": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "transcript": "check this",
+              "audioRef": "aud_1\u0085"
+            }
+          ],
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-audio-ref-bom-scheme",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad_audio_bom_scheme",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "voiceSegments": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "transcript": "check this",
+              "audioRef": "\ufeffjavascript:alert(1)"
+            }
+          ],
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
   }
 ]

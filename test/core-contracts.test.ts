@@ -190,6 +190,18 @@ describe('isSafeSurfaceUrl', () => {
       expect(isSafeSurfaceUrl(ok), ok).toBe(true);
     }
   });
+
+  it('passes 100% of shared vectors in vectors/url-safety.json (mo-lwaicn)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const vectors = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'vectors/url-safety.json'), 'utf8'),
+    ) as Array<{ name: string; url: string; safe: boolean }>;
+    expect(vectors.length).toBeGreaterThan(0);
+    for (const vec of vectors) {
+      expect(isSafeSurfaceUrl(vec.url), `${vec.name}: ${JSON.stringify(vec.url)}`).toBe(vec.safe);
+    }
+  });
 });
 
 describe('SurfaceHostAdapterV1 contract integration', () => {

@@ -608,7 +608,12 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     if (!safeUri) {
       return false;
     }
-    return pin.anchor.documentKind === currentOptions.source.kind && pin.anchor.uri === safeUri;
+    const normalizedPinUri = resolveSafeLinkUrl(pin.anchor.uri);
+    return (
+      pin.anchor.documentKind === currentOptions.source.kind &&
+      normalizedPinUri !== null &&
+      normalizedPinUri === safeUri
+    );
   };
 
   const validateAndNormalizePins = (rawPins: readonly DocumentPreviewPin[] | undefined): DocumentPreviewPin[] => {
@@ -931,7 +936,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
   let pdfPageContentRef: HTMLElement | null = null;
   let pdfTextLayerRef: HTMLElement | null = null;
 
-  const renderPdfPinOverlays = (): void => {
+  const renderPdfPinOverlays = (pageNumber = pdfCurrentPage): void => {
     if (!pdfOverlayLayerRef) {
       return;
     }
@@ -940,7 +945,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       (pin) =>
         isPinForCurrentDocument(pin) &&
         pin.anchor.location.kind === 'pdf' &&
-        pin.anchor.location.pageNumber === pdfCurrentPage,
+        pin.anchor.location.pageNumber === pageNumber,
     );
 
     for (const pin of pagePins) {
@@ -1012,6 +1017,13 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     pdfPageCount = source.adapter.pageCount;
     const clampedPage = Math.min(maxPages, Math.max(1, Math.trunc(pageNumber)));
     pdfCurrentPage = clampedPage;
+    pdfLastRendered = null;
+    if (pdfTextLayerRef) {
+      clearChildren(pdfTextLayerRef);
+    }
+    if (pdfOverlayLayerRef) {
+      clearChildren(pdfOverlayLayerRef);
+    }
     updatePdfNavControls();
 
     if (pdfPageCount <= 0) {
@@ -1068,7 +1080,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             const spanBtn = doc.createElement('button');
             spanBtn.type = 'button';
             spanBtn.className = 'as-doc-pdf-text-run';
-            spanBtn.textContent = run.text;
+            spanBtn.textContent = revealBidiControls(run.text);
             spanBtn.setAttribute('data-as-start-offset', String(startOffset));
             spanBtn.setAttribute('data-as-end-offset', String(endOffset));
             spanBtn.style.left = `${clamp01(run.x) * 100}%`;
@@ -1082,7 +1094,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
               }
               const loc: PdfDocumentLocationV1 = {
                 kind: 'pdf',
-                pageNumber: pdfCurrentPage,
+                pageNumber: clampedPage,
                 textSpan: { startOffset, endOffset },
               };
               setSelection(
@@ -1095,7 +1107,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         } else if (rendered.textContent) {
           const fallback = doc.createElement('p');
           fallback.className = 'as-doc-pdf-text-fallback';
-          fallback.textContent = rendered.textContent;
+          fallback.textContent = revealBidiControls(rendered.textContent);
           fallback.addEventListener('mouseup', () => {
             if (!safeUri) {
               return;
@@ -1106,7 +1118,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             }
             const loc: PdfDocumentLocationV1 = {
               kind: 'pdf',
-              pageNumber: pdfCurrentPage,
+              pageNumber: clampedPage,
               textSpan: { startOffset: sel.startOffset, endOffset: sel.endOffset },
             };
             setSelection(buildDocumentAnchor('pdf', safeUri, loc, source.title, sel.quote));
@@ -1115,7 +1127,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         }
       }
 
-      renderPdfPinOverlays();
+      renderPdfPinOverlays(clampedPage);
     } catch (err) {
       if (destroyed || seq !== pdfRenderSeq || controller.signal.aborted) {
         return;
@@ -1138,7 +1150,11 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     clearChildren(viewport);
 
     pdfPageCount = source.adapter.pageCount;
-    pdfCurrentPage = Math.min(Math.max(1, pdfPageCount), Math.max(1, source.initialPage ?? 1));
+    const rawInitialPage =
+      typeof source.initialPage === 'number' && Number.isFinite(source.initialPage)
+        ? Math.trunc(source.initialPage)
+        : 1;
+    pdfCurrentPage = Math.min(Math.max(1, pdfPageCount), Math.max(1, rawInitialPage));
 
     const nav = doc.createElement('div');
     nav.className = 'as-doc-pdf-nav';
@@ -1315,7 +1331,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       if (section.title) {
         const heading = doc.createElement('h2');
         heading.className = 'as-text as-text-heading as-doc-docx-heading';
-        heading.textContent = section.title;
+        heading.textContent = revealBidiControls(section.title);
         heading.tabIndex = 0;
         heading.setAttribute('role', 'button');
         const selectSection = (): void => {
@@ -1342,7 +1358,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
           const level = Math.min(4, Math.max(2, block.level));
           const h = doc.createElement(`h${level}`);
           h.className = 'as-text as-text-heading as-doc-docx-heading';
-          h.textContent = block.text;
+          h.textContent = revealBidiControls(block.text);
           h.tabIndex = 0;
           h.setAttribute('role', 'button');
           if (block.id) {
@@ -1374,7 +1390,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
           table.className = 'as-table as-doc-docx-table';
           if (block.caption) {
             const cap = doc.createElement('caption');
-            cap.textContent = block.caption;
+            cap.textContent = revealBidiControls(block.caption);
             table.appendChild(cap);
           }
           if (block.headers && block.headers.length > 0) {
@@ -1382,7 +1398,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             const tr = doc.createElement('tr');
             for (const headerText of block.headers) {
               const th = doc.createElement('th');
-              th.textContent = headerText;
+              th.textContent = revealBidiControls(headerText);
               tr.appendChild(th);
             }
             thead.appendChild(tr);
@@ -1393,7 +1409,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             const tr = doc.createElement('tr');
             for (const cellText of row) {
               const td = doc.createElement('td');
-              td.textContent = cellText;
+              td.textContent = revealBidiControls(cellText);
               tr.appendChild(td);
             }
             tbody.appendChild(tr);
@@ -1414,7 +1430,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         p.setAttribute('data-as-docx-paragraph-index', String(pIdx));
         p.setAttribute('role', 'button');
         p.tabIndex = 0;
-        p.textContent = block.text;
+        p.textContent = revealBidiControls(block.text);
         if (pinnedKeys.has(`${section.id}:${pIdx}`)) {
           p.setAttribute('data-as-doc-pinned', 'true');
         }

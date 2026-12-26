@@ -305,3 +305,22 @@ fn mo_yy5ux5_rejects_http_urls_without_authority_and_host() {
         assert!(is_safe_surface_url(ok), "expected true for {ok:?}");
     }
 }
+
+#[test]
+fn mo_lwaicn_passes_url_safety_vectors() {
+    let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../vectors/url-safety.json");
+    let raw = std::fs::read_to_string(path).expect("read vectors/url-safety.json");
+    let vectors: Vec<serde_json::Value> = serde_json::from_str(&raw).expect("parse url-safety.json");
+    assert!(!vectors.is_empty());
+    for vec in vectors {
+        let name = vec["name"].as_str().unwrap();
+        let url = vec["url"].as_str().unwrap();
+        let expected = vec["safe"].as_bool().unwrap();
+        assert_eq!(
+            is_safe_surface_url(url),
+            expected,
+            "vector {name} failed for {url:?}"
+        );
+    }
+}

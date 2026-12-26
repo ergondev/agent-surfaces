@@ -118,6 +118,10 @@ export interface VoiceNoteSegmentV1 {
   readonly startMs: number;
   readonly endMs: number;
   readonly transcript: string;
+  /**
+   * Optional safe surface URL or opaque asset lookup key.
+   * Opaque IDs are host lookup keys and must never be used as raw filesystem paths or `src` URLs.
+   */
   readonly audioRef?: string;
 }
 
@@ -273,18 +277,21 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F]/;
+const DISALLOWED_AUDIO_REF_WS_RE = /[\u0085\uFEFF]/;
 const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
 
 /**
  * Validates `audioRef` as either a safe surface URL (when it has a URI scheme)
- * or an opaque asset identifier free of ASCII control characters, backslashes,
- * or path-traversal segments (`..`).
+ * or an opaque asset lookup key free of ASCII control characters, U+0085/U+FEFF,
+ * backslashes, or path-traversal segments (`..`).
+ *
+ * Opaque IDs are host lookup keys and must never be used as raw filesystem paths or `src` URLs.
  */
 function isSafeAudioRef(value: unknown): value is string {
   if (!isNonEmptyString(value)) {
     return false;
   }
-  if (CONTROL_CHAR_RE.test(value) || value.includes('\\')) {
+  if (CONTROL_CHAR_RE.test(value) || DISALLOWED_AUDIO_REF_WS_RE.test(value) || value.includes('\\')) {
     return false;
   }
   const trimmed = value.trim();
