@@ -441,7 +441,11 @@ export class ThreadWindow {
             rows: 1,
             value: this.box()?.value ?? '',
             'aria-label': 'Message to the agent',
-            placeholder: busy ? 'Write a follow-up' : 'Write to the agent',
+            placeholder: busy ? 'Message thread, or type / for commands' : 'Write to the agent',
+            oninput: () => {
+              const btn = this.dock.querySelector<HTMLButtonElement>('.send');
+              btn?.classList.toggle('is-ready', Boolean(this.box()?.value.trim()));
+            },
             onkeydown: (event: Event) => {
               const e = event as KeyboardEvent;
               // An empty field leaves Ctrl and Enter to the approval.
@@ -450,10 +454,61 @@ export class ThreadWindow {
               this.send();
             },
           }),
+        ),
+        h(
+          'div',
+          { class: 'composer-bar', 'data-k': 'composer-bar' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'composer-icon',
+              'data-k': 'composer-attach',
+              title: 'Attach file or context',
+              'aria-label': 'Attach file or context',
+              onclick: () => this.box()?.focus({ preventScroll: true }),
+            },
+            icon('add'),
+          ),
+          h('span', { class: 'composer-grow' }),
           busy
-            ? h('button', { type: 'button', class: 'way', 'aria-pressed': steers, title: steers ? 'The active run reads your next message' : 'Your next message waits for its own turn', onclick: () => this.actions.setWay(steers ? 'queue' : 'steer') }, h('span', null, 'Steer'))
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'way',
+                  'aria-pressed': steers,
+                  title: steers ? 'The active run reads your next message' : 'Your next message waits for its own turn',
+                  onclick: () => this.actions.setWay(steers ? 'queue' : 'steer'),
+                },
+                h('span', null, 'Steer'),
+              )
             : null,
-          h('button', { type: 'submit', class: 'send', title: 'Send', 'aria-label': 'Send' }, h('span', null, icon('arrow-up'))),
+          this.options.pill
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  class: 'composer-icon',
+                  'data-k': 'pill-voice',
+                  'aria-pressed': this.options.pill.panel === 'voice',
+                  title: 'Voice dictation',
+                  'aria-label': 'Voice dictation',
+                  onclick: () => this.options.pill?.toggle('voice'),
+                },
+                icon('microphone'),
+              )
+            : null,
+          h(
+            'button',
+            {
+              type: 'submit',
+              class: `send${this.box()?.value.trim() ? ' is-ready' : ''}`,
+              title: 'Send',
+              'aria-label': 'Send',
+            },
+            icon('arrow-up'),
+          ),
         ),
       ),
     );

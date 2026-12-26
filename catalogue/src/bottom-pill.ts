@@ -41,6 +41,11 @@ const PENDING_ROWS: readonly PillTaskRow[] = [
 const VOICE_COMMITTED = 'Keep the 4 MB fallback for links under 500 kbps and ';
 const VOICE_TENTATIVE = 'log each resumed chunk offset in the audit summary';
 
+const quietMotion = (): boolean =>
+  typeof document !== 'undefined' &&
+  (document.documentElement.dataset['motion'] === 'off' ||
+    (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches));
+
 export class BottomPill {
   panel: PillPanel = 'collapsed';
   questionSelected = QUESTION_CHOICES[0]?.id ?? 'retry-backoff';
@@ -49,6 +54,10 @@ export class BottomPill {
   paused = false;
   voiceListening = true;
   voiceInserted = false;
+  private shellEl: HTMLElement | null = null;
+  private panelEl: HTMLElement | null = null;
+  private morphTimer = 0;
+  private swapTimer = 0;
 
   constructor(
     private readonly wire: Wire,
@@ -60,13 +69,79 @@ export class BottomPill {
 
   open(panel: PillPanel): void {
     if (this.panel === panel) return;
-    this.panel = panel;
-    this.hooks.changed();
+    this.transitionTo(panel);
   }
 
   toggle(panel: Exclude<PillPanel, 'collapsed'>): void {
-    this.panel = this.panel === panel ? 'collapsed' : panel;
+    this.transitionTo(this.panel === panel ? 'collapsed' : panel);
+  }
+
+  /** Animates the pill with the Ergon R6 FLIP width/height morph (open/close) or panel height + row stagger (tab switch). */
+  private transitionTo(next: PillPanel): void {
+    const prev = this.panel;
+    const shell = this.shellEl?.isConnected ? this.shellEl : null;
+    const panelEl = this.panelEl?.isConnected ? this.panelEl : null;
+    const calm = quietMotion();
+
+    if (!shell || calm) {
+      this.panel = next;
+      this.hooks.changed();
+      return;
+    }
+
+    const wasOpen = prev !== 'collapsed';
+    const willOpen = next !== 'collapsed';
+
+    // Tab-to-tab swap while already open: smooth panel height transition + staggered row entrance.
+    if (wasOpen && willOpen && panelEl) {
+      const fromH = panelEl.getBoundingClientRect().height;
+      clearTimeout(this.swapTimer);
+      panelEl.style.height = '';
+      panelEl.classList.remove('is-swap');
+      this.panel = next;
+      this.hooks.changed();
+      const currentPanel = this.panelEl?.isConnected ? this.panelEl : panelEl;
+      const toH = currentPanel.getBoundingClientRect().height;
+      if (fromH > 0 && toH > 0) {
+        currentPanel.style.height = `${fromH}px`;
+        void currentPanel.getBoundingClientRect();
+        currentPanel.classList.add('is-swap');
+        currentPanel.style.height = `${toH}px`;
+        this.swapTimer = window.setTimeout(() => {
+          currentPanel.style.height = '';
+          currentPanel.classList.remove('is-swap');
+        }, 320);
+      }
+      return;
+    }
+
+    // Open or close: FLIP morph the shell's width and height anchored to bottom-center so the tabs never move.
+    const from = shell.getBoundingClientRect();
+    clearTimeout(this.morphTimer);
+    shell.style.width = '';
+    shell.style.height = '';
+    this.panel = next;
     this.hooks.changed();
+
+    const target = this.shellEl?.isConnected ? this.shellEl : shell;
+    const to = target.getBoundingClientRect();
+    if (from.width <= 0 || to.width <= 0) return;
+
+    target.style.width = `${from.width}px`;
+    target.style.height = `${from.height}px`;
+    target.classList.add('is-moving');
+    void target.getBoundingClientRect();
+    target.style.width = `${to.width}px`;
+    target.style.height = `${to.height}px`;
+    if (willOpen && this.panelEl?.isConnected) {
+      this.panelEl.classList.add('is-swap');
+    }
+    this.morphTimer = window.setTimeout(() => {
+      target.classList.remove('is-moving');
+      target.style.width = '';
+      target.style.height = '';
+      this.panelEl?.classList.remove('is-swap');
+    }, 340);
   }
 
   answerQuestion(choiceId?: string): void {
@@ -146,53 +221,44 @@ export class BottomPill {
         h('span', null, word),
       );
 
-    return h(
+    const panelEl = isOpen
+      ? h('div', { class: 'as-pill-panel', role: 'tabpanel', 'data-k': 'pill-sheet', 'data-panel': this.panel }, this.drawPanel(approvalEl, approvalState, busy))
+      : null;
+
+    const shellEl = h(
       'div',
-      { class: 'as-pill-dock', 'data-k': 'bottom-pill' },
+      { class: `as-pill-shell${isOpen ? ' is-open' : ''}`, 'data-k': 'pill-shell', 'data-panel': this.panel },
+      panelEl,
       h(
         'div',
-        { class: `as-pill-shell${isOpen ? ' is-open' : ''}`, 'data-k': 'pill-shell', 'data-panel': this.panel },
-        isOpen ? h('div', { class: 'as-pill-panel', role: 'tabpanel', 'data-k': 'pill-sheet', 'data-panel': this.panel }, this.drawPanel(approvalEl, approvalState, busy)) : null,
+        { class: 'as-pill-head' },
         h(
           'div',
-          { class: 'as-pill-head' },
-          h(
-            'div',
-            { class: 'as-pill-tabs', role: 'tablist', 'aria-label': 'Agent status, approvals and questions' },
-            tab('active', activeCount, 'active'),
-            tab('pending', pendingCount, 'pending'),
-            tab('needs', needsCount, 'needs you'),
-          ),
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'as-pill-mic',
-              'data-k': 'pill-voice',
-              'aria-pressed': this.panel === 'voice',
-              'aria-label': 'Voice dictation',
-              title: 'Voice dictation',
-              onclick: () => this.toggle('voice'),
-            },
-            icon('microphone'),
-          ),
-          isOpen
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  class: 'as-pill-close',
-                  'data-k': 'pill-close',
-                  'aria-label': 'Collapse status pill',
-                  title: 'Collapse',
-                  onclick: () => this.open('collapsed'),
-                },
-                icon('chevron-down'),
-              )
-            : null,
+          { class: 'as-pill-tabs', role: 'tablist', 'aria-label': 'Agent status, approvals and questions' },
+          tab('active', activeCount, 'active'),
+          tab('pending', pendingCount, 'pending'),
+          tab('needs', needsCount, 'needs you'),
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'as-pill-close',
+            'data-k': 'pill-close',
+            'aria-label': 'Collapse status pill',
+            title: 'Collapse',
+            tabindex: isOpen ? null : -1,
+            onclick: () => this.open('collapsed'),
+          },
+          icon('chevron-down'),
         ),
       ),
     );
+
+    this.shellEl = shellEl;
+    this.panelEl = panelEl;
+
+    return h('div', { class: 'as-pill-dock', 'data-k': 'bottom-pill' }, shellEl);
   }
 
   private drawPanel(approvalEl: HTMLElement | null, approvalState: ApprovalState | null, busy: boolean): Child {
@@ -222,7 +288,7 @@ export class BottomPill {
           : null,
       ),
       active
-        ? h('div', { class: 'as-pill-rows' }, ACTIVE_ROWS.map((row) => this.drawTaskRow(row, 'active')))
+        ? h('div', { class: 'as-pill-rows' }, ACTIVE_ROWS.map((row, idx) => this.drawTaskRow(row, 'active', idx)))
         : h('p', { class: 'as-pill-none' }, this.paused ? 'Active verification is paused.' : 'No agent is active right now.'),
     );
   }
@@ -232,14 +298,14 @@ export class BottomPill {
     return h(
       'div',
       { class: 'as-pill-body' },
-      h('div', { class: 'as-pill-rows' }, rows.map((row) => this.drawTaskRow(row, 'pending'))),
+      h('div', { class: 'as-pill-rows' }, rows.map((row, idx) => this.drawTaskRow(row, 'pending', idx))),
     );
   }
 
-  private drawTaskRow(row: PillTaskRow, kind: 'active' | 'pending'): HTMLElement {
+  private drawTaskRow(row: PillTaskRow, kind: 'active' | 'pending', index: number): HTMLElement {
     return h(
       'div',
-      { class: 'as-pill-row', 'data-k': row.id },
+      { class: 'as-pill-row', 'data-k': row.id, style: { '--i': String(index) } },
       h('span', { class: 'as-pill-ico' }, mark(kind === 'active' ? 'ring' : 'hollow', kind === 'active' ? 'progress' : 'neutral')),
       h('span', { class: 'as-pill-main' }, h('b', null, row.name), h('span', null, row.detail)),
       h(
