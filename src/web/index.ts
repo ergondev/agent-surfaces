@@ -24,6 +24,21 @@ export type { ResolvedStatusMeta, StatusShape } from './statuses.js';
 
 export { ICON_PATHS, createSvgIcon, lookupIconPath } from './icons.js';
 export { renderSafeMarkdown } from './markdown.js';
+export { createVideoAnnotator } from './video-annotator.js';
+export type {
+  VideoAnnotationCommitEvent,
+  VideoAnnotationDispatchMode,
+  VideoAnnotationDraft,
+  VideoAnnotationTool,
+  VideoAnnotatorController,
+  VideoAnnotatorDiagnostic,
+  VideoAnnotatorOptions,
+  VideoAnnotatorUpdateOptions,
+  VideoMediaPolicyOptions,
+  VideoVoiceDictationAdapter,
+  VideoVoiceDictationChunk,
+  VideoVoiceDictationContext,
+} from './video-annotator.js';
 export { captureTextExcerptAnchor, createReplyTray } from './reply-tray.js';
 export type {
   CaptureSelectionOptions,
@@ -33,6 +48,26 @@ export type {
   ReplyTrayOptionsUpdate,
   ReplyTrayState,
 } from './reply-tray.js';
+
+export {
+  clientToNormalizedPoint,
+  computeRenderedImageBox,
+  createImageAnnotator,
+  rectFromPoints,
+  thinPoints,
+} from './image-annotator.js';
+export type {
+  ImageAnnotationEntry,
+  ImageAnnotatorController,
+  ImageAnnotatorCrop,
+  ImageAnnotatorDiagnostic,
+  ImageAnnotatorMediaPolicy,
+  ImageAnnotatorOptions,
+  ImageAnnotatorOptionsUpdate,
+  ImageAnnotatorTransform,
+  ImageRegionSubmission,
+  RectLike,
+} from './image-annotator.js';
 
 export { createDocumentPreview } from './document-preview.js';
 export type {

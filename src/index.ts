@@ -6,6 +6,21 @@ export * from './choice/index.js';
 export * from './adapters/openui/index.js';
 export * from './adapters/a2ui/index.js';
 export * from './adapters/ag-ui/index.js';
+export { createVideoAnnotator } from './web/video-annotator.js';
+export type {
+  VideoAnnotationCommitEvent,
+  VideoAnnotationDispatchMode,
+  VideoAnnotationDraft,
+  VideoAnnotationTool,
+  VideoAnnotatorController,
+  VideoAnnotatorDiagnostic,
+  VideoAnnotatorOptions,
+  VideoAnnotatorUpdateOptions,
+  VideoMediaPolicyOptions,
+  VideoVoiceDictationAdapter,
+  VideoVoiceDictationChunk,
+  VideoVoiceDictationContext,
+} from './web/video-annotator.js';
 export { captureTextExcerptAnchor, createReplyTray } from './web/reply-tray.js';
 export type {
   CaptureSelectionOptions,
@@ -15,6 +30,25 @@ export type {
   ReplyTrayOptionsUpdate,
   ReplyTrayState,
 } from './web/reply-tray.js';
+export {
+  clientToNormalizedPoint,
+  computeRenderedImageBox,
+  createImageAnnotator,
+  rectFromPoints,
+  thinPoints,
+} from './web/image-annotator.js';
+export type {
+  ImageAnnotationEntry,
+  ImageAnnotatorController,
+  ImageAnnotatorCrop,
+  ImageAnnotatorDiagnostic,
+  ImageAnnotatorMediaPolicy,
+  ImageAnnotatorOptions,
+  ImageAnnotatorOptionsUpdate,
+  ImageAnnotatorTransform,
+  ImageRegionSubmission,
+  RectLike,
+} from './web/image-annotator.js';
 export { createDocumentPreview } from './web/document-preview.js';
 export type {
   DocumentPreviewController,
