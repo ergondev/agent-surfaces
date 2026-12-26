@@ -629,13 +629,16 @@ describe('editable_text primitive (mo-smbojt)', () => {
             props: { value: copyOf('/local/draft', 'start'), submitLabel: 'Save' },
             on: {
               change: stores('/local/draft'),
-              submit: { type: 'save', payload: { text: copyOf('/local/draft') } },
+              submit: [
+                { type: 'save', payload: { text: copyOf('/local/draft') } },
+                { set: { '/local/draft': '' } },
+              ],
             },
           },
         },
         {
           data: { local: { draft: 'start' } },
-          answerAfter: 5000,
+          refuses: ['draft'],
           actions: ['save'],
         },
       );

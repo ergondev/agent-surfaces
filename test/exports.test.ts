@@ -26,6 +26,7 @@ const packageJson = JSON.parse(
 const REQUIRED_SUBPATHS = [
   '.',
   './core',
+  './contracts/message-delivery',
   './triage',
   './choice',
   './tokens',

@@ -26,6 +26,10 @@
       "types": "./dist/core/index.d.ts",
       "import": "./dist/core/index.js"
     },
+    "./contracts/message-delivery": {
+      "types": "./dist/contracts/message-delivery.v1.d.ts",
+      "import": "./dist/contracts/message-delivery.v1.js"
+    },
     "./triage": {
       "types": "./dist/triage/index.d.ts",
       "import": "./dist/triage/index.js"
