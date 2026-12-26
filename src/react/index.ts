@@ -182,3 +182,17 @@ export type {
   WebRendererDiagnostic,
   WebRendererOptions,
 } from '../web/renderer.js';
+
+export { ImageAnnotator } from './image-annotator.js';
+export type {
+  ImageAnnotationEntry,
+  ImageAnnotatorController,
+  ImageAnnotatorCrop,
+  ImageAnnotatorDiagnostic,
+  ImageAnnotatorMediaPolicy,
+  ImageAnnotatorOptions,
+  ImageAnnotatorOptionsUpdate,
+  ImageAnnotatorProps,
+  ImageAnnotatorTransform,
+  ImageRegionSubmission,
+} from './image-annotator.js';
