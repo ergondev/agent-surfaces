@@ -104,9 +104,6 @@ export function ReplyTray(props: ReplyTrayProps): ReactElement {
       const controller = createReplyTray(trayOptions);
       container.appendChild(controller.element);
       mountedRef.current = controller;
-      if (controllerRef) {
-        controllerRef.current = controller;
-      }
       return;
     }
 
@@ -125,7 +122,6 @@ export function ReplyTray(props: ReplyTrayProps): ReactElement {
     author,
     ariaLabel,
     enterAction,
-    controllerRef,
     hasOnDispatch,
     hasOnFocusAnchor,
     hasOnChange,
@@ -134,15 +130,22 @@ export function ReplyTray(props: ReplyTrayProps): ReactElement {
     hasTimeFactory,
   ]);
 
+  useCommitEffect(() => {
+    if (!controllerRef) {
+      return;
+    }
+    controllerRef.current = mountedRef.current;
+    return () => {
+      controllerRef.current = null;
+    };
+  }, [controllerRef]);
+
   useEffect(
     () => () => {
       mountedRef.current?.destroy();
       mountedRef.current = null;
-      if (controllerRef) {
-        controllerRef.current = null;
-      }
     },
-    [controllerRef],
+    [],
   );
 
   return createElement('div', {

@@ -308,6 +308,21 @@ export function captureTextExcerptAnchor(
   return validated.ok && validated.value.kind === 'text_excerpt' ? validated.value : null;
 }
 
+let trayInstanceSeq = 0;
+
+function nextTrayInstanceTag(): string {
+  trayInstanceSeq += 1;
+  const randomUuid = globalThis.crypto?.randomUUID?.();
+  if (typeof randomUuid === 'string' && randomUuid.length >= 8) {
+    return `${trayInstanceSeq}-${randomUuid.slice(0, 8)}`;
+  }
+  return `${trayInstanceSeq}-${Date.now().toString(36)}`;
+}
+
+function isImeComposing(event: KeyboardEvent): boolean {
+  return event.isComposing || event.keyCode === 229;
+}
+
 /**
  * Create a zero-dependency T3-style selection, excerpt note draft tray, and single/batch
  * bidirectional reply UI surface backed by `agent-surfaces.reference-reply.v1`.
@@ -318,6 +333,7 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
     throw new Error('createReplyTray requires a DOM document');
   }
 
+  const instanceTag = nextTrayInstanceTag();
   let nextIdSeq = 1;
   let opts: ReplyTrayOptionsUpdate = {
     author: options.author,
@@ -342,13 +358,23 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
   let lastError: string | null = null;
   let destroyed = false;
 
+  const hasItemId = (candidate: string): boolean =>
+    items.some((entry) => entry.itemId === candidate) ||
+    lastRemoved?.item.itemId === candidate;
+
   const generateId = (prefix: 'reply' | 'item'): string => {
     const custom = opts.idFactory?.(prefix);
     if (typeof custom === 'string' && custom.trim().length > 0) {
-      return custom;
+      if (prefix !== 'item' || !hasItemId(custom)) {
+        return custom;
+      }
     }
-    const id = `${prefix}-${nextIdSeq}`;
+    let id = `${prefix}-${instanceTag}-${nextIdSeq}`;
     nextIdSeq += 1;
+    while (prefix === 'item' && hasItemId(id)) {
+      id = `${prefix}-${instanceTag}-${nextIdSeq}`;
+      nextIdSeq += 1;
+    }
     return id;
   };
 
@@ -615,7 +641,6 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
     }
 
     setError(null);
-    opts.onDispatch?.(validation.value);
     return validation.value;
   };
 
@@ -668,6 +693,9 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
         });
 
         editInput.addEventListener('keydown', (event: KeyboardEvent) => {
+          if (isImeComposing(event)) {
+            return;
+          }
           if (event.key === 'Escape') {
             event.preventDefault();
             const targetId = item.itemId;
@@ -741,11 +769,17 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
         setTextIfChanged(editBtn, 'Edit');
         editBtn.addEventListener('click', () => {
           startEdit(item.itemId);
-          const inputEl = listEl.querySelector<HTMLTextAreaElement>(
-            `[data-as-reply-edit-input="${item.itemId}"]`,
+          const editInputs = listEl.querySelectorAll<HTMLTextAreaElement>(
+            '[data-as-reply-edit-input]',
           );
-          if (inputEl && isHtmlElementNode(inputEl)) {
-            inputEl.focus();
+          for (const inputEl of Array.from(editInputs)) {
+            if (
+              inputEl.getAttribute('data-as-reply-edit-input') === item.itemId &&
+              isHtmlElementNode(inputEl)
+            ) {
+              inputEl.focus();
+              break;
+            }
           }
         });
 
@@ -786,11 +820,16 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
   };
 
   const focusItemButton = (itemId: string, action: 'edit' | 'focus' | 'remove'): void => {
-    const btn = listEl.querySelector<HTMLButtonElement>(
-      `[data-as-reply-item-id="${itemId}"] [data-as-reply-action="${action}"]`,
-    );
-    if (btn && isHtmlElementNode(btn)) {
-      btn.focus();
+    const rows = listEl.querySelectorAll<HTMLElement>('[data-as-reply-item-id]');
+    for (const row of Array.from(rows)) {
+      if (row.getAttribute('data-as-reply-item-id') !== itemId) {
+        continue;
+      }
+      const btn = row.querySelector<HTMLButtonElement>(`[data-as-reply-action="${action}"]`);
+      if (btn && isHtmlElementNode(btn)) {
+        btn.focus();
+      }
+      break;
     }
   };
 
@@ -912,7 +951,7 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
     }
     const removed = items[idx]!;
     lastRemoved = { item: removed, index: idx };
-    items = items.filter((entry) => entry.itemId !== itemId);
+    items = [...items.slice(0, idx), ...items.slice(idx + 1)];
     if (editingItemId === itemId) {
       editingItemId = null;
       editingNote = '';
@@ -983,11 +1022,28 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
     }
     render();
     emitChange();
+    opts.onDispatch?.(envelope);
     return envelope;
   };
 
   const dispatchBatch = (): ReplyBatchEnvelopeV1 | null => {
-    const envelope = buildAndDispatch('batch', items.slice(), true);
+    const itemsToSend =
+      editingItemId === null
+        ? items.slice()
+        : items.map((entry) => {
+            if (entry.itemId !== editingItemId) {
+              return entry;
+            }
+            const trimmed = editingNote.trim();
+            return {
+              itemId: entry.itemId,
+              anchor: entry.anchor,
+              ...(trimmed.length > 0 ? { noteText: trimmed } : {}),
+              ...(entry.voiceSegments ? { voiceSegments: entry.voiceSegments } : {}),
+              createdAt: entry.createdAt,
+            };
+          });
+    const envelope = buildAndDispatch('batch', itemsToSend, true);
     if (!envelope) {
       return null;
     }
@@ -998,6 +1054,7 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
     lastRemoved = null;
     render();
     emitChange();
+    opts.onDispatch?.(envelope);
     return envelope;
   };
 
@@ -1036,6 +1093,9 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
   };
 
   const onComposerKeyDown = (event: KeyboardEvent): void => {
+    if (isImeComposing(event)) {
+      return;
+    }
     if (event.key === 'Escape') {
       event.preventDefault();
       cancelDraft();
@@ -1058,6 +1118,9 @@ export function createReplyTray(options: ReplyTrayOptions): ReplyTrayController 
   };
 
   const onSummaryKeyDown = (event: KeyboardEvent): void => {
+    if (isImeComposing(event)) {
+      return;
+    }
     if (event.key === 'Enter' && !event.shiftKey && items.length > 0) {
       event.preventDefault();
       dispatchBatch();

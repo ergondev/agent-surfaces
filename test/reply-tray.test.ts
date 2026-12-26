@@ -451,4 +451,155 @@ describe('reply-tray web surface', () => {
     expect(controllerRef.current).toBeNull();
     expect(container.querySelector('.as-reply-tray')).toBeNull();
   });
+
+  it('ignores Enter and Escape during IME composition (B1)', () => {
+    const dispatched: ReplyBatchEnvelopeV1[] = [];
+    const tray = createReplyTray({
+      document,
+      author: USER_AUTHOR,
+      timeFactory: () => FIXED_TIME,
+      onDispatch: (env) => dispatched.push(env),
+    });
+    document.body.appendChild(tray.element);
+
+    tray.openDraft({ kind: 'message', messageId: 'm-ime', quote: 'Hello' }, '変換中');
+    const composerInput = tray.element.querySelector<HTMLTextAreaElement>(
+      '.as-reply-composer .as-reply-input',
+    )!;
+    const enterIme = new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true });
+    composerInput.dispatchEvent(enterIme);
+    expect(dispatched).toHaveLength(0);
+    expect(tray.getState().draftAnchor).not.toBeNull();
+
+    const escIme = new KeyboardEvent('keydown', { key: 'Escape', isComposing: true, bubbles: true });
+    composerInput.dispatchEvent(escIme);
+    expect(tray.getState().draftAnchor).not.toBeNull();
+
+    tray.addItem({ kind: 'message', messageId: 'm-ime-2', quote: 'Line 2' }, 'note');
+    const summaryInput = tray.element.querySelector<HTMLInputElement>('.as-reply-summary-input')!;
+    summaryInput.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Enter', isComposing: true, bubbles: true }),
+    );
+    expect(dispatched).toHaveLength(0);
+    expect(tray.getState().items).toHaveLength(1);
+    tray.destroy();
+  });
+
+  it('commits an open item edit when Send batch is triggered (B2)', () => {
+    const dispatched: ReplyBatchEnvelopeV1[] = [];
+    const tray = createReplyTray({
+      document,
+      author: USER_AUTHOR,
+      timeFactory: () => FIXED_TIME,
+      onDispatch: (env) => dispatched.push(env),
+    });
+    document.body.appendChild(tray.element);
+
+    const added = tray.addItem({ kind: 'message', messageId: 'm-edit-batch', quote: 'Q' }, 'old');
+    expect(added).not.toBeNull();
+    tray.startEdit(added!.itemId);
+
+    const editInput = tray.element.querySelector<HTMLTextAreaElement>('[data-as-reply-edit-input]')!;
+    editInput.value = 'new';
+    editInput.dispatchEvent(new Event('input', { bubbles: true }));
+
+    const sendBtn = tray.element.querySelector<HTMLButtonElement>('[data-as-reply-action="send-batch"]')!;
+    sendBtn.click();
+
+    expect(dispatched).toHaveLength(1);
+    expect(dispatched[0]?.items[0]?.noteText).toBe('new');
+    expect(tray.getState().items).toHaveLength(0);
+    tray.destroy();
+  });
+
+  it('prevents default itemId collisions with initialItems and across trays (B3)', () => {
+    const dispatched: ReplyBatchEnvelopeV1[] = [];
+    const tray1 = createReplyTray({
+      document,
+      author: USER_AUTHOR,
+      timeFactory: () => FIXED_TIME,
+      initialItems: [
+        {
+          itemId: 'item-1',
+          anchor: { kind: 'message', messageId: 'm-init', quote: 'Init' },
+          noteText: 'restored',
+          createdAt: FIXED_TIME,
+        },
+      ],
+      onDispatch: (env) => dispatched.push(env),
+    });
+    const added = tray1.addItem({ kind: 'message', messageId: 'm-new', quote: 'New' }, 'added');
+    expect(added).not.toBeNull();
+    expect(added!.itemId).not.toBe('item-1');
+
+    const env1 = tray1.dispatchBatch();
+    expect(env1).not.toBeNull();
+    expect(env1!.items).toHaveLength(2);
+
+    const tray2 = createReplyTray({
+      document,
+      author: USER_AUTHOR,
+      timeFactory: () => FIXED_TIME,
+    });
+    const env2 = tray2.dispatchDirect({ kind: 'message', messageId: 'm-2', quote: 'Other' }, 'hi');
+    expect(env2).not.toBeNull();
+    expect(env2!.replyId).not.toBe(env1!.replyId);
+
+    tray1.destroy();
+    tray2.destroy();
+  });
+
+  it('preserves mounted React tray and drafts when controllerRef identity changes (B4)', async () => {
+    const container = document.createElement('div');
+    document.body.appendChild(container);
+    const refA: { current: ReplyTrayController | null } = { current: null };
+    const refB: { current: ReplyTrayController | null } = { current: null };
+
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(createElement(ReplyTray, { author: USER_AUTHOR, controllerRef: refA }));
+    });
+    const el1 = container.querySelector('.as-reply-tray');
+    expect(el1).not.toBeNull();
+    expect(refA.current).not.toBeNull();
+
+    refA.current!.addItem({ kind: 'message', messageId: 'm-keep', quote: 'Keep me' }, 'draft');
+
+    await act(async () => {
+      root.render(createElement(ReplyTray, { author: USER_AUTHOR, controllerRef: refB }));
+    });
+    expect(container.querySelector('.as-reply-tray')).toBe(el1);
+    expect(refA.current).toBeNull();
+    expect(refB.current).not.toBeNull();
+    expect(refB.current!.getState().items).toHaveLength(1);
+
+    await act(async () => {
+      root.unmount();
+    });
+    expect(refB.current).toBeNull();
+  });
+
+  it('handles itemIds containing quotes safely when editing and focusing (N1)', () => {
+    const tray = createReplyTray({
+      document,
+      author: USER_AUTHOR,
+      timeFactory: () => FIXED_TIME,
+      initialItems: [
+        {
+          itemId: 'item-"quoted"',
+          anchor: { kind: 'message', messageId: 'm-q', quote: 'Quoted ID' },
+          noteText: 'initial',
+          createdAt: FIXED_TIME,
+        },
+      ],
+    });
+    document.body.appendChild(tray.element);
+
+    const editBtn = tray.element.querySelector<HTMLButtonElement>('[data-as-reply-action="edit"]')!;
+    expect(() => editBtn.click()).not.toThrow();
+    const editInput = tray.element.querySelector<HTMLTextAreaElement>('[data-as-reply-edit-input]')!;
+    expect(editInput).not.toBeNull();
+    expect(editInput.getAttribute('data-as-reply-edit-input')).toBe('item-"quoted"');
+    tray.destroy();
+  });
 });
