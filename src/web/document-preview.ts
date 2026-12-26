@@ -1,4 +1,5 @@
 import {
+  validateDocumentLocationV1,
   validateReferenceAnchorV1,
   type DocumentAnchorV1,
   type DocumentLocationV1,
@@ -603,12 +604,26 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     currentOptions.onDiagnostic?.(diagnostic);
   };
 
+  const isPinForCurrentDocument = (pin: DocumentPreviewPin): boolean => {
+    if (!safeUri) {
+      return false;
+    }
+    return pin.anchor.documentKind === currentOptions.source.kind && pin.anchor.uri === safeUri;
+  };
+
   const validateAndNormalizePins = (rawPins: readonly DocumentPreviewPin[] | undefined): DocumentPreviewPin[] => {
     if (!rawPins || rawPins.length === 0) {
       return [];
     }
     const valid: DocumentPreviewPin[] = [];
     for (const pin of rawPins) {
+      if (!pin || typeof pin !== 'object' || typeof pin.id !== 'string') {
+        emitDiagnostic({
+          code: 'invalid_anchor',
+          detail: 'expected non-null pin object with string id',
+        });
+        continue;
+      }
       const res = validateReferenceAnchorV1(pin.anchor);
       if (!res.ok) {
         emitDiagnostic({ code: 'invalid_anchor', detail: res.error });
@@ -650,7 +665,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     }
 
     currentAnchor = res.value;
-    composerBadge.textContent = formatLocationLabel(currentAnchor.location);
+    composerBadge.textContent = revealBidiControls(formatLocationLabel(currentAnchor.location));
     if (currentAnchor.quote) {
       composerQuote.textContent = revealBidiControls(currentAnchor.quote);
       composerQuote.hidden = false;
@@ -705,8 +720,9 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
 
   const renderPinsMargin = (): void => {
     clearChildren(pinsList);
-    pinsCount.textContent = String(currentPins.length);
-    if (currentPins.length === 0) {
+    const matchingPins = currentPins.filter(isPinForCurrentDocument);
+    pinsCount.textContent = String(matchingPins.length);
+    if (matchingPins.length === 0) {
       const empty = doc.createElement('p');
       empty.className = 'as-doc-pins-empty';
       empty.textContent = 'No pinned notes yet. Select content to attach a reference.';
@@ -714,7 +730,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       return;
     }
 
-    for (const pin of currentPins) {
+    for (const pin of matchingPins) {
       const card = doc.createElement('button');
       card.type = 'button';
       card.className = 'as-doc-pin-card';
@@ -722,7 +738,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
 
       const loc = doc.createElement('span');
       loc.className = 'as-doc-pin-location';
-      loc.textContent = formatLocationLabel(pin.anchor.location);
+      loc.textContent = revealBidiControls(formatLocationLabel(pin.anchor.location));
       card.appendChild(loc);
 
       if (pin.anchor.quote) {
@@ -735,7 +751,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       if (pin.noteText) {
         const note = doc.createElement('span');
         note.className = 'as-doc-pin-note';
-        note.textContent = pin.noteText;
+        note.textContent = revealBidiControls(pin.noteText);
         card.appendChild(note);
       }
 
@@ -771,18 +787,25 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     container.className = 'as-doc-markdown';
 
     const pinnedHeadingIds = new Set<string>();
-    const pinnedLines = new Set<number>();
+    const pinnedLineRanges: Array<{ start: number; end: number }> = [];
     for (const pin of currentPins) {
+      if (!isPinForCurrentDocument(pin)) {
+        continue;
+      }
       if (pin.anchor.location.kind === 'markdown') {
         if (pin.anchor.location.headingId) {
           pinnedHeadingIds.add(pin.anchor.location.headingId);
         }
         if (pin.anchor.location.startLine !== undefined) {
-          const end = pin.anchor.location.endLine ?? pin.anchor.location.startLine;
-          for (let l = pin.anchor.location.startLine; l <= end; l++) {
-            pinnedLines.add(l);
-          }
+          const start = pin.anchor.location.startLine;
+          const end = pin.anchor.location.endLine ?? start;
+          pinnedLineRanges.push({ start, end });
         }
+      } else if (pin.anchor.location.kind === 'line_range') {
+        pinnedLineRanges.push({
+          start: pin.anchor.location.startLine,
+          end: pin.anchor.location.endLine,
+        });
       }
     }
 
@@ -842,12 +865,9 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
 
       let hasPin = entry.headingId ? pinnedHeadingIds.has(entry.headingId) : false;
       if (!hasPin) {
-        for (let l = entry.startLine; l <= entry.endLine; l++) {
-          if (pinnedLines.has(l)) {
-            hasPin = true;
-            break;
-          }
-        }
+        hasPin = pinnedLineRanges.some(
+          (range) => range.start <= entry.endLine && range.end >= entry.startLine,
+        );
       }
       if (hasPin) {
         row.setAttribute('data-as-doc-pinned', 'true');
@@ -884,6 +904,10 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         selectBlock(entry, ev.shiftKey);
       });
       row.addEventListener('keydown', (ev) => {
+        const target = ev.target as Element | null;
+        if (target?.closest('a[href]')) {
+          return;
+        }
         if (ev.key === 'Enter' || ev.key === ' ') {
           ev.preventDefault();
           selectBlock(entry, ev.shiftKey);
@@ -914,7 +938,9 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     clearChildren(pdfOverlayLayerRef);
     const pagePins = currentPins.filter(
       (pin) =>
-        pin.anchor.location.kind === 'pdf' && pin.anchor.location.pageNumber === pdfCurrentPage,
+        isPinForCurrentDocument(pin) &&
+        pin.anchor.location.kind === 'pdf' &&
+        pin.anchor.location.pageNumber === pdfCurrentPage,
     );
 
     for (const pin of pagePins) {
@@ -928,7 +954,10 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         marker.type = 'button';
         marker.className = 'as-doc-pdf-marker as-doc-pdf-marker-rect';
         marker.setAttribute('data-as-pin-id', pin.id);
-        marker.setAttribute('aria-label', `Jump to pin: ${formatLocationLabel(loc)}`);
+        marker.setAttribute(
+          'aria-label',
+          `Jump to pin: ${revealBidiControls(formatLocationLabel(loc))}`,
+        );
         marker.style.left = `${loc.shape.x * 100}%`;
         marker.style.top = `${loc.shape.y * 100}%`;
         marker.style.width = `${loc.shape.width * 100}%`;
@@ -943,7 +972,10 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         marker.type = 'button';
         marker.className = 'as-doc-pdf-marker as-doc-pdf-marker-pin';
         marker.setAttribute('data-as-pin-id', pin.id);
-        marker.setAttribute('aria-label', `Jump to pin: ${formatLocationLabel(loc)}`);
+        marker.setAttribute(
+          'aria-label',
+          `Jump to pin: ${revealBidiControls(formatLocationLabel(loc))}`,
+        );
         marker.style.left = `${loc.shape.x * 100}%`;
         marker.style.top = `${loc.shape.y * 100}%`;
         marker.addEventListener('click', (ev) => {
@@ -973,7 +1005,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
 
   const renderPdfPage = async (pageNumber: number): Promise<void> => {
     const source = currentOptions.source;
-    if (source.kind !== 'pdf' || !safeUri || destroyed) {
+    if (source.kind !== 'pdf' || !safeUri || destroyed || !Number.isFinite(pageNumber)) {
       return;
     }
     const maxPages = Math.max(1, source.adapter.pageCount);
@@ -1258,6 +1290,9 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
 
     const pinnedKeys = new Set<string>();
     for (const pin of currentPins) {
+      if (!isPinForCurrentDocument(pin)) {
+        continue;
+      }
       if (pin.anchor.location.kind === 'docx') {
         const sId = pin.anchor.location.sectionId ?? '';
         const pIdx = pin.anchor.location.paragraphIndex;
@@ -1458,7 +1493,29 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     loading.textContent = 'Loading document...';
     viewport.appendChild(loading);
 
-    void Promise.resolve(source.adapter.extract())
+    const handleExtractError = (err: unknown): void => {
+      if (destroyed || seq !== docxLoadSeq) {
+        return;
+      }
+      const message = err instanceof Error ? err.message : String(err);
+      emitDiagnostic({ code: 'adapter_error', detail: message });
+      clearChildren(viewport);
+      const errorBox = doc.createElement('div');
+      errorBox.className = 'as-doc-error';
+      errorBox.setAttribute('role', 'alert');
+      errorBox.textContent = 'Failed to load Word document.';
+      viewport.appendChild(errorBox);
+    };
+
+    let extractedPromise: Promise<DocxStructuredDocument>;
+    try {
+      extractedPromise = Promise.resolve(source.adapter.extract());
+    } catch (err) {
+      handleExtractError(err);
+      return;
+    }
+
+    void extractedPromise
       .then((extracted) => {
         if (destroyed || seq !== docxLoadSeq) {
           return;
@@ -1466,44 +1523,38 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         docxData = extracted;
         renderDocxStructured(source, extracted);
       })
-      .catch((err) => {
-        if (destroyed || seq !== docxLoadSeq) {
-          return;
-        }
-        const message = err instanceof Error ? err.message : String(err);
-        emitDiagnostic({ code: 'adapter_error', detail: message });
-        clearChildren(viewport);
-        const errorBox = doc.createElement('div');
-        errorBox.className = 'as-doc-error';
-        errorBox.setAttribute('role', 'alert');
-        errorBox.textContent = 'Failed to load Word document.';
-        viewport.appendChild(errorBox);
-      });
+      .catch(handleExtractError);
   };
 
   const jumpToLocationInternal = (location: DocumentLocationV1): boolean => {
-    switch (location.kind) {
+    const locRes = validateDocumentLocationV1(location, 'location');
+    if (!locRes.ok) {
+      emitDiagnostic({ code: 'invalid_anchor', detail: locRes.error });
+      return false;
+    }
+    const validLoc = locRes.value;
+    switch (validLoc.kind) {
       case 'markdown': {
-        if (location.headingId) {
+        if (validLoc.headingId) {
           const rows = Array.from(viewport.querySelectorAll('.as-doc-md-block'));
-          const el = rows.find((r) => r.getAttribute('data-as-md-heading-id') === location.headingId) ?? null;
+          const el = rows.find((r) => r.getAttribute('data-as-md-heading-id') === validLoc.headingId) ?? null;
           if (highlightElement(el)) {
             return true;
           }
         }
-        if (location.startLine !== undefined) {
+        if (validLoc.startLine !== undefined) {
           const rows = Array.from(viewport.querySelectorAll('.as-doc-md-block'));
           for (const row of rows) {
             const start = Number.parseInt(row.getAttribute('data-as-md-start-line') ?? '', 10);
             const end = Number.parseInt(row.getAttribute('data-as-md-end-line') ?? '', 10);
-            if (location.startLine >= start && location.startLine <= end) {
+            if (validLoc.startLine >= start && validLoc.startLine <= end) {
               return highlightElement(row);
             }
           }
         }
-        if (location.blockIndex !== undefined) {
+        if (validLoc.blockIndex !== undefined) {
           const el = viewport.querySelector(
-            `[data-as-md-block-index="${location.blockIndex}"]`,
+            `[data-as-md-block-index="${validLoc.blockIndex}"]`,
           );
           return highlightElement(el);
         }
@@ -1513,36 +1564,36 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         if (currentOptions.source.kind !== 'pdf') {
           return false;
         }
-        if (location.pageNumber !== pdfCurrentPage) {
-          void renderPdfPage(location.pageNumber);
+        if (validLoc.pageNumber !== pdfCurrentPage) {
+          void renderPdfPage(validLoc.pageNumber);
         }
         return true;
       }
       case 'docx': {
-        if (location.sectionId !== undefined && location.paragraphIndex !== undefined) {
+        if (validLoc.sectionId !== undefined && validLoc.paragraphIndex !== undefined) {
           const rows = Array.from(viewport.querySelectorAll('.as-doc-docx-paragraph'));
           const match = rows.find(
             (r) =>
-              r.getAttribute('data-as-docx-section-id') === location.sectionId &&
+              r.getAttribute('data-as-docx-section-id') === validLoc.sectionId &&
               Number.parseInt(r.getAttribute('data-as-docx-paragraph-index') ?? '', 10) ===
-                location.paragraphIndex,
+                validLoc.paragraphIndex,
           );
           if (match) {
             return highlightElement(match);
           }
         }
-        if (location.paragraphIndex !== undefined) {
+        if (validLoc.paragraphIndex !== undefined) {
           const match = viewport.querySelector(
-            `[data-as-docx-paragraph-index="${location.paragraphIndex}"]`,
+            `[data-as-docx-paragraph-index="${validLoc.paragraphIndex}"]`,
           );
           if (match) {
             return highlightElement(match);
           }
         }
-        if (location.sectionId !== undefined) {
+        if (validLoc.sectionId !== undefined) {
           const sections = Array.from(viewport.querySelectorAll('.as-doc-docx-section'));
           const match = sections.find(
-            (s) => s.getAttribute('data-as-doc-section-id') === location.sectionId,
+            (s) => s.getAttribute('data-as-doc-section-id') === validLoc.sectionId,
           );
           if (match) {
             return highlightElement(match);
@@ -1555,7 +1606,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         for (const row of rows) {
           const start = Number.parseInt(row.getAttribute('data-as-md-start-line') ?? '', 10);
           const end = Number.parseInt(row.getAttribute('data-as-md-end-line') ?? '', 10);
-          if (location.startLine >= start && location.startLine <= end) {
+          if (validLoc.startLine >= start && validLoc.startLine <= end) {
             return highlightElement(row);
           }
         }
@@ -1565,7 +1616,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
   };
 
   const jumpToPinInternal = (pinId: string): boolean => {
-    const pin = currentPins.find((p) => p.id === pinId);
+    const pin = currentPins.find((p) => p.id === pinId && isPinForCurrentDocument(p));
     if (!pin) {
       return false;
     }
@@ -1584,18 +1635,28 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
   };
 
   const renderAll = (): void => {
+    // Unconditionally invalidate any in-flight async loads/renders before URI validation
+    docxLoadSeq++;
+    docxData = null;
+    pdfAbort?.abort();
+    pdfAbort = null;
+    pdfRenderSeq++;
+    pdfLastRendered = null;
+
     const source = currentOptions.source;
-    const resolvedTitle = nonEmptyTrimmed(source.title) ?? getKindBadgeLabel(source.kind);
+    const resolvedTitle = revealBidiControls(
+      nonEmptyTrimmed(source.title) ?? getKindBadgeLabel(source.kind),
+    );
 
     setAttrIfChanged(root, 'data-as-doc-kind', source.kind);
     setAttrIfChanged(root, 'aria-label', `${getKindBadgeLabel(source.kind)} preview: ${resolvedTitle}`);
     kindBadge.textContent = getKindBadgeLabel(source.kind);
     titleEl.textContent = resolvedTitle;
 
+    safeUri = resolveSafeLinkUrl(source.uri);
     currentPins = validateAndNormalizePins(currentOptions.pins);
     renderPinsMargin();
 
-    safeUri = resolveSafeLinkUrl(source.uri);
     if (!safeUri) {
       emitDiagnostic({ code: 'unsafe_url', detail: source.uri });
       renderUnsafeUriState(source.uri);
@@ -1625,6 +1686,8 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       }
       const prevSource = currentOptions.source;
       const prevPins = currentOptions.pins;
+      const prevMarkdownOptions = currentOptions.markdownOptions;
+      const prevOnOpenLink = currentOptions.onOpenLink;
       currentOptions = { ...currentOptions, ...next };
 
       if (next.source && next.source !== prevSource) {
@@ -1632,14 +1695,26 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         renderAll();
         return;
       }
-      if (next.pins !== prevPins) {
+
+      const pinsChanged = 'pins' in next && currentOptions.pins !== prevPins;
+      const markdownConfigChanged =
+        ('markdownOptions' in next && currentOptions.markdownOptions !== prevMarkdownOptions) ||
+        ('onOpenLink' in next && currentOptions.onOpenLink !== prevOnOpenLink);
+
+      if (pinsChanged) {
         currentPins = validateAndNormalizePins(currentOptions.pins);
         renderPinsMargin();
-        if (currentOptions.source.kind === 'pdf') {
+      }
+      if (currentOptions.source.kind === 'pdf') {
+        if (pinsChanged) {
           renderPdfPinOverlays();
-        } else if (currentOptions.source.kind === 'markdown' && safeUri) {
+        }
+      } else if (currentOptions.source.kind === 'markdown' && safeUri) {
+        if (pinsChanged || markdownConfigChanged) {
           renderMarkdownView(currentOptions.source, safeUri);
-        } else if (currentOptions.source.kind === 'docx' && docxData) {
+        }
+      } else if (currentOptions.source.kind === 'docx' && safeUri && docxData) {
+        if (pinsChanged) {
           renderDocxStructured(currentOptions.source, docxData);
         }
       }
@@ -1655,6 +1730,8 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     },
     destroy(): void {
       destroyed = true;
+      docxLoadSeq++;
+      pdfRenderSeq++;
       pdfAbort?.abort();
       pdfAbort = null;
       clearHighlights();

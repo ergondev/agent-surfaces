@@ -482,6 +482,224 @@ describe('Document preview surface (mo-t45db0)', () => {
       expect(diagnostics.some((d) => d.code === 'invalid_anchor')).toBe(true);
       preview.destroy();
     });
+
+    it('B1: handles huge pin line ranges without enumerating lines into a Set', () => {
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/huge-range.md',
+          content: '# Title\n\nParagraph text.',
+        },
+        pins: [
+          {
+            id: 'pin-huge',
+            anchor: {
+              kind: 'document_anchor',
+              documentKind: 'markdown',
+              uri: 'https://example.com/huge-range.md',
+              location: { kind: 'markdown', startLine: 1, endLine: 2e7 },
+            },
+            noteText: 'Covers whole doc',
+          },
+        ],
+      });
+      document.body.appendChild(preview.element);
+
+      const blocks = preview.element.querySelectorAll('.as-doc-md-block');
+      expect(blocks).toHaveLength(2);
+      expect(blocks[0]?.getAttribute('data-as-doc-pinned')).toBe('true');
+      expect(blocks[1]?.getAttribute('data-as-doc-pinned')).toBe('true');
+      preview.destroy();
+    });
+
+    it('B2: invalidates pending async DOCX loads when switching to Markdown, inline DOCX, or unsafe URI', async () => {
+      let resolveStale!: (doc: DocxStructuredDocument) => void;
+      const stalePromise = new Promise<DocxStructuredDocument>((resolve) => {
+        resolveStale = resolve;
+      });
+      const staleDoc: DocxStructuredDocument = {
+        sections: [
+          {
+            id: 'secret',
+            blocks: [{ kind: 'paragraph', text: 'STALE_SECRET_CONTENT' }],
+          },
+        ],
+      };
+
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/pending.docx',
+          adapter: { extract: () => stalePromise },
+        },
+      });
+      document.body.appendChild(preview.element);
+
+      // Switch to Markdown before async DOCX resolves
+      preview.update({
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/new.md',
+          content: '# Fresh Markdown',
+        },
+      });
+      resolveStale(staleDoc);
+      await flushMicrotasks();
+
+      expect(preview.element.textContent).not.toContain('STALE_SECRET_CONTENT');
+      expect(preview.element.textContent).toContain('Fresh Markdown');
+
+      // Switch to a valid inline DOCX, then switch to an unsafe URI DOCX and update pins
+      preview.update({
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/inline.docx',
+          document: staleDoc,
+        },
+      });
+      expect(preview.element.textContent).toContain('STALE_SECRET_CONTENT');
+
+      preview.update({
+        source: {
+          kind: 'docx',
+          uri: 'javascript:alert(1)',
+          document: staleDoc,
+        },
+      });
+      preview.update({
+        pins: [
+          {
+            id: 'p-unsafe',
+            anchor: {
+              kind: 'document_anchor',
+              documentKind: 'docx',
+              uri: 'https://example.com/inline.docx',
+              location: { kind: 'docx', sectionId: 'secret', paragraphIndex: 0 },
+            },
+          },
+        ],
+      });
+      expect(preview.element.getAttribute('data-as-doc-error')).toBe('unsafe_url');
+      expect(preview.element.textContent).not.toContain('STALE_SECRET_CONTENT');
+
+      preview.destroy();
+    });
+
+    it('B3: immediately re-renders Markdown when markdownOptions or onOpenLink changes', () => {
+      const firstHandler = vi.fn();
+      const secondHandler = vi.fn();
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/opts.md',
+          content: '![Logo](https://cdn.example.com/logo.png)\n\n[Docs](https://example.com/docs)',
+        },
+        markdownOptions: {
+          imagePolicy: { allowedImageOrigins: ['https://cdn.example.com'] },
+        },
+        onOpenLink: firstHandler,
+      });
+      document.body.appendChild(preview.element);
+
+      expect(preview.element.querySelectorAll('img')).toHaveLength(1);
+      const linkBefore = preview.element.querySelector('a.as-link') as HTMLAnchorElement;
+      linkBefore.click();
+      expect(firstHandler).toHaveBeenCalledTimes(1);
+
+      // Revoke imagePolicy and swap onOpenLink
+      preview.update({
+        markdownOptions: { imagePolicy: { allowedImageOrigins: [] } },
+        onOpenLink: secondHandler,
+      });
+      expect(preview.element.querySelectorAll('img')).toHaveLength(0);
+
+      const linkAfter = preview.element.querySelector('a.as-link') as HTMLAnchorElement;
+      linkAfter.click();
+      expect(firstHandler).toHaveBeenCalledTimes(1);
+      expect(secondHandler).toHaveBeenCalledTimes(1);
+
+      preview.destroy();
+    });
+
+    it('N1-N6: preserves link Enter key, filters cross-doc pins, catches sync adapter throw, guards invalid inputs, and reveals bidi controls', async () => {
+      const diagnostics: DocumentPreviewDiagnostic[] = [];
+      const preview = createDocumentPreview({
+        document,
+        source: {
+          kind: 'markdown',
+          uri: 'https://example.com/current.md',
+          title: 'Title\u202Etxt',
+          content: 'Visit [Docs](https://example.com/docs)',
+        },
+        pins: [
+          null as unknown as DocumentPreviewPin,
+          {
+            id: 'other-doc',
+            anchor: {
+              kind: 'document_anchor',
+              documentKind: 'markdown',
+              uri: 'https://example.com/other.md',
+              location: { kind: 'markdown', startLine: 1, endLine: 1 },
+            },
+            noteText: 'Wrong doc\u202E',
+          },
+          {
+            id: 'same-doc',
+            anchor: {
+              kind: 'document_anchor',
+              documentKind: 'markdown',
+              uri: 'https://example.com/current.md',
+              location: { kind: 'markdown', startLine: 1, endLine: 1 },
+            },
+            noteText: 'Bidi\u202Enote',
+          },
+        ],
+        onDiagnostic: (d) => diagnostics.push(d),
+      });
+      document.body.appendChild(preview.element);
+
+      // N6: bidi controls revealed in title and pin note
+      expect(preview.element.querySelector('.as-doc-title')?.textContent).not.toContain('\u202E');
+      expect(preview.element.querySelector('.as-doc-pin-note')?.textContent).not.toContain('\u202E');
+
+      // N2: only same-doc pin renders
+      expect(preview.element.querySelectorAll('.as-doc-pin-card')).toHaveLength(1);
+      expect(preview.element.querySelector('.as-doc-pin-card')?.getAttribute('data-as-pin-id')).toBe('same-doc');
+
+      // N1: Enter on link does not select the block
+      const link = preview.element.querySelector('a.as-link') as HTMLAnchorElement;
+      link.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+      expect(preview.getSelection()).toBeNull();
+
+      // N5: jumpToLocation validates input
+      expect(
+        preview.jumpToLocation({ kind: 'pdf', pageNumber: -1 } as unknown as DocumentAnchorV1['location']),
+      ).toBe(false);
+      expect(diagnostics.some((d) => d.code === 'invalid_anchor')).toBe(true);
+
+      // N3: sync throw from docx adapter.extract() emits adapter_error
+      preview.update({
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/throw.docx',
+          adapter: {
+            extract() {
+              throw new Error('sync boom');
+            },
+          },
+        },
+      });
+      expect(diagnostics.some((d) => d.code === 'adapter_error' && d.detail.includes('sync boom'))).toBe(true);
+      expect(preview.element.querySelector('.as-doc-error')).not.toBeNull();
+
+      // N4: goToPage ignores NaN/non-finite
+      await preview.goToPage(Number.NaN);
+
+      preview.destroy();
+    });
   });
 
   describe('React DocumentPreview adapter', () => {
