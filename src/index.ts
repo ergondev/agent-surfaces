@@ -6,6 +6,15 @@ export * from './choice/index.js';
 export * from './adapters/openui/index.js';
 export * from './adapters/a2ui/index.js';
 export * from './adapters/ag-ui/index.js';
+export { captureTextExcerptAnchor, createReplyTray } from './web/reply-tray.js';
+export type {
+  CaptureSelectionOptions,
+  ReplyTrayController,
+  ReplyTrayEnterAction,
+  ReplyTrayOptions,
+  ReplyTrayOptionsUpdate,
+  ReplyTrayState,
+} from './web/reply-tray.js';
 export { createDocumentPreview } from './web/document-preview.js';
 export type {
   DocumentPreviewController,
