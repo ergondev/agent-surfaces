@@ -22,7 +22,7 @@ function bootData(): Plugin {
     transformIndexHtml(_html, { server }) {
       const boot = {
         base,
-        version: '0.3.0-alpha',
+        version: '0.4.0',
         date: buildDate(),
         sha: commit(),
         overlay: readOverlay(),
