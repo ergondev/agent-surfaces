@@ -16,7 +16,7 @@ import {
   type VideoAnnotationAnchorV1,
   type VoiceNoteSegmentV1,
 } from '../contracts/reference-reply.v1.js';
-import type { SurfaceImagePolicyOptions } from '../core/contracts.js';
+import { isSafeSurfaceUrl, type SurfaceImagePolicyOptions } from '../core/contracts.js';
 import {
   SVG_NS,
   clearChildren,
@@ -241,6 +241,27 @@ function renderSvgShape(
   return polyline;
 }
 
+function redactDiagnosticUri(raw: string): string {
+  const trimmed = raw.trim();
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+      return `${parsed.origin}${parsed.pathname}`;
+    }
+    return parsed.protocol;
+  } catch {
+    const qIndex = trimmed.search(/[?#]/);
+    return qIndex >= 0 ? trimmed.slice(0, qIndex) : trimmed;
+  }
+}
+
+interface DictationClockSample {
+  readonly offsetMs: number;
+  readonly videoTimeMs: number;
+  readonly playing: boolean;
+  readonly playbackRate: number;
+}
+
 function hasOwn<T extends object>(obj: T, key: PropertyKey): boolean {
   return Object.prototype.hasOwnProperty.call(obj, key);
 }
@@ -260,10 +281,15 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
   let currentTimeMs = 0;
   let isPlaying = false;
   let isDictating = false;
-  let dictationStartMs = 0;
+  let dictationWallStartMs = 0;
+  let dictationSessionCounter = 0;
+  let activeDictationSessionId: number | null = null;
+  let activeVoiceAdapter: VideoVoiceDictationAdapter | null = null;
+  let dictationClockSamples: DictationClockSample[] = [];
   let interimTranscript = '';
   let selectedAnnotationIndex = -1;
   let safeMediaUrl: string | null = null;
+  let lastBlockedDiagnosticKey: string | null = null;
   let rawAnnotations: VideoAnnotationAnchorV1[] = [];
 
   // Active draft state
@@ -472,6 +498,58 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
     return DEFAULT_FRAME_STEP_MS;
   }
 
+  function getPlaybackRate(): number {
+    return typeof video.playbackRate === 'number' &&
+      Number.isFinite(video.playbackRate) &&
+      video.playbackRate > 0
+      ? video.playbackRate
+      : 1;
+  }
+
+  function recordDictationClockSample(videoTimeMs = currentTimeMs): void {
+    if (activeDictationSessionId === null) {
+      return;
+    }
+    const offsetMs = Math.max(0, Date.now() - dictationWallStartMs);
+    const sample: DictationClockSample = {
+      offsetMs,
+      videoTimeMs: clampNonNegative(videoTimeMs),
+      playing: isPlaying,
+      playbackRate: getPlaybackRate(),
+    };
+    const last = dictationClockSamples[dictationClockSamples.length - 1];
+    if (last && last.offsetMs === offsetMs) {
+      dictationClockSamples[dictationClockSamples.length - 1] = sample;
+    } else {
+      dictationClockSamples.push(sample);
+    }
+  }
+
+  function resolveVideoTimeForOffset(offsetMs: number): number {
+    if (dictationClockSamples.length === 0) {
+      return currentTimeMs;
+    }
+    let sample = dictationClockSamples[0]!;
+    for (let i = 1; i < dictationClockSamples.length; i++) {
+      const candidate = dictationClockSamples[i]!;
+      if (candidate.offsetMs <= offsetMs) {
+        sample = candidate;
+      } else {
+        break;
+      }
+    }
+    if (!sample.playing) {
+      return sample.videoTimeMs;
+    }
+    return sample.videoTimeMs + Math.max(0, offsetMs - sample.offsetMs) * sample.playbackRate;
+  }
+
+  function clampToDuration(timeMs: number): number {
+    const safe = clampNonNegative(timeMs);
+    const durationMs = getDurationMs();
+    return durationMs > 0 ? Math.min(safe, durationMs) : safe;
+  }
+
   function notifyDraftChange(): void {
     currentOptions.onDraftChange?.(draft ? { ...draft, voiceSegments: [...draft.voiceSegments] } : null);
   }
@@ -503,8 +581,8 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
 
   function buildValidatedAnchor(currentDraft: VideoAnnotationDraft, noteText?: string): VideoAnnotationAnchorV1 | null {
     const trimmedNote = noteText?.trim() ?? '';
-    const startMs = clampNonNegative(currentDraft.startMs);
-    const endMs = Math.max(startMs, clampNonNegative(currentDraft.endMs));
+    const startMs = clampToDuration(currentDraft.startMs);
+    const endMs = Math.max(startMs, clampToDuration(currentDraft.endMs));
     const hasSpan = endMs > startMs;
     const hasShape = currentDraft.shape !== undefined;
     const persistShape = hasShape && (currentDraft.persistShapeAcrossSpan || hasSpan);
@@ -515,7 +593,11 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       timestampMs: startMs,
     };
 
-    if (currentOptions.uri !== undefined && safeMediaUrl !== null) {
+    if (
+      currentOptions.uri !== undefined &&
+      safeMediaUrl !== null &&
+      isSafeSurfaceUrl(currentOptions.uri)
+    ) {
       candidate.uri = currentOptions.uri;
     }
     if (hasSpan || persistShape) {
@@ -549,6 +631,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
     const uri = currentOptions.uri;
     if (!uri) {
       safeMediaUrl = null;
+      lastBlockedDiagnosticKey = null;
       if (video.hasAttribute('src')) {
         video.removeAttribute('src');
       }
@@ -563,13 +646,36 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       if (video.hasAttribute('src')) {
         video.removeAttribute('src');
       }
+      try {
+        video.pause?.();
+      } catch {
+        // Ignore synthetic media errors.
+      }
+      try {
+        video.load?.();
+      } catch {
+        // Ignore synthetic media errors.
+      }
+      if (isPlaying) {
+        isPlaying = false;
+        recordDictationClockSample();
+        renderControls();
+        currentOptions.onPlayStateChange?.(false);
+      }
       video.hidden = true;
       blockedBanner.hidden = false;
       setTextIfChanged(blockedBanner, 'Media blocked: unsafe or disallowed video URL');
-      emitDiagnostic('unsafe_media_url', `Blocked unsafe or disallowed video URL: ${uri}`);
+      if (lastBlockedDiagnosticKey !== uri) {
+        lastBlockedDiagnosticKey = uri;
+        emitDiagnostic(
+          'unsafe_media_url',
+          `Blocked unsafe or disallowed video URL: ${redactDiagnosticUri(uri)}`,
+        );
+      }
       return;
     }
 
+    lastBlockedDiagnosticKey = null;
     safeMediaUrl = resolved;
     video.hidden = false;
     blockedBanner.hidden = true;
@@ -728,9 +834,9 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
   // -------------------------------------------------------------- actions
 
   function applyTimeUpdate(nextMs: number, extendActiveDraft: boolean): void {
-    const durationMs = getDurationMs();
-    const clamped = durationMs > 0 ? Math.min(clampNonNegative(nextMs), durationMs) : clampNonNegative(nextMs);
+    const clamped = clampToDuration(nextMs);
     currentTimeMs = clamped;
+    recordDictationClockSample(clamped);
 
     if (extendActiveDraft && draft && draft.active) {
       if (currentTimeMs > draft.endMs) {
@@ -794,6 +900,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       return;
     }
     isPlaying = true;
+    recordDictationClockSample();
     // CRITICAL: Do NOT clear active draft/highlight on play. If a shape is already drawn,
     // keep it visible and active so playback extends the span from startMs -> endMs.
     if (draft && draft.active && draft.shape) {
@@ -823,6 +930,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       return;
     }
     isPlaying = false;
+    recordDictationClockSample();
     try {
       video.pause?.();
     } catch {
@@ -878,15 +986,15 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       typeof chunk.videoTimeMs === 'number' && Number.isFinite(chunk.videoTimeMs) && chunk.videoTimeMs >= 0
         ? chunk.videoTimeMs
         : typeof chunk.offsetMs === 'number' && Number.isFinite(chunk.offsetMs) && chunk.offsetMs >= 0
-          ? dictationStartMs + chunk.offsetMs
+          ? resolveVideoTimeForOffset(chunk.offsetMs)
           : currentTimeMs;
 
-    const startMs = clampNonNegative(videoAnchorMs);
-    const durationMs =
+    const startMs = clampToDuration(videoAnchorMs);
+    const chunkDurationMs =
       typeof chunk.durationMs === 'number' && Number.isFinite(chunk.durationMs) && chunk.durationMs >= 0
         ? chunk.durationMs
         : 0;
-    const endMs = Math.max(startMs, startMs + durationMs);
+    const endMs = clampToDuration(Math.max(startMs, startMs + chunkDurationMs));
 
     const candidate: Record<string, unknown> = {
       startMs,
@@ -929,7 +1037,18 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       emitDiagnostic('dictation_error', 'No voice dictation adapter configured');
       return;
     }
-    dictationStartMs = currentTimeMs;
+    const sessionId = ++dictationSessionCounter;
+    activeDictationSessionId = sessionId;
+    activeVoiceAdapter = adapter;
+    dictationWallStartMs = Date.now();
+    dictationClockSamples = [
+      {
+        offsetMs: 0,
+        videoTimeMs: currentTimeMs,
+        playing: isPlaying,
+        playbackRate: getPlaybackRate(),
+      },
+    ];
     ensureDraft(currentTimeMs);
     isDictating = true;
     renderControls();
@@ -941,11 +1060,21 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
         mediaId: currentOptions.mediaId,
         getCurrentTimeMs: () => currentTimeMs,
         isPlaying: () => isPlaying,
-        emitChunk: emitVoiceChunk,
+        emitChunk: (chunk) => {
+          if (destroyed || activeDictationSessionId !== sessionId) {
+            return;
+          }
+          emitVoiceChunk(chunk);
+        },
       });
     } catch (error) {
-      isDictating = false;
-      renderControls();
+      if (activeDictationSessionId === sessionId) {
+        activeDictationSessionId = null;
+        activeVoiceAdapter = null;
+        dictationClockSamples = [];
+        isDictating = false;
+        renderControls();
+      }
       emitDiagnostic(
         'dictation_error',
         error instanceof Error ? error.message : 'Failed to start voice dictation',
@@ -954,15 +1083,22 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
   }
 
   async function stopVoiceDictation(): Promise<void> {
-    if (destroyed || !isDictating) {
+    if (destroyed || (!isDictating && activeVoiceAdapter === null)) {
       return;
     }
+    const adapterToStop = activeVoiceAdapter;
+    activeVoiceAdapter = null;
+    activeDictationSessionId = null;
+    dictationClockSamples = [];
     isDictating = false;
     interimTranscript = '';
     renderControls();
     renderTranscript();
+    if (!adapterToStop) {
+      return;
+    }
     try {
-      await currentOptions.voiceAdapter?.stop();
+      await adapterToStop.stop();
     } catch (error) {
       emitDiagnostic(
         'dictation_error',
@@ -1059,10 +1195,14 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
     if (destroyed) {
       return;
     }
+    const prevMediaId = currentOptions.mediaId;
     const prevUri = currentOptions.uri;
     const prevPolicy = currentOptions.imagePolicy;
     currentOptions = { ...currentOptions, ...next };
 
+    if (prevMediaId !== currentOptions.mediaId) {
+      cancelDraft();
+    }
     if (hasOwn(next, 'annotations')) {
       applyAnnotations(next.annotations);
     }
@@ -1076,12 +1216,13 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
 
   const onVideoTimeUpdate = (): void => {
     const nextMs = Number.isFinite(video.currentTime) ? video.currentTime * 1000 : currentTimeMs;
-    applyTimeUpdate(nextMs, isPlaying || (draft?.active === true && draft.shape !== undefined));
+    applyTimeUpdate(nextMs, isPlaying);
   };
 
   const onVideoPlay = (): void => {
     if (!isPlaying) {
       isPlaying = true;
+      recordDictationClockSample();
       renderControls();
       currentOptions.onPlayStateChange?.(true);
     }
@@ -1090,9 +1231,14 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
   const onVideoPause = (): void => {
     if (isPlaying) {
       isPlaying = false;
+      recordDictationClockSample();
       renderControls();
       currentOptions.onPlayStateChange?.(false);
     }
+  };
+
+  const onVideoRateChange = (): void => {
+    recordDictationClockSample();
   };
 
   const onVideoDurationChange = (): void => {
@@ -1229,6 +1375,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
   video.addEventListener('timeupdate', onVideoTimeUpdate);
   video.addEventListener('play', onVideoPlay);
   video.addEventListener('pause', onVideoPause);
+  video.addEventListener('ratechange', onVideoRateChange);
   video.addEventListener('durationchange', onVideoDurationChange);
   scrubber.addEventListener('input', onScrubberInput);
   overlay.addEventListener('pointerdown', onOverlayPointerDown);
@@ -1255,13 +1402,29 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       return;
     }
     destroyed = true;
-    if (isDictating) {
+    const adapterToStop = activeVoiceAdapter;
+    activeVoiceAdapter = null;
+    activeDictationSessionId = null;
+    dictationClockSamples = [];
+    if (isDictating || adapterToStop !== null) {
       isDictating = false;
-      void currentOptions.voiceAdapter?.stop();
+      if (adapterToStop) {
+        try {
+          const maybePromise = adapterToStop.stop();
+          if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
+            void (maybePromise as Promise<void>).catch(() => {
+              // Ignore async errors during destroy.
+            });
+          }
+        } catch {
+          // Ignore sync errors during destroy so cleanup completes.
+        }
+      }
     }
     video.removeEventListener('timeupdate', onVideoTimeUpdate);
     video.removeEventListener('play', onVideoPlay);
     video.removeEventListener('pause', onVideoPause);
+    video.removeEventListener('ratechange', onVideoRateChange);
     video.removeEventListener('durationchange', onVideoDurationChange);
     scrubber.removeEventListener('input', onScrubberInput);
     overlay.removeEventListener('pointerdown', onOverlayPointerDown);

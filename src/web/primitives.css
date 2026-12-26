@@ -1598,6 +1598,11 @@
   border-radius: var(--as-radius-md);
 }
 
+.as-video-el[hidden],
+.as-media-blocked[hidden] {
+  display: none;
+}
+
 .as-video-overlay {
   position: absolute;
   inset: 0;

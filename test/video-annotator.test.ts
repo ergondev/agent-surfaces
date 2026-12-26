@@ -145,79 +145,86 @@ describe('createVideoAnnotator', () => {
   });
 
   it('supports synced voice dictation adapter producing timestamped voiceSegments during playback', async () => {
-    let capturedContext: VideoVoiceDictationContext | null = null;
-    const stopSpy = vi.fn();
-    const adapter: VideoVoiceDictationAdapter = {
-      start: (context) => {
-        capturedContext = context;
-      },
-      stop: stopSpy,
-    };
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-26T10:00:00.000Z'));
+      let capturedContext: VideoVoiceDictationContext | null = null;
+      const stopSpy = vi.fn();
+      const adapter: VideoVoiceDictationAdapter = {
+        start: (context) => {
+          capturedContext = context;
+        },
+        stop: stopSpy,
+      };
 
-    const annotator = createVideoAnnotator({
-      mediaId: 'vid-voice',
-      durationMs: 20_000,
-      voiceAdapter: adapter,
-    });
-    document.body.appendChild(annotator.element);
+      const annotator = createVideoAnnotator({
+        mediaId: 'vid-voice',
+        durationMs: 20_000,
+        voiceAdapter: adapter,
+      });
+      document.body.appendChild(annotator.element);
 
-    annotator.seek(2000);
-    annotator.setShape({ kind: 'pin', x: 0.5, y: 0.4 });
-    annotator.play();
-    await annotator.startVoiceDictation();
+      annotator.seek(2000);
+      annotator.setShape({ kind: 'pin', x: 0.5, y: 0.4 });
+      annotator.play();
+      await annotator.startVoiceDictation();
 
-    expect(capturedContext).not.toBeNull();
-    expect(capturedContext!.mediaId).toBe('vid-voice');
-    expect(capturedContext!.isPlaying()).toBe(true);
-    expect(annotator.element.getAttribute('data-as-dictating')).toBe('true');
+      expect(capturedContext).not.toBeNull();
+      expect(capturedContext!.mediaId).toBe('vid-voice');
+      expect(capturedContext!.isPlaying()).toBe(true);
+      expect(annotator.element.getAttribute('data-as-dictating')).toBe('true');
 
-    // Interim transcript shows preview without creating a committed segment.
-    capturedContext!.emitChunk({ transcript: 'Watch the...', final: false });
-    expect(
-      annotator.element.querySelector('.as-video-transcript-interim')?.textContent,
-    ).toBe('Watch the...');
-    expect(annotator.getDraft()?.voiceSegments).toHaveLength(0);
+      // Interim transcript shows preview without creating a committed segment.
+      capturedContext!.emitChunk({ transcript: 'Watch the...', final: false });
+      expect(
+        annotator.element.querySelector('.as-video-transcript-interim')?.textContent,
+      ).toBe('Watch the...');
+      expect(annotator.getDraft()?.voiceSegments).toHaveLength(0);
 
-    // Final chunk anchored to current playback time.
-    annotator.video.currentTime = 3.2;
-    annotator.video.dispatchEvent(new Event('timeupdate'));
-    capturedContext!.emitChunk({
-      transcript: 'Watch the header jump here.',
-      durationMs: 1100,
-      audioRef: 'voice-chunk-1',
-    });
-
-    // Final chunk using offsetMs relative to dictationStartMs (2000ms).
-    capturedContext!.emitChunk({
-      transcript: 'Then it snaps back.',
-      offsetMs: 2800,
-      durationMs: 900,
-    });
-
-    const rows = annotator.element.querySelectorAll('.as-video-transcript-row');
-    expect(rows).toHaveLength(2);
-    expect(rows[0]!.textContent).toContain('Watch the header jump here.');
-    expect(rows[1]!.textContent).toContain('Then it snaps back.');
-
-    const anchor = annotator.commit('direct');
-    expect(anchor).not.toBeNull();
-    expect(validateReferenceAnchorV1(anchor).ok).toBe(true);
-    expect(anchor?.voiceSegments).toEqual([
-      {
-        startMs: 3200,
-        endMs: 4300,
+      // Final chunk anchored to current playback time after 1.2s of playback.
+      vi.advanceTimersByTime(1200);
+      annotator.video.currentTime = 3.2;
+      annotator.video.dispatchEvent(new Event('timeupdate'));
+      capturedContext!.emitChunk({
         transcript: 'Watch the header jump here.',
+        durationMs: 1100,
         audioRef: 'voice-chunk-1',
-      },
-      {
-        startMs: 4800,
-        endMs: 5700,
-        transcript: 'Then it snaps back.',
-      },
-    ]);
-    expect(stopSpy).toHaveBeenCalledTimes(1);
+      });
 
-    annotator.destroy();
+      // Final chunk using offsetMs relative to dictation clock (2000 + 2800 = 4800ms).
+      capturedContext!.emitChunk({
+        transcript: 'Then it snaps back.',
+        offsetMs: 2800,
+        durationMs: 900,
+      });
+
+      const rows = annotator.element.querySelectorAll('.as-video-transcript-row');
+      expect(rows).toHaveLength(2);
+      expect(rows[0]!.textContent).toContain('Watch the header jump here.');
+      expect(rows[1]!.textContent).toContain('Then it snaps back.');
+
+      const anchor = annotator.commit('direct');
+      expect(anchor).not.toBeNull();
+      expect(validateReferenceAnchorV1(anchor).ok).toBe(true);
+      expect(anchor?.voiceSegments).toEqual([
+        {
+          startMs: 3200,
+          endMs: 4300,
+          transcript: 'Watch the header jump here.',
+          audioRef: 'voice-chunk-1',
+        },
+        {
+          startMs: 4800,
+          endMs: 5700,
+          transcript: 'Then it snaps back.',
+        },
+      ]);
+      expect(stopSpy).toHaveBeenCalledTimes(1);
+
+      annotator.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('renders timeline markers with click-to-seek and hover/focus summary', () => {
@@ -386,5 +393,238 @@ describe('createVideoAnnotator', () => {
       root!.unmount();
     });
     expect(host.querySelector('.as-video-annotator')).toBeNull();
+  });
+
+  // --------------------------------------------------- PR #19 security & correctness regressions
+
+  it('B1: stops the exact started voice adapter on swap/remove and survives throwing stop in destroy', async () => {
+    const oldStop = vi.fn();
+    const newStop = vi.fn();
+    const swapped = createVideoAnnotator({
+      mediaId: 'vid-b1-swap',
+      voiceAdapter: { start() {}, stop: oldStop },
+    });
+    await swapped.startVoiceDictation();
+    swapped.update({ voiceAdapter: { start() {}, stop: newStop } });
+    await swapped.stopVoiceDictation();
+    expect(oldStop).toHaveBeenCalledTimes(1);
+    expect(newStop).not.toHaveBeenCalled();
+    swapped.destroy();
+
+    const removedStop = vi.fn();
+    const removed = createVideoAnnotator({
+      mediaId: 'vid-b1-remove',
+      voiceAdapter: { start() {}, stop: removedStop },
+    });
+    await removed.startVoiceDictation();
+    removed.update({ voiceAdapter: undefined });
+    removed.destroy();
+    expect(removedStop).toHaveBeenCalledTimes(1);
+
+    const throwing = createVideoAnnotator({
+      mediaId: 'vid-b1-throw',
+      voiceAdapter: {
+        start() {},
+        stop() {
+          throw new Error('boom');
+        },
+      },
+    });
+    document.body.appendChild(throwing.element);
+    await throwing.startVoiceDictation();
+    expect(() => throwing.destroy()).not.toThrow();
+    expect(throwing.element.isConnected).toBe(false);
+  });
+
+  it('B2: drops late dictation chunks after commit, cancel, or session rotation', async () => {
+    let ctx: VideoVoiceDictationContext | null = null;
+    const adapter: VideoVoiceDictationAdapter = {
+      start: (c) => {
+        ctx = c;
+      },
+      stop: async () => {
+        await Promise.resolve();
+        ctx?.emitChunk({ transcript: 'late tail words' });
+      },
+    };
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-b2',
+      durationMs: 10_000,
+      voiceAdapter: adapter,
+    });
+
+    await annotator.startVoiceDictation();
+    const firstCtx = ctx!;
+    firstCtx.emitChunk({ transcript: 'first' });
+    const firstCommit = annotator.commit('direct');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+
+    expect(firstCommit?.voiceSegments?.map((s) => s.transcript)).toEqual(['first']);
+    expect(annotator.getDraft()).toBeNull();
+
+    const secondCommit = annotator.commit('direct', 'unrelated');
+    expect(secondCommit?.voiceSegments).toBeUndefined();
+
+    // Cancel drops late chunks from that session.
+    await annotator.startVoiceDictation();
+    const secondCtx = ctx!;
+    secondCtx.emitChunk({ transcript: 'secret' });
+    annotator.cancelDraft();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(annotator.getDraft()).toBeNull();
+
+    // Old session callback cannot inject into a newly started session.
+    await annotator.startVoiceDictation();
+    firstCtx.emitChunk({ transcript: 'stale session chunk' });
+    expect(annotator.getDraft()?.voiceSegments).toEqual([]);
+
+    annotator.destroy();
+  });
+
+  it('B3: omits uri on committed anchor for non-surface asset IDs while still resolving playback URL', () => {
+    const onDiagnostic = vi.fn();
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-b3',
+      uri: 'asset:demo',
+      durationMs: 9000,
+      imagePolicy: {
+        resolveAssetUrl: () => 'https://cdn.example.com/signed.mp4?token=secret',
+      },
+      onDiagnostic,
+    });
+
+    expect(annotator.video.getAttribute('src')).toBe(
+      'https://cdn.example.com/signed.mp4?token=secret',
+    );
+    const anchor = annotator.commit('direct', 'looks good');
+    expect(anchor).not.toBeNull();
+    expect(anchor?.mediaId).toBe('vid-b3');
+    expect(anchor?.uri).toBeUndefined();
+    expect(onDiagnostic).not.toHaveBeenCalled();
+
+    annotator.destroy();
+  });
+
+  it('B4: syncs voice offsetMs to actual playback clock (pause, seek, playbackRate) and clamps to duration', async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(new Date('2026-12-26T10:00:00.000Z'));
+      let ctx: VideoVoiceDictationContext | null = null;
+      const annotator = createVideoAnnotator({
+        mediaId: 'vid-b4',
+        durationMs: 5000,
+        voiceAdapter: {
+          start: (c) => {
+            ctx = c;
+          },
+          stop() {},
+        },
+      });
+
+      // Paused video: offsetMs=10000 stays at playhead 2000ms and endMs clamps to durationMs (5000ms).
+      annotator.seek(2000);
+      annotator.setShape({ kind: 'pin', x: 0.5, y: 0.5 });
+      await annotator.startVoiceDictation();
+      ctx!.emitChunk({
+        transcript: 'paused comment',
+        offsetMs: 10_000,
+        durationMs: 6000,
+      });
+      const pausedCommit = annotator.commit('direct');
+      expect(pausedCommit?.voiceSegments).toEqual([
+        { startMs: 2000, endMs: 5000, transcript: 'paused comment' },
+      ]);
+
+      // Playback rate = 2x: 1000ms offset advances video clock by 2000ms (500 + 2000 = 2500ms).
+      annotator.seek(500);
+      Object.defineProperty(annotator.video, 'playbackRate', {
+        configurable: true,
+        value: 2,
+      });
+      annotator.play();
+      await annotator.startVoiceDictation();
+      vi.advanceTimersByTime(1000);
+      ctx!.emitChunk({
+        transcript: 'double speed',
+        offsetMs: 1000,
+        durationMs: 500,
+      });
+      // Explicit seek to 4000ms clamps endMs to 5000ms.
+      vi.advanceTimersByTime(500);
+      annotator.seek(4000);
+      ctx!.emitChunk({
+        transcript: 'after seek',
+        offsetMs: 1500,
+        durationMs: 2000,
+      });
+
+      const rateCommit = annotator.commit('direct');
+      expect(rateCommit?.voiceSegments).toEqual([
+        { startMs: 2500, endMs: 3000, transcript: 'double speed' },
+        { startMs: 4000, endMs: 5000, transcript: 'after seek' },
+      ]);
+
+      annotator.destroy();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('B5: does not extend a single-frame draft into a span on timeupdate while paused', () => {
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-b5',
+      durationMs: 9000,
+    });
+
+    annotator.seek(1000);
+    annotator.setShape({ kind: 'pin', x: 0.5, y: 0.5 });
+    annotator.seek(5000);
+    annotator.video.dispatchEvent(new Event('timeupdate'));
+
+    expect(annotator.getDraft()?.startMs).toBe(1000);
+    expect(annotator.getDraft()?.endMs).toBe(1000);
+    expect(annotator.getDraft()?.persistShapeAcrossSpan).toBe(false);
+
+    annotator.destroy();
+  });
+
+  it('pauses and reloads blocked media, deduplicates redacted diagnostics, and resets draft on mediaId change', () => {
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const onDiagnostic = vi.fn();
+
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-A',
+      uri: 'https://cdn.example.com/demo.mp4?token=supersecret',
+      durationMs: 9000,
+      imagePolicy: { allowedImageOrigins: ['https://cdn.example.com'] },
+      onDiagnostic,
+    });
+    annotator.play();
+    loadSpy.mockClear();
+    pauseSpy.mockClear();
+
+    // Policy revocation blocks playback and calls pause() + load().
+    annotator.update({ imagePolicy: { allowedImageOrigins: [] } });
+    expect(annotator.video.hasAttribute('src')).toBe(false);
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+    expect(annotator.element.getAttribute('data-as-playing')).toBe('false');
+    expect(onDiagnostic).toHaveBeenCalledTimes(1);
+    expect(onDiagnostic.mock.calls[0]![0].message).not.toContain('supersecret');
+
+    // Re-render with a new inline policy object must not duplicate the diagnostic.
+    annotator.update({ imagePolicy: { allowedImageOrigins: [] } });
+    expect(onDiagnostic).toHaveBeenCalledTimes(1);
+
+    // Changing mediaId resets the active draft.
+    annotator.setShape({ kind: 'pin', x: 0.5, y: 0.5 });
+    expect(annotator.getDraft()).not.toBeNull();
+    annotator.update({ mediaId: 'vid-B' });
+    expect(annotator.getDraft()).toBeNull();
+
+    loadSpy.mockRestore();
+    pauseSpy.mockRestore();
+    annotator.destroy();
   });
 });
