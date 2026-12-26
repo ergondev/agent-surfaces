@@ -270,3 +270,38 @@ fn pr12_sec_m1_charges_table_rows_times_columns_against_work_budget() {
     assert_eq!(allowed["complete"], true);
     assert!(allowed["tree"].is_object());
 }
+
+#[test]
+fn mo_yy5ux5_rejects_http_urls_without_authority_and_host() {
+    for bad in [
+        "https:/settings/delete",
+        "https:/settings/delete?confirm=1",
+        "https:settings",
+        "https:settings/delete",
+        "http:/x",
+        "HTTPS:/x",
+        "https:///path",
+        "http://",
+        "https://",
+        "https://?q=1",
+        "https://#frag",
+        "https://   /path",
+        "https://ex ample.com/ok",
+        "https://user@",
+        "https://:8080/path",
+        "https:",
+        "http:",
+        "mailto:",
+    ] {
+        assert!(!is_safe_surface_url(bad), "expected false for {bad:?}");
+    }
+    for ok in [
+        "https://example.com/ok",
+        "http://example.com/ok",
+        "https://example.com:8443/path?a=1#b",
+        "https://[::1]/ok",
+        "mailto:team@example.org",
+    ] {
+        assert!(is_safe_surface_url(ok), "expected true for {ok:?}");
+    }
+}
