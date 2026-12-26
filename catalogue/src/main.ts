@@ -464,6 +464,12 @@ function inspector(page: Page, ctx: Ctx, panes: Panes, bench: Child): HTMLElemen
             h('p', { class: 'version' }, h('strong', null, `v${page.version}`), statusLine(page)),
             h('ol', { class: 'changes' }, page.changes.map((one) => h('li', { 'data-k': one.version }, h('span', { class: 'as-caption' }, `v${one.version}, ${one.date}`), h('span', null, one.text)))),
           ),
+          view.layout === 'studio' && page.below
+            ? h('section', { class: 'tweaks inspector-below', 'data-k': `below-${page.path}` }, page.below(ctx))
+            : null,
+          view.layout === 'studio' && page.snippets
+            ? h('section', { class: 'tweaks inspector-snippets', 'data-k': `snippets-${page.path}` }, h('h3', null, 'Code & contract'), snippetsOf(page, ctx, false))
+            : null,
         ],
   );
 }
@@ -654,8 +660,6 @@ function studio(page: Page, ctx: Ctx, look: TokenMap, bench: Child): HTMLElement
     { class: 'page page-studio', 'data-k': `studio-${page.path}`, 'data-page': page.path },
     bench ? h('div', { class: 'bench bench-row-only', 'data-k': 'bench' }, bench) : null,
     canvas(page, ctx, look, line),
-    page.below ? h('div', { class: 'below', 'data-k': 'below' }, page.below(ctx)) : null,
-    page.snippets ? h('div', { class: 'below', 'data-k': 'more' }, snippetsOf(page, ctx, false)) : null,
   );
 }
 

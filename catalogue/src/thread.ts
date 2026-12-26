@@ -423,6 +423,7 @@ export class ThreadWindow {
             h('ol', { class: 'pending-rows', tabindex: line.length > 3 ? 0 : null }, line.map((message) => trayRow(message, placeInLine(thread, message.id), this.actions))),
           )
         : null,
+      this.options.pill ? this.options.pill.draw(this.options.ask?.() ?? null, this.options.approvalState?.() ?? null, busy) : null,
       h(
         'form',
         {
@@ -433,7 +434,6 @@ export class ThreadWindow {
             this.send();
           },
         },
-        this.options.pill ? this.options.pill.drawSheet(this.options.ask?.() ?? null, busy) : this.options.ask?.(),
         h(
           'div',
           { class: 'composer-line', 'data-k': 'line' },
@@ -455,7 +455,6 @@ export class ThreadWindow {
             : null,
           h('button', { type: 'submit', class: 'send', title: 'Send', 'aria-label': 'Send' }, h('span', null, icon('arrow-up'))),
         ),
-        this.options.pill ? this.options.pill.drawBar(this.options.approvalState?.() ?? null, busy) : null,
       ),
     );
     // An answered approval takes its buttons away, and the focus goes to the field.

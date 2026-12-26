@@ -743,27 +743,29 @@ describe('the approval in the composer', () => {
     expect(approval.state).toBe('no-permission');
   });
 
-  it('hosts approval, question, running, and voice sheets in the unified bottom pill', () => {
+  it('hosts active, pending, needs (approval + question), and voice panels in the floating Ergon bottom pill', () => {
     const wire = new Wire(),
       composed: string[] = [];
     let changes = 0;
     const pill = new BottomPill(wire, { changed: () => changes++, compose: (text) => composed.push(text) });
-    expect(PILL_PANELS).toEqual(['collapsed', 'approval', 'question', 'running', 'voice']);
+    expect(PILL_PANELS).toEqual(['collapsed', 'active', 'pending', 'needs', 'voice']);
     expect(pill.panel).toBe('collapsed');
-    pill.toggle('question');
-    expect(pill.panel).toBe('question');
+    pill.toggle('needs');
+    expect(pill.panel).toBe('needs');
     pill.answerQuestion('split-chunks');
     expect(pill.questionAnswer).toBe('Reduce chunk size to 4 MB on slow links');
     expect(wire.lines[0]?.text).toContain('ask_user.answer');
-    pill.toggle('running');
-    expect(pill.panel).toBe('running');
+    pill.toggle('active');
+    expect(pill.panel).toBe('active');
     pill.togglePause();
     expect(pill.paused).toBe(true);
+    pill.toggle('pending');
+    expect(pill.panel).toBe('pending');
     pill.toggle('voice');
     pill.insertVoice();
     expect(composed).toHaveLength(1);
     expect(pill.panel).toBe('collapsed');
-    expect(changes).toBeGreaterThanOrEqual(5);
+    expect(changes).toBeGreaterThanOrEqual(6);
     pill.reset();
     expect([pill.panel, pill.questionAnswer, pill.paused]).toEqual(['collapsed', null, false]);
   });

@@ -681,7 +681,99 @@ body {
   :is(.pages, .inspector)[data-slim] .pane-head { justify-content: center; margin: 0; padding: var(--as-space-1) 0; }
   .main { overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--as-border-strong) transparent; }
   .page { padding: var(--as-space-3) var(--as-space-4) var(--as-space-8); }
-  .page-studio { gap: var(--as-space-4); }
+  /* In Studio mode, the entire middle column is 100% the full-height canvas. Descriptions & tables live at the bottom of the right Inspector. */
+  #app[data-layout='studio'] .main {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .page-studio {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--as-space-2);
+    padding: var(--as-space-3);
+  }
+  .page-studio > .canvas {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    max-width: none;
+    padding: var(--as-space-3);
+  }
+  .page-studio > .canvas > .viewport-bar {
+    flex: none;
+  }
+  .page-studio > .canvas > .room {
+    flex: 1 1 auto;
+    height: auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--as-border-strong) transparent;
+  }
+  .page-studio > .canvas > .room[data-explicit] > .viewport-shell {
+    flex: none;
+    height: var(--tall, auto);
+    margin: auto;
+  }
+  .page-studio > .canvas > .room:not([data-explicit]) > .viewport-shell {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .page-studio > .canvas > .room:not([data-explicit]) > .viewport-shell > .stage {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+  .page-studio > .canvas > .room:not([data-explicit]) .stage > .workspace,
+  .page-studio > .canvas > .room:not([data-explicit]) .stage > .thread,
+  .page-studio > .canvas > .room:not([data-explicit]) .stage > .shown {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+  }
+  .page-studio > .canvas > .room:not([data-explicit]) .stage > .shown {
+    display: flex;
+    flex-direction: column;
+    gap: var(--as-space-2);
+  }
+  .page-studio > .canvas > .room:not([data-explicit]) .stage > .shown > .thread {
+    flex: 1 1 auto;
+    min-height: 0;
+    height: 100%;
+  }
+  .inspector-below,
+  .inspector-snippets {
+    min-width: 0;
+    overflow-x: auto;
+  }
+  .inspector-below .doc {
+    display: grid;
+    gap: var(--as-space-2);
+    font-size: var(--as-font-size-xs);
+  }
+  .inspector-below .doc h2 {
+    font-size: var(--as-font-size-xs);
+    font-weight: var(--as-font-weight-semibold);
+    letter-spacing: 0.02em;
+    color: var(--as-text-muted);
+    text-transform: uppercase;
+  }
+  .inspector-below table {
+    display: block;
+    overflow-x: auto;
+    max-width: 100%;
+    font-size: var(--as-font-size-xs);
+  }
   .page > .canvas { max-width: none; }
   .guide { max-width: 88rem; margin-inline: auto; }
   .chapter-head,

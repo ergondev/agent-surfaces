@@ -302,10 +302,10 @@ export function deliveryPage(): Page {
       return demo.place();
     },
     after(stage, ctx) {
-      const was = demo.parts.pill.panel === 'approval';
+      const was = demo.parts.pill.panel === 'needs';
       demo.after(stage, ctx);
       if (asks && !was) {
-        demo.parts.pill.panel = 'approval';
+        demo.parts.pill.panel = 'needs';
         demo.refresh();
       } else if (!asks && was) {
         demo.parts.pill.panel = 'collapsed';
@@ -424,7 +424,7 @@ export function approvalPage(): Page {
     usePill: true,
     prepare: ({ approval, pill }, view) => {
       approval.state = askedIn(view);
-      pill.panel = 'approval';
+      pill.panel = 'needs';
     },
     ask: () => demo.parts.ask(),
     approvalState: () => demo.parts.approval.state,
