@@ -96,4 +96,75 @@ describe('agent-surfaces.reference-reply.v1 contract and shared parity vectors',
       expect(res.error).toContain('forbidden property "__proto__"');
     }
   });
+
+  it('rejects non-plain prototypes and Object.assign __proto__ URL smuggling (B1)', () => {
+    const rawAnchor = JSON.parse(
+      '{"kind":"image_region","mediaId":"img_1","shape":{"kind":"pin","x":0.5,"y":0.5},"__proto__":{"uri":"javascript:alert(1)"}}',
+    );
+    const copiedAnchor = Object.assign({}, rawAnchor);
+    expect(Object.getPrototypeOf(copiedAnchor)).not.toBe(Object.prototype);
+    const envelopeFromAssign = {
+      schemaVersion: 'agent-surfaces.reference-reply.v1',
+      replyId: 'rep_assign',
+      dispatchMode: 'direct',
+      author: { kind: 'user', id: 'u1' },
+      createdAt: '2026-12-26T10:00:00Z',
+      items: [
+        {
+          itemId: 'i1',
+          createdAt: '2026-12-26T10:00:00Z',
+          anchor: copiedAnchor,
+        },
+      ],
+    };
+    expect(validateReplyBatchEnvelopeV1(envelopeFromAssign).ok).toBe(false);
+
+    const inheritedAnchor = Object.assign(Object.create({ uri: 'javascript:alert(1)' }), {
+      kind: 'image_region',
+      mediaId: 'img_2',
+      shape: { kind: 'pin', x: 0.25, y: 0.75 },
+    });
+    const envelopeInherited = {
+      ...envelopeFromAssign,
+      items: [{ itemId: 'i1', createdAt: '2026-12-26T10:00:00Z', anchor: inheritedAnchor }],
+    };
+    expect(validateReplyBatchEnvelopeV1(envelopeInherited).ok).toBe(false);
+
+    // Null-prototype plain objects remain accepted when valid.
+    const nullProtoAnchor = Object.assign(Object.create(null), {
+      kind: 'message',
+      messageId: 'm_null_proto',
+    });
+    const validNullProto = {
+      ...envelopeFromAssign,
+      items: [{ itemId: 'i1', createdAt: '2026-12-26T10:00:00Z', anchor: nullProtoAnchor }],
+    };
+    expect(validateReplyBatchEnvelopeV1(validNullProto).ok).toBe(true);
+  });
+
+  it('rejects control characters in voiceSegments audioRef', () => {
+    const res = validateReplyBatchEnvelopeV1({
+      schemaVersion: 'agent-surfaces.reference-reply.v1',
+      replyId: 'rep_ctrl',
+      dispatchMode: 'direct',
+      author: { kind: 'user', id: 'u1' },
+      createdAt: '2026-12-26T10:00:00Z',
+      items: [
+        {
+          itemId: 'i1',
+          createdAt: '2026-12-26T10:00:00Z',
+          voiceSegments: [
+            {
+              startMs: 0,
+              endMs: 500,
+              transcript: 'hello',
+              audioRef: 'aud_1\u0000evil',
+            },
+          ],
+          anchor: { kind: 'message', messageId: 'm1' },
+        },
+      ],
+    });
+    expect(res.ok).toBe(false);
+  });
 });

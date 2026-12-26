@@ -1,9 +1,12 @@
 //! Canonical v1 contract and strict validator for universal references, excerpts,
 //! media/document/external anchors, synced voice dictation segments, and single/batch
 //! bidirectional reply envelopes (`agent-surfaces.reference-reply.v1`).
+//!
+//! Always parse untrusted inputs via [`validate_reply_batch_envelope_value`] rather than
+//! raw `serde_json::from_value`, and enforce host-level request body size limits before parsing.
 
 use crate::json::{is_safe_surface_url, unsafe_name};
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashSet;
 
@@ -15,6 +18,44 @@ pub const MIN_FREEHAND_POINTS_V1: usize = 2;
 pub const MAX_FREEHAND_POINTS_V1: usize = 2048;
 
 const MAX_SAFE_INTEGER_F64: f64 = 9_007_199_254_740_991.0;
+
+fn parse_safe_u64_from_value(v: &Value) -> Result<u64, String> {
+    if let Some(u) = v.as_u64() {
+        if (u as f64) <= MAX_SAFE_INTEGER_F64 {
+            return Ok(u);
+        }
+        return Err("integer exceeds MAX_SAFE_INTEGER".to_string());
+    }
+    if let Some(f) = v.as_f64()
+        && f.is_finite()
+        && (0.0..=MAX_SAFE_INTEGER_F64).contains(&f)
+        && f.fract() == 0.0
+    {
+        return Ok(f as u64);
+    }
+    Err("expected a safe non-negative integer".to_string())
+}
+
+fn deserialize_safe_u64<'de, D>(deserializer: D) -> Result<u64, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let v = Value::deserialize(deserializer)?;
+    parse_safe_u64_from_value(&v).map_err(serde::de::Error::custom)
+}
+
+fn deserialize_opt_safe_u64<'de, D>(deserializer: D) -> Result<Option<u64>, D::Error>
+where
+    D: Deserializer<'de>,
+{
+    let opt = Option::<Value>::deserialize(deserializer)?;
+    match opt {
+        None | Some(Value::Null) => Ok(None),
+        Some(v) => parse_safe_u64_from_value(&v)
+            .map(Some)
+            .map_err(serde::de::Error::custom),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -87,7 +128,9 @@ pub struct VoiceNoteSegmentV1 {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TextSpanV1 {
+    #[serde(deserialize_with = "deserialize_safe_u64")]
     pub start_offset: u64,
+    #[serde(deserialize_with = "deserialize_safe_u64")]
     pub end_offset: u64,
 }
 
@@ -105,15 +148,16 @@ pub enum DocumentLocationV1 {
     Markdown {
         #[serde(skip_serializing_if = "Option::is_none")]
         heading_id: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         block_index: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         start_line: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         end_line: Option<u64>,
     },
     #[serde(rename_all = "camelCase")]
     Pdf {
+        #[serde(deserialize_with = "deserialize_safe_u64")]
         page_number: u64,
         #[serde(skip_serializing_if = "Option::is_none")]
         shape: Option<SpatialShapeV1>,
@@ -124,20 +168,22 @@ pub enum DocumentLocationV1 {
     Docx {
         #[serde(skip_serializing_if = "Option::is_none")]
         section_id: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         paragraph_index: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         start_offset: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         end_offset: Option<u64>,
     },
     #[serde(rename_all = "camelCase")]
     LineRange {
+        #[serde(deserialize_with = "deserialize_safe_u64")]
         start_line: u64,
+        #[serde(deserialize_with = "deserialize_safe_u64")]
         end_line: u64,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         start_column: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         end_column: Option<u64>,
     },
 }
@@ -165,13 +211,13 @@ pub enum ReferenceAnchorV1 {
         prefix: Option<String>,
         #[serde(skip_serializing_if = "Option::is_none")]
         suffix: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         start_offset: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         end_offset: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         start_line: Option<u64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
+        #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "deserialize_opt_safe_u64")]
         end_line: Option<u64>,
     },
     #[serde(rename_all = "camelCase")]
@@ -443,6 +489,39 @@ pub fn validate_spatial_shape_value(v: &Value, label: &str) -> Result<(), String
     Ok(())
 }
 
+fn has_uri_scheme(s: &str) -> bool {
+    let Some(colon) = s.find(':') else {
+        return false;
+    };
+    if colon == 0 {
+        return false;
+    }
+    let bytes = s.as_bytes();
+    if !bytes[0].is_ascii_alphabetic() {
+        return false;
+    }
+    bytes[1..colon]
+        .iter()
+        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
+}
+
+fn is_safe_audio_ref(v: &Value) -> bool {
+    let Some(s) = v.as_str() else {
+        return false;
+    };
+    if !is_non_empty_str(v) {
+        return false;
+    }
+    if s.chars().any(|c| c.is_ascii_control()) || s.contains('\\') {
+        return false;
+    }
+    let trimmed = s.trim();
+    if has_uri_scheme(trimmed) {
+        return is_safe_surface_url(trimmed);
+    }
+    !trimmed.split('/').any(|seg| seg == "..")
+}
+
 pub fn validate_voice_segment_value(v: &Value, label: &str) -> Result<(), String> {
     let obj = v.as_object().ok_or_else(|| format!("{label}: expected an object"))?;
     check_allowed_keys(obj, &["startMs", "endMs", "transcript"], &["audioRef"], label)?;
@@ -458,7 +537,13 @@ pub fn validate_voice_segment_value(v: &Value, label: &str) -> Result<(), String
     if !is_non_empty_str(&obj["transcript"]) {
         return Err(format!("{label}: transcript must be a non-empty string"));
     }
-    check_optional_non_empty_str(obj, "audioRef", label)?;
+    if let Some(audio_ref) = obj.get("audioRef")
+        && !is_safe_audio_ref(audio_ref)
+    {
+        return Err(format!(
+            "{label}: audioRef must be a safe opaque identifier or safe surface URL"
+        ));
+    }
     Ok(())
 }
 

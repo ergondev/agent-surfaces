@@ -776,5 +776,124 @@
         }
       ]
     }
+  },
+  {
+    "name": "valid-integral-float-exponents-and-neg-zero",
+    "valid": true,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_float_ints",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00+07:00",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "text_excerpt",
+            "sourceId": "src_1",
+            "quote": "exact parity",
+            "startOffset": -0,
+            "endOffset": 1e3,
+            "startLine": 1.0,
+            "endLine": 9007199254740991.0
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-rfc3339-leap-second-60",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_leap_sec",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T23:59:60Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-external-inverted-clip-span",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad_clip",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "anchor": {
+            "kind": "external_anchor",
+            "sourceKind": "game",
+            "appName": "DemoGame",
+            "clipSpanMs": { "startMs": 5000, "endMs": 2000 }
+          }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-audio-ref-javascript-scheme",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad_audio",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "voiceSegments": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "transcript": "check this",
+              "audioRef": "javascript:alert(1)"
+            }
+          ],
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
+  },
+  {
+    "name": "invalid-audio-ref-path-traversal",
+    "valid": false,
+    "input": {
+      "schemaVersion": "agent-surfaces.reference-reply.v1",
+      "replyId": "rep_bad_audio_path",
+      "dispatchMode": "direct",
+      "author": { "kind": "user", "id": "usr_1" },
+      "createdAt": "2026-12-26T10:00:00Z",
+      "items": [
+        {
+          "itemId": "i1",
+          "createdAt": "2026-12-26T10:00:00Z",
+          "voiceSegments": [
+            {
+              "startMs": 0,
+              "endMs": 1000,
+              "transcript": "check this",
+              "audioRef": "../../etc/passwd"
+            }
+          ],
+          "anchor": { "kind": "message", "messageId": "m1" }
+        }
+      ]
+    }
   }
 ]

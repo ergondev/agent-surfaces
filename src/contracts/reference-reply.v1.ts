@@ -265,7 +265,33 @@ function hasOwn(record: Record<string, unknown>, key: string): boolean {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    return false;
+  }
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+const CONTROL_CHAR_RE = /[\u0000-\u001F\u007F]/;
+const SCHEME_PREFIX_RE = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
+
+/**
+ * Validates `audioRef` as either a safe surface URL (when it has a URI scheme)
+ * or an opaque asset identifier free of ASCII control characters, backslashes,
+ * or path-traversal segments (`..`).
+ */
+function isSafeAudioRef(value: unknown): value is string {
+  if (!isNonEmptyString(value)) {
+    return false;
+  }
+  if (CONTROL_CHAR_RE.test(value) || value.includes('\\')) {
+    return false;
+  }
+  const trimmed = value.trim();
+  if (SCHEME_PREFIX_RE.test(trimmed)) {
+    return isSafeSurfaceUrl(trimmed);
+  }
+  return !trimmed.split('/').includes('..');
 }
 
 function isNonEmptyString(value: unknown): value is string {
@@ -517,9 +543,11 @@ export function validateVoiceNoteSegmentV1(
   if (!isNonEmptyString(value.transcript)) {
     return { ok: false, error: `${label}: transcript must be a non-empty string` };
   }
-  const audioRefErr = checkOptionalNonEmptyString(value, 'audioRef', label);
-  if (audioRefErr !== null) {
-    return { ok: false, error: audioRefErr };
+  if (hasOwn(value, 'audioRef') && !isSafeAudioRef(value.audioRef)) {
+    return {
+      ok: false,
+      error: `${label}: audioRef must be a safe opaque identifier or safe surface URL`,
+    };
   }
   return { ok: true, value: value as unknown as VoiceNoteSegmentV1 };
 }
