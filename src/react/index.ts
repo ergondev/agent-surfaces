@@ -183,6 +183,22 @@ export type {
   WebRendererOptions,
 } from '../web/renderer.js';
 
+export { VideoAnnotator } from './video-annotator.js';
+export type {
+  VideoAnnotatorProps,
+  VideoAnnotationCommitEvent,
+  VideoAnnotationDispatchMode,
+  VideoAnnotationDraft,
+  VideoAnnotationTool,
+  VideoAnnotatorController,
+  VideoAnnotatorDiagnostic,
+  VideoAnnotatorOptions,
+  VideoAnnotatorUpdateOptions,
+  VideoMediaPolicyOptions,
+  VideoVoiceDictationAdapter,
+  VideoVoiceDictationChunk,
+  VideoVoiceDictationContext,
+} from './video-annotator.js';
 export { ReplyTray } from './reply-tray.js';
 export type {
   CaptureSelectionOptions,
