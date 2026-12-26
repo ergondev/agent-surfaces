@@ -2,7 +2,7 @@
 import { h } from '../dom.js';
 import { LOOKS, LOOK_NAMES, lookAsCss, lookTokens, type LookName } from '../looks.js';
 import { FIRST, history, item, type Page } from '../page.js';
-import { mark, p } from '../preview/draw.js';
+import { icon, mark, p } from '../preview/draw.js';
 
 /** Everything that a direction changes: a chosen row, a pending row, an object, data, a field, buttons and the composer. */
 const sample = (look: LookName): HTMLElement =>
@@ -16,13 +16,25 @@ const sample = (look: LookName): HTMLElement =>
         h('li', null, h('div', { class: 'side-row', 'aria-current': chosen ? 'true' : null }, mark(shape, tone), h('span', { class: 'side-title' }, title))),
       ),
     ),
-    h('div', { class: 'object' }, h('div', { class: 'as-stack', 'data-gap': 'small' }, h('strong', null, 'Slow network test'), h('span', null, '50 of 50 files arrived, also the largest one.'), h('div', { class: 'as-stack', 'data-direction': 'row', 'data-gap': 'small' }, p('button', { label: 'Open' }), p('button', { label: 'Share', kind: 'quiet' })))),
+    h('div', { class: 'breakout-surface' }, h('div', { class: 'as-stack', 'data-gap': 'small' }, h('strong', null, 'Slow network test'), h('span', null, '50 of 50 files arrived, also the largest one.'), h('div', { class: 'as-stack', 'data-direction': 'row', 'data-gap': 'small' }, p('button', { label: 'Open' }), p('button', { label: 'Share', kind: 'quiet' })))),
     p('table', { columns: [{ id: 'size', label: 'Size' }, { id: 'now', label: 'Arrived', align: 'end' }], rows: [['100 MB', '50 of 50'], ['1 GB', '50 of 50'], ['2.4 GB', '50 of 50']].map(([size = '', now = '']) => ({ id: size, cells: { size, now } })) }, { name: 'Files that arrived' }),
     h(
       'div',
       { class: 'sample-dock' },
-      h('div', { class: 'tray' }, h('p', { class: 'tray-head' }, 'Queued for the next turn'), h('div', { class: 'tray-row' }, mark('half', 'neutral'), h('span', { class: 'tray-text' }, 'Then update the help page.'))),
-      h('div', { class: 'composer' }, h('div', { class: 'ask' }, h('div', { class: 'as-stack', 'data-gap': 'small' }, h('strong', null, 'Remove 14 old parts?'), h('div', { class: 'as-stack', 'data-direction': 'row', 'data-gap': 'small' }, p('button', { label: 'Approve', kind: 'primary' }), p('button', { label: 'Reject' })))), h('div', { class: 'composer-line' }, h('span', { class: 'sample-field' }, `Write a follow-up`))),
+      h('div', { class: 'pending-list' }, h('div', { class: 'pending-row' }, h('span', { class: 'pending-icon', title: 'Queued for next turn' }, icon('clock')), h('span', { class: 'pending-text' }, 'Then update the help page.'))),
+      h(
+        'div',
+        { class: 'composer' },
+        h('div', { class: 'composer-line' }, h('span', { class: 'sample-field' }, 'Write a follow-up')),
+        h(
+          'div',
+          { class: 'bottom-pill' },
+          h('span', { class: 'pill-seg' }, mark('ring', 'progress'), h('span', null, 'Running')),
+          h('span', { class: 'pill-seg' }, icon('shield'), h('span', null, 'Approval'), h('span', { class: 'pill-dot', 'data-tone': 'warning' })),
+          h('span', { class: 'pill-seg' }, icon('question'), h('span', null, 'Question')),
+          h('span', { class: 'pill-seg', 'data-seg': 'voice' }, icon('microphone'), h('span', null, 'Voice')),
+        ),
+      ),
     ),
     h('span', { class: 'sr' }, `An example in the direction ${LOOKS[look].label}`),
   );

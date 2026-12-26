@@ -59,16 +59,25 @@ body {
   z-index: 5;
   inset-block-start: 0;
   grid-area: bar;
-  display: grid;
-  gap: var(--as-space-1);
-  padding: var(--as-space-1) var(--as-space-2) var(--as-space-2);
+  display: flex;
+  align-items: center;
+  min-height: 2.75rem;
+  padding: var(--as-space-1) var(--as-space-3);
+  border-block-end: 1px solid var(--as-border-hairline);
   background: var(--look-1);
 }
 .bar-line {
   display: flex;
+  flex: 1;
   align-items: center;
   justify-content: space-between;
-  gap: var(--as-space-1);
+  gap: var(--as-space-2);
+}
+.bar-end {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  margin-inline-start: auto;
 }
 .opener { flex: none; padding-inline: var(--as-space-2); white-space: nowrap; }
 /* The way back to the site of the host. A phone has only the space for the arrow. */
@@ -208,11 +217,39 @@ body {
 .pane-button { color: var(--as-text-muted); }
 .tweaks {
   display: grid;
-  gap: var(--as-space-3);
-  padding-block: var(--as-space-2) var(--as-space-6);
+  gap: var(--as-space-2);
+  padding-block: var(--as-space-3) var(--as-space-4);
+  border-block-end: 1px solid var(--as-border-hairline);
 }
-.view-tweaks { grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr)); }
+.tweaks:last-child { border-block-end: 0; }
+.inspector-spec { gap: var(--as-space-2); padding-block-start: var(--as-space-2); }
+.spec-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--as-space-2); }
+.spec-title { font-size: 1.125rem; }
+.spec-summary { color: var(--as-text-secondary); font-size: var(--as-font-size-xs); line-height: var(--as-line-height-normal); }
+.state-pills { display: flex; flex-wrap: wrap; gap: var(--as-space-1); }
+.state-pill {
+  min-height: 1.85rem;
+  padding: 0 var(--as-space-2);
+  border: 1px solid var(--as-border-hairline);
+  border-radius: var(--as-radius-pill);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  cursor: pointer;
+}
+.state-pill:hover { background: var(--look-1); color: var(--as-text-primary); }
+.state-pill[aria-pressed='true'] {
+  border-color: var(--as-accent);
+  background: var(--as-accent-subtle);
+  color: var(--as-text-primary);
+  font-weight: var(--as-font-weight-medium);
+}
+.inspector-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--as-space-2); }
+.view-tweaks { display: grid; gap: var(--as-space-2); }
 .view-tweaks > h3 { grid-column: 1 / -1; }
+.view-tweaks .as-field,
+.view-tweaks .as-select { display: grid; gap: var(--as-space-1); }
+.view-tweaks .as-label { position: static; width: auto; height: auto; clip-path: none; color: var(--as-text-muted); font-size: var(--as-font-size-xs); }
 .tweak-actions { display: flex; flex-wrap: wrap; gap: var(--as-space-2); }
 .version { display: flex; align-items: baseline; gap: var(--as-space-3); }
 .changes { display: grid; gap: var(--as-space-2); }
@@ -276,15 +313,61 @@ body {
   .bench .as-button { min-height: var(--as-size-target); }
 }
 
-/* The neutral canvas. No surface has its colour, and no visual direction changes it. What stands inside an edge of another
-   ground is the component, and everything on the dots belongs to the catalogue. */
+/* The neutral canvas. Distinct from both sidebars (--as-bg-surface) and the component stage (--look-ground). */
 .canvas {
   display: grid;
   gap: var(--as-space-3);
-  padding: var(--as-space-3) var(--as-space-8) var(--as-space-8);
+  padding: var(--as-space-3) var(--as-space-4) var(--as-space-6);
   overflow: clip;
+  border: 1px solid var(--as-border-hairline);
   border-radius: var(--as-radius-lg);
   background: radial-gradient(circle, var(--canvas-dot) 1px, transparent 1.5px) 0 0 / 16px 16px var(--canvas);
+}
+.viewport-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--as-space-2);
+  padding: var(--as-space-1) var(--as-space-2);
+  border: 1px solid var(--as-border-hairline);
+  border-radius: var(--as-radius-md);
+  background: var(--as-bg-surface);
+}
+.viewport-presets,
+.viewport-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-1);
+}
+.viewport-meter {
+  margin-inline-end: var(--as-space-2);
+  font-size: var(--as-font-size-xs);
+}
+.vp-btn {
+  min-height: 1.75rem;
+  padding: 0 var(--as-space-2);
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.vp-btn:hover { background: var(--look-1); color: var(--as-text-primary); }
+.vp-btn[aria-pressed='true'] { background: var(--as-accent-subtle); color: var(--as-text-primary); }
+.vp-badge {
+  padding: 2px var(--as-space-2);
+  border-radius: var(--as-radius-pill);
+  background: var(--look-1);
+  color: var(--as-text-secondary);
+  font-family: var(--as-font-mono);
+  font-size: var(--as-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 .on-canvas {
   --as-text-primary: var(--canvas-ink);
@@ -299,15 +382,64 @@ body {
 }
 .on-canvas:not(.as-caption) { color: var(--canvas-ink); }
 
-/* The frame has its true width, and only the picture of it becomes smaller. So each width rule is real. */
-.room { height: var(--tall, auto); }
+/* The viewport frame keeps its true logical width and auto-scales smoothly to fit the middle column. */
+.room {
+  position: relative;
+  height: var(--tall, auto);
+  overflow-x: clip;
+  overflow-y: visible;
+}
+.room[data-zoom='100'] {
+  overflow-x: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.viewport-shell {
+  position: relative;
+  width: var(--scaled-w, 100%);
+  height: 100%;
+}
+.room[data-explicit] .viewport-shell {
+  margin-inline: auto;
+}
 .stage {
   container: frame / inline-size;
+  border-radius: var(--as-radius-lg);
+  box-shadow: 0 0 0 1px var(--as-border-hairline);
   font: var(--as-font-weight-regular) var(--as-font-size-sm) / var(--as-line-height-normal) var(--as-font-sans);
 }
-.room[style*='--scale'] > .stage {
+.room[style*='--scale'] .stage {
   transform: scale(var(--scale, 1));
   transform-origin: 0 0;
+}
+.viewport-handle {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: calc(100% + 3px);
+  display: grid;
+  place-items: center;
+  width: 14px;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: ew-resize;
+  touch-action: none;
+}
+.viewport-handle::after {
+  content: '';
+  width: 5px;
+  height: 3.5rem;
+  border-radius: var(--as-radius-pill);
+  background: var(--canvas-soft);
+  opacity: 0.85;
+  transition: opacity 120ms ease, background-color 120ms ease, height 120ms ease;
+}
+.viewport-handle:hover::after,
+.viewport-handle[data-dragging]::after,
+.viewport-handle:focus-visible::after {
+  height: 4.5rem;
+  background: var(--as-accent);
+  opacity: 1;
 }
 .item {
   padding: var(--as-space-6);
@@ -374,7 +506,7 @@ body {
 .turn { display: grid; gap: var(--as-space-1); padding: var(--as-space-4); border-radius: var(--as-radius-lg); background: var(--look-1); color: var(--as-text-primary); text-decoration: none; }
 .turn:hover { background: var(--look-2); }
 /* A surface that scrolls gives the wheel back to the guide at its end. */
-[data-layout='docs'] .stage :is(.thread-scroll, .side, .board, .tray-list) { overscroll-behavior: auto; }
+[data-layout='docs'] .stage :is(.thread-scroll, .side, .board, .pending-rows) { overscroll-behavior: auto; }
 
 /* ---------------------------------------------------------------- what the pages show in the frame */
 
@@ -500,29 +632,23 @@ body {
 
 @media (min-width: 1180px) {
   #app {
-    --left: 15rem;
-    --right: 19rem;
+    --left: 14.5rem;
+    --right: 20.5rem;
     display: grid;
     grid-template: 'bar bar bar' auto 'pages main inspector' minmax(0, 1fr) / var(--left) minmax(0, 1fr) var(--right);
     height: 100dvh;
   }
   #app[data-left-slim] { --left: 3.5rem; }
   #app[data-right-slim] { --right: 3.5rem; }
-  .bar { gap: 0; padding: var(--as-space-1) var(--as-space-5); }
+  .bar { padding: var(--as-space-1) var(--as-space-4); }
   .opener { display: none; }
   .home > span:last-child { display: inline; }
   .bar-line { justify-content: flex-start; gap: var(--as-space-4); }
   .brand { flex-wrap: nowrap; }
   .brand .as-badge { flex-basis: auto; white-space: nowrap; }
   .build { display: inline; }
-  .switches { flex-wrap: wrap; justify-content: flex-start; gap: 0 var(--as-space-5); }
-  .switch :is(.as-field, .as-select) { display: flex; align-items: center; gap: var(--as-space-1); }
-  /* A legend that floats is a normal part of the row. */
-  .switches .as-label { position: static; float: left; overflow: visible; width: auto; height: auto; clip-path: none; color: var(--as-text-muted); white-space: nowrap; }
   .switch[data-k='Layout'] .as-label { display: none; }
-  .switch[data-k='Layout'] .as-option-face { padding-inline: var(--as-space-4); }
-  .switches .as-option-face { padding-inline: var(--as-space-2); }
-  .switches .as-input { min-height: 2.1rem; padding-block: 0; }
+  .switch[data-k='Layout'] .as-option-face { padding-inline: var(--as-space-3); }
   .pages,
   .inspector,
   .pages:not([data-open]),
@@ -535,19 +661,28 @@ body {
     border-radius: 0;
     box-shadow: none;
   }
-  .pages { grid-area: pages; padding: 0 var(--as-space-3) var(--as-space-8); }
+  .pages {
+    grid-area: pages;
+    padding: 0 var(--as-space-3) var(--as-space-8);
+    border-inline-end: 1px solid var(--as-border-hairline);
+  }
   .pages .pane-head { padding: var(--as-space-1) 0 0 var(--as-space-3); }
   .pages a { min-height: 2.1rem; }
   /* A tablet on its side has three panes too, and a finger needs the full target. */
   @media (any-pointer: coarse) {
     .pages a { min-height: var(--as-size-target); }
   }
-  .inspector { grid-area: inspector; }
+  .inspector {
+    grid-area: inspector;
+    padding: 0 var(--as-space-4) var(--as-space-8);
+    border-inline-start: 1px solid var(--as-border-hairline);
+  }
   :is(.pages, .inspector)[data-slim] { padding: 0; }
   :is(.pages, .inspector)[data-slim] .pane-head { justify-content: center; margin: 0; padding: var(--as-space-1) 0; }
   .main { overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--as-border-strong) transparent; }
-  .page { padding-inline: var(--as-space-6); }
-  .page > .canvas { max-width: 104rem; }
+  .page { padding: var(--as-space-3) var(--as-space-4) var(--as-space-8); }
+  .page-studio { gap: var(--as-space-4); }
+  .page > .canvas { max-width: none; }
   .guide { max-width: 88rem; margin-inline: auto; }
   .chapter-head,
   .turns { padding-inline: var(--as-space-6); }

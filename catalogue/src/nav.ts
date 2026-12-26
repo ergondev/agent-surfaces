@@ -1,4 +1,4 @@
-// The list of pages. The agent UI stands first, and the reference is closed at the end, so 28 parts never hide the surfaces that
+// The list of pages. The agent UI stands first, and the reference is closed at the end, so 29 parts never hide the surfaces that
 // they make. Pure, so a test reads the same list as a person.
 import type { Area, Page } from './page.js';
 

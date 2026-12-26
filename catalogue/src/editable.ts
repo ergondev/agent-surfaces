@@ -1,14 +1,13 @@
-// A draft of an agent that a person changes in place and sends back. It is a surface document on the core, made from the
-// primitives of today. The contract type `editable_text` can take its place later, and the person sees no difference.
-// It has one height in each view and in each state, so nothing in the feed moves while a person writes, looks or sends.
+// A draft of an agent that a person changes in place and sends back. It showcases the `editable_text` contract (PR #14)
+// across plain text, Markdown edit, Markdown preview, dirty diff and submitted states without moving any row in the feed.
 import type { ToneV1 } from '../../src/contracts/index.js';
 import { h } from './dom.js';
 import { documentOf, t, type Host, type Surfaces } from './preview/live.js';
 import type { Wire } from './wire.js';
 
-/** `normal` is a Markdown draft with its source and its preview side by side. */
+/** Interactive states for the `editable_text` / Markdown draft showcase. */
 export const EDITABLE_STATES = {
-  normal: 'Edit Markdown',
+  markdown_edit: 'Edit Markdown',
   markdown_preview: 'Preview',
   plain: 'Plain text',
   dirty: 'Changed',
@@ -76,7 +75,7 @@ export function diffLines(before: string, after: string): LineDiff {
 
 const ID = 'demo-editable';
 /** A select gives a list, so the state is a list too. */
-const VIEW = { $bind: '/local/view', else: ['both'] };
+const VIEW = { $bind: '/local/view', else: { $bind: '/edit/view' } };
 /** The same for the text that went back. */
 const AFTER = { $bind: '/local/after', else: ['version'] };
 const TEXT = { $bind: '/local/text', else: { $bind: '/edit/draft' } };
@@ -141,6 +140,7 @@ export const editableDocument = documentOf(
 
 export class Editable {
   private format: 'markdown' | 'plain' = 'markdown';
+  private defaultView: string[] = ['both'];
   private sent: string | null = null;
   private timer = 0;
 
@@ -158,11 +158,13 @@ export class Editable {
     return this.surfaces.textOf(ID, 'text') ?? this.draft;
   }
 
-  load(state: EditableState): void {
+  load(state: EditableState | 'normal'): void {
+    const resolved: EditableState = state === 'normal' ? 'markdown_edit' : state;
     this.stop();
-    this.format = state === 'plain' ? 'plain' : 'markdown';
-    this.sent = state === 'submitted' ? CHANGED : null;
-    this.surfaces.start(ID, state === 'dirty' || state === 'submitted' ? { text: CHANGED } : state === 'markdown_preview' ? { view: ['preview'] } : {});
+    this.format = resolved === 'plain' ? 'plain' : 'markdown';
+    this.defaultView = resolved === 'markdown_preview' ? ['preview'] : ['both'];
+    this.sent = resolved === 'submitted' ? CHANGED : null;
+    this.surfaces.start(ID, resolved === 'dirty' || resolved === 'submitted' ? { text: CHANGED } : {});
   }
 
   stop(): void {
@@ -201,6 +203,7 @@ export class Editable {
           ask: open ? 'Change this draft, and send it back.' : 'Builder has your version.',
           draft,
           markdown: this.format === 'markdown',
+          view: this.defaultView,
           open,
           dirty: changed > 0,
           diff,

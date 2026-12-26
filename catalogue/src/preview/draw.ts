@@ -1,4 +1,4 @@
-// Draws the 28 primitives of the contract for the catalogue. The package renderer replaces this folder when it is on the main branch.
+// Draws the 29 primitives of the contract for the catalogue. The package renderer replaces this folder when it is on the main branch.
 // It holds no product name and no colour value: each look comes from the `--as-*` tokens in preview.css.
 import type {
   ActorV1,
@@ -162,7 +162,7 @@ export function tick(root: ParentNode, now: number): void {
   }
 }
 
-// ---------------------------------------------------------------- the 28 primitives
+// ---------------------------------------------------------------- the 29 primitives
 
 type Draw = { readonly [T in PrimitiveNameV1]: (props: PrimitivesV1[T], node: Drawn) => HTMLElement };
 
@@ -762,6 +762,87 @@ const DRAW: Draw = {
       }),
       lockNote({ locked: locked === true, ...(reason ? { reason } : {}) }),
     ),
+
+  editable_text: (
+    { value, format = 'plain', mode = 'edit', allowReset = false, submitLabel = 'Submit', cancelLabel, placeholder, readOnly = false, disabled = false, maxLength, locked, reason },
+    { on, name },
+  ) => {
+    const isLocked = locked === true || disabled === true;
+    const isMarkdown = format === 'markdown';
+    const viewMode = isMarkdown && mode === 'preview' ? 'preview' : 'edit';
+    return h(
+      'div',
+      { class: 'as-editable', 'data-format': format, 'data-mode': viewMode, 'data-locked': isLocked },
+      h(
+        'div',
+        { class: 'as-editable-head' },
+        name ? h('span', { class: 'as-label' }, name) : null,
+        h('span', { class: 'as-badge' }, isMarkdown ? 'Markdown' : 'Plain text'),
+        isMarkdown
+          ? h(
+              'div',
+              { class: 'as-editable-tabs', role: 'tablist', 'aria-label': 'Editor mode' },
+              h(
+                'button',
+                {
+                  type: 'button',
+                  role: 'tab',
+                  class: 'as-editable-tab',
+                  'aria-selected': viewMode === 'edit',
+                  disabled: isLocked,
+                  onclick: () => !isLocked && on['modeChange']?.('edit'),
+                },
+                'Edit',
+              ),
+              h(
+                'button',
+                {
+                  type: 'button',
+                  role: 'tab',
+                  class: 'as-editable-tab',
+                  'aria-selected': viewMode === 'preview',
+                  disabled: isLocked,
+                  onclick: () => !isLocked && on['modeChange']?.('preview'),
+                },
+                'Preview',
+              ),
+            )
+          : null,
+      ),
+      viewMode === 'preview'
+        ? h('div', { class: 'as-editable-preview as-markdown', role: 'region', 'aria-label': 'Markdown preview' }, value.trim() ? markdown(value) : h('p', { class: 'as-empty' }, placeholder ?? 'Nothing to preview yet.'))
+        : h('textarea', {
+            class: 'as-input as-editable-input',
+            rows: 5,
+            value,
+            placeholder,
+            readonly: readOnly || isLocked,
+            disabled: isLocked,
+            maxlength: maxLength,
+            'aria-label': name ?? 'Editable text',
+            oninput: (event: Event) => on['change']?.((event.target as HTMLTextAreaElement).value),
+            onkeydown: (event: Event) => {
+              const e = event as KeyboardEvent;
+              if (e.key === 'Escape') {
+                e.preventDefault();
+                on['cancel']?.(null);
+              } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !isLocked && !readOnly) {
+                e.preventDefault();
+                on['submit']?.((e.target as HTMLTextAreaElement).value);
+              }
+            },
+          }),
+      h(
+        'div',
+        { class: 'as-editable-foot' },
+        p('button', { label: submitLabel, kind: 'primary', locked: isLocked || readOnly }, { on: { press: () => on['submit']?.(value) } }),
+        allowReset ? p('button', { label: 'Reset', kind: 'quiet', icon: 'undo', locked: isLocked || readOnly }, { on: { press: () => on['reset']?.(value) } }) : null,
+        cancelLabel ? p('button', { label: cancelLabel, kind: 'quiet', locked: isLocked }, { on: { press: () => on['cancel']?.(null) } }) : null,
+        maxLength !== undefined ? h('span', { class: 'as-caption as-editable-count' }, `${count(value.length)} / ${count(maxLength)}`) : null,
+      ),
+      lockNote({ locked: isLocked, ...(reason ? { reason } : {}) }),
+    );
+  },
 };
 
 export function avatar(actor: ActorV1, activity?: string, small = false): HTMLElement {

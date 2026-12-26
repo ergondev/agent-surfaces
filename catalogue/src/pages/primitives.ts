@@ -1,4 +1,4 @@
-// The 28 primitives: one page with all of them, and one page for each. Every example is a surface document on the core of the package.
+// The 29 primitives: one page with all of them, and one page for each. Every example is a surface document on the core of the package.
 import type { PrimitiveNameV1 } from '../../../src/contracts/index.js';
 import type { SurfaceDoc } from '../../../src/runtime/index.js';
 import { h } from '../dom.js';
@@ -66,6 +66,7 @@ const RULES: Readonly<Record<PrimitiveNameV1, readonly string[]>> = {
   toggle: ['Use it for something that is on or off now. Use a button for something that happens once.', 'The label is a part of the target.'],
   select: ['Two to five short options are segments. More options are a menu or a list.', 'A closed list never needs a free text.'],
   slider: ['Use it when the exact number is not important, and show the number beside it.', 'It sends one value at the end, not each step.'],
+  editable_text: ['Use `format: "markdown"` for drafts that need a safe live preview, and `format: "plain"` for simple replies.', 'The preview never runs raw HTML, and `submit` sends the final edited text back to the host.'],
   badge: ['A count, or one word. It is never a coloured pill.', 'Above `max` it shows the limit and a plus sign.'],
   status: ['The mark has the colour and a shape. The word has the normal text colour.', 'An unknown value shows its own word with a neutral mark.'],
   avatar: ['Square is an agent, round is a person. The shape comes from the login.', 'It always has a name for a screen reader.'],
@@ -81,7 +82,7 @@ const RULES: Readonly<Record<PrimitiveNameV1, readonly string[]>> = {
   media: ['A recording never starts by itself.', 'Give captions for each video.'],
 };
 
-const base = { area: 'reference', label: 'review', ...history({ '0.2.0': 'Works in all five visual directions, with short rules and code to copy.', '0.1.0': FIRST }) } as const;
+const base = { area: 'reference', label: 'review', ...history({ '0.4.0': 'Added the 29th primitive: editable_text with Markdown preview and reset.', '0.2.0': 'Works in all five visual directions, with short rules and code to copy.', '0.1.0': FIRST }) } as const;
 
 /** The same example in a host that uses the package. */
 const asCode = (doc: SurfaceDoc): string => `import { resolve } from '@ergondev/agent-surfaces';
@@ -142,7 +143,7 @@ function allPage(): Page {
   return {
     ...base,
     path: 'primitives',
-    title: 'All 28 primitives',
+    title: 'All 29 primitives',
     group: 'Primitives',
     summary: 'The closed list. Every surface is made from these, and each renderer draws all of them.',
     rules: ['A surface uses these names and nothing else. An unknown name never breaks the surface: it shows its content as a group.', 'No primitive knows a colour, a size or a product. The skin and the visual direction decide that.', 'Each one works with a pointer, a finger, the keyboard and a screen reader.'],

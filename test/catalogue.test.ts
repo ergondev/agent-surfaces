@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { APPROVAL_STATES, Approval, approvalDocument, askKey } from '../catalogue/src/approval.js';
+import { BottomPill, PILL_PANELS } from '../catalogue/src/bottom-pill.js';
 import { TOOLS_DOC } from '../catalogue/src/composites.js';
 import { DELIVERY_STATES, activeReply, deliver, emptyThread, pendingOf, placeInLine, zoneOf, type DeliveryEvent, type DeliveryState, type Row, type Thread } from '../catalogue/src/delivery.js';
 import { EDITABLE_STATES, Editable, diffLines, editableDocument, type EditableState } from '../catalogue/src/editable.js';
@@ -22,7 +23,7 @@ import { choiceStory, draftStory, mainStory, triageStory } from '../catalogue/sr
 import { CANVAS, DENSITIES, NO_TWEAKS, changedTokens, chromeTokens, contrastPairs, isHex, stageTokens, tokensAsCss, type Mode } from '../catalogue/src/theme.js';
 import { trayTitle } from '../catalogue/src/thread.js';
 import { FINDINGS, TRIAGE_FILTERS, Triage, bucketOf, rowKey, type TriageFilter } from '../catalogue/src/triage.js';
-import { LIMITS, formatView, panesName, panesOpen, parseView, type Known, type View } from '../catalogue/src/view.js';
+import { DEFAULT_FRAME, LIMITS, formatView, panesName, panesOpen, parseView, viewportWidth, type Known, type View } from '../catalogue/src/view.js';
 import { Wire } from '../catalogue/src/wire.js';
 import { THREADS, noteOf } from '../catalogue/src/workspace.js';
 import type { Json, Resolved } from '../src/runtime/index.js';
@@ -317,9 +318,9 @@ describe('the first page and the list of pages', () => {
 
   it('puts the live surfaces first, then the foundations, and the primitives as one closed line at the end', () => {
     const [live, foundations, reference, ...rest] = at(HOME);
-    expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable draft', 'Visual directions']);
+    expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable text & Markdown', 'Visual directions']);
     expect(names(foundations)).toEqual(['Colour and contrast', 'Typography', 'Space, radius and motion', 'Surface and quiet rules']);
-    expect(reference).toEqual({ id: 'reference', title: 'Reference: Primitives', open: false, count: 28, groups: [] });
+    expect(reference).toEqual({ id: 'reference', title: 'Reference: Primitives', open: false, count: 29, groups: [] });
     expect(rest).toEqual([]);
     // The two parts above it are always open, so they need no switch.
     expect([live?.open, foundations?.open]).toEqual([null, null]);
@@ -327,9 +328,9 @@ describe('the first page and the list of pages', () => {
 
   it('opens the reference for a person who presses it, who searches, or who reads one of its pages', () => {
     const all = pages.filter((page) => page.area === 'reference').map((page) => page.title);
-    expect(all).toHaveLength(29);
+    expect(all).toHaveLength(30);
     for (const areas of [at(HOME, '', true), at('primitives'), at('primitives/button')]) {
-      expect(areas.at(-1)).toMatchObject({ id: 'reference', open: true, count: 28 });
+      expect(areas.at(-1)).toMatchObject({ id: 'reference', open: true, count: 29 });
       expect([...names(areas.at(-1))].sort()).toEqual([...all].sort());
     }
     // A person can close it again, also on one of its pages.
@@ -675,11 +676,18 @@ describe('visual directions', () => {
           colour = isHex(own) ? own : (look['--look-ground'] ?? '');
         return inks.filter((ink) => contrastRatio(stage[ink] ?? '', colour) < need).map((ink) => `${ink} on ${ground}`);
       });
-    const quiet = ['ground', 'panel', 'object-solid', 'pill', 'tray', 'bubble', 'waiting', 'field', 'field-in', 'field-panel', 'code'].map((part) => `--look-${part}`),
+    const quiet = ['ground', 'panel', 'object-solid', 'pill', 'pending', 'dock-pill', 'tray', 'bubble', 'waiting', 'field', 'field-in', 'field-panel', 'code'].map((part) => `--look-${part}`),
       strong = ['panel-active', 'object-hover', 'control', 'control-in', 'tab', 'field-hover', 'field-in-hover', 'field-panel-hover'].map((part) => `--look-${part}`);
     expect(low(quiet, ['--as-text-primary', '--as-text-secondary', '--as-text-muted', '--as-action'], 7)).toEqual([]);
     expect(low(strong, ['--as-text-primary', '--as-text-secondary'], 7)).toEqual([]);
     expect(low(strong, ['--as-text-muted'], 4.5)).toEqual([]);
+
+    // No two touching surfaces share the same flat background colour.
+    expect(look['--look-panel'], 'panel vs ground').not.toBe(look['--look-ground']);
+    expect(look['--look-pending'], 'pending vs ground').not.toBe(look['--look-ground']);
+    expect(look['--look-pending'], 'pending vs composer pill').not.toBe(look['--look-pill']);
+    expect(look['--look-dock-pill'], 'bottom pill vs composer pill').not.toBe(look['--look-pill']);
+    expect(look['--look-dock-pill'], 'bottom pill vs ground').not.toBe(look['--look-ground']);
   });
 
   it.each(LOOK_NAMES.flatMap((look) => BUILT_IN.flatMap((skin) => MODES.map((mode) => [look, skin.id, mode, skin] as const))))('keeps a field on the screen while a person points at it: %s, %s, %s', (name, _id, mode, skin) => {
@@ -734,6 +742,31 @@ describe('the approval in the composer', () => {
     approval.decide('approve', 'sha256:1');
     expect(approval.state).toBe('no-permission');
   });
+
+  it('hosts approval, question, running, and voice sheets in the unified bottom pill', () => {
+    const wire = new Wire(),
+      composed: string[] = [];
+    let changes = 0;
+    const pill = new BottomPill(wire, { changed: () => changes++, compose: (text) => composed.push(text) });
+    expect(PILL_PANELS).toEqual(['collapsed', 'approval', 'question', 'running', 'voice']);
+    expect(pill.panel).toBe('collapsed');
+    pill.toggle('question');
+    expect(pill.panel).toBe('question');
+    pill.answerQuestion('split-chunks');
+    expect(pill.questionAnswer).toBe('Reduce chunk size to 4 MB on slow links');
+    expect(wire.lines[0]?.text).toContain('ask_user.answer');
+    pill.toggle('running');
+    expect(pill.panel).toBe('running');
+    pill.togglePause();
+    expect(pill.paused).toBe(true);
+    pill.toggle('voice');
+    pill.insertVoice();
+    expect(composed).toHaveLength(1);
+    expect(pill.panel).toBe('collapsed');
+    expect(changes).toBeGreaterThanOrEqual(5);
+    pill.reset();
+    expect([pill.panel, pill.questionAnswer, pill.paused]).toEqual(['collapsed', null, false]);
+  });
 });
 
 describe('the draft that a person changes', () => {
@@ -775,9 +808,9 @@ describe('the draft that a person changes', () => {
     };
     const open = ['How to show the draft'],
       sent = ['How to show your version'];
-    expect(seen('normal', {})).toEqual([open, ['Text of the draft', 'Preview']]);
-    expect(seen('normal', { view: ['write'] })).toEqual([open, ['Text of the draft']]);
-    expect(seen('normal', { view: ['preview'] })).toEqual([open, ['Preview']]);
+    expect(seen('markdown_edit', {})).toEqual([open, ['Text of the draft', 'Preview']]);
+    expect(seen('markdown_edit', { view: ['write'] })).toEqual([open, ['Text of the draft']]);
+    expect(seen('markdown_preview', {})).toEqual([open, ['Preview']]);
     expect(seen('dirty', { view: ['changes'] })).toEqual([open, ['Your changes']]);
     expect(seen('submitted', {})).toEqual([sent, ['Your version']]);
     expect(seen('submitted', { after: ['changes'] })).toEqual([sent, ['Your changes']]);
@@ -785,6 +818,9 @@ describe('the draft that a person changes', () => {
     for (const view of ['write', 'both', 'preview', 'changes']) expect(seen('submitted', { view: [view] })[1]).toEqual(['Your version']);
     // A plain text has one way to show it.
     expect(seen('plain', {})).toEqual([[], ['Text of the draft']]);
+    // Legacy `'normal'` alias still loads cleanly as markdown_edit.
+    demo.load('normal');
+    expect(resolveDocument(editableDocument, demo.host(), {}).diagnostics).toEqual([]);
   });
 
   it('sends the text back with the draft that it was made from, and can open again', () => {
@@ -869,8 +905,11 @@ describe('catalogue address', () => {
   };
 
   it('gives the same view back, below any base path', () => {
-    const view: View = { path: 'primitives/button', layout: 'docs', look: 'rail', panes: 'closed', skin: 'other', mode: 'light', frame: 'tv', tweaks: { accent: '#aa3366', radius: 1.5, border: 0.4, space: 0.9, font: 'serif' }, state: 'disabled', props: { label: 'A & B', kind: 'quiet' } };
+    const view: View = { path: 'primitives/button', layout: 'docs', look: 'rail', panes: 'closed', skin: 'other', mode: 'light', frame: 'tv', width: 920, zoom: '100', tweaks: { accent: '#aa3366', radius: 1.5, border: 0.4, space: 0.9, font: 'serif' }, state: 'disabled', props: { label: 'A & B', kind: 'quiet' } };
     for (const base of ['/', '/design/agent/']) expect(open(formatView(view, base), base)).toEqual(view);
+    expect(viewportWidth(view)).toBe(920);
+    expect(viewportWidth({ frame: 'desktop', width: null })).toBe(1280);
+    expect(viewportWidth({ frame: 'compact', width: null })).toBe(770);
   });
 
   it('keeps the layout and the direction in every link', () => {
@@ -883,21 +922,22 @@ describe('catalogue address', () => {
 
   it('opens a wrong or an old address with the defaults', () => {
     const home = open('/');
-    expect(home).toMatchObject({ path: 'messages/delivery', layout: 'studio', look: 'tonal', panes: 'auto', skin: 'agnostic', mode: 'dark', frame: 'fit', tweaks: NO_TWEAKS, state: 'normal' });
-    expect(open('/no/such/page?skin=__proto__&mode=pink&frame=constructor&density=toString&font=valueOf&accent=red&radius=x&layout=constructor&direction=__proto__&panes=toString')).toEqual(home);
+    expect(home).toMatchObject({ path: 'messages/delivery', layout: 'studio', look: 'tonal', panes: 'auto', skin: 'agnostic', mode: 'dark', frame: DEFAULT_FRAME, width: null, zoom: 'fit', tweaks: NO_TWEAKS, state: 'normal' });
+    expect(open('/no/such/page?skin=__proto__&mode=pink&frame=constructor&density=toString&font=valueOf&accent=red&radius=x&layout=constructor&direction=__proto__&panes=toString&w=abc&zoom=other')).toEqual(home);
     for (const state of ['constructor', '__proto__', 'toString', 'gone']) expect(open(`/primitives/button?state=${state}`).state).toBe('normal');
     expect(open('/?radius=99&border=-4').tweaks).toMatchObject({ radius: LIMITS.radius[1], border: LIMITS.border[0] });
+    expect(open('/?w=9999').width).toBe(1920);
+    expect(open('/?w=100').width).toBe(360);
   });
 
-  it('shows three panes in the studio, and the list of pages beside the guide, unless a surface needs the width', () => {
+  it('keeps all 3 panes open on desktop studio because the middle canvas auto-scales smoothly', () => {
     const studio = open('/'),
       docs = open('/?layout=docs');
     expect(panesOpen(studio, undefined, 1600)).toEqual({ pages: true, inspector: true });
+    expect(panesOpen(studio, 1180, 1440)).toEqual({ pages: true, inspector: true });
+    expect(panesOpen(studio, 1180, 1180)).toEqual({ pages: true, inspector: true });
+    expect(panesOpen(studio, 1180, 960)).toEqual({ pages: false, inspector: false });
     expect(panesOpen(docs, undefined, 1600)).toEqual({ pages: true, inspector: false });
-    // The inspector gives its width first, and the list of pages stays.
-    expect(panesOpen(studio, 1180, 1600)).toEqual({ pages: true, inspector: false });
-    expect(panesOpen(studio, 1180, 1440)).toEqual({ pages: false, inspector: false });
-    expect(panesOpen(studio, 1180, 1920)).toEqual({ pages: true, inspector: true });
     // A person can always choose, and the choice is in the address.
     expect(panesOpen(open('/?panes=open'), 1180, 1600)).toEqual({ pages: true, inspector: true });
     expect(panesOpen(open('/?panes=closed&layout=docs'), undefined, 1600)).toEqual({ pages: false, inspector: false });
@@ -949,8 +989,8 @@ describe('catalogue overlay', () => {
 describe('catalogue examples', () => {
   const states = Object.keys(STATE_LABELS) as StateName[];
 
-  it('has one page for each of the 28 primitives', () => {
-    expect(PRIMITIVES).toHaveLength(28);
+  it('has one page for each of the 29 primitives', () => {
+    expect(PRIMITIVES).toHaveLength(29);
     expect(ALL_SPECS.map((spec) => spec.type).sort()).toEqual([...PRIMITIVES].sort());
   });
 

@@ -6,17 +6,30 @@ import { DENSITIES, FONTS, NO_TWEAKS, isHex, type DensityName, type FontName, ty
 export const LAYOUTS = { studio: 'Studio', docs: 'Docs' } as const;
 export type LayoutName = keyof typeof LAYOUTS;
 
-/** `fit` has no width of its own: it takes the width that is there, at its real size. */
+/** Viewport presets matching real target widths. `desktop` (1280px) is the default so wide layouts render authentically and auto-scale smoothly to fit the canvas. */
 export const FRAMES = {
-  fit: { label: 'Real size', width: null },
   mobile: { label: 'Mobile', width: 390 },
-  desktop: { label: 'Desktop', width: 1024 },
-  wide: { label: 'Wide', width: 1440 },
+  compact: { label: 'Compact', width: 770 },
+  desktop: { label: 'Desktop', width: 1280 },
+  wide: { label: 'Wide', width: 1920 },
+  fit: { label: 'Auto', width: null },
   tv: { label: 'TV', width: 1920 },
 } as const;
 export type FrameName = keyof typeof FRAMES;
 
-/** `auto`: the side panes are open when the surface keeps its real size beside them. The other names say which ones a person opened: both, none, or only one. */
+/** The primary viewport presets shown in the canvas toolbar. */
+export const TOOLBAR_FRAMES: readonly FrameName[] = ['mobile', 'compact', 'desktop', 'wide', 'fit'];
+
+export const DEFAULT_FRAME: FrameName = 'desktop';
+
+/** `fit` scales a wider viewport smoothly into the middle column; `100` shows 1:1 pixels with horizontal scroll inside the canvas. */
+export const ZOOMS = ['fit', '100'] as const;
+export type ZoomMode = (typeof ZOOMS)[number];
+
+/** Bounds for interactive drag resizing of the canvas viewport. */
+export const VIEWPORT_BOUNDS: readonly [number, number] = [360, 1920];
+
+/** `auto`: both side panes stay open on desktop in Studio because the middle canvas auto-scales smoothly to fit. */
 export const PANES = ['auto', 'open', 'closed', 'pages', 'inspector'] as const;
 export type PanesName = (typeof PANES)[number];
 
@@ -35,6 +48,10 @@ export interface View {
   readonly skin: string;
   readonly mode: Mode;
   readonly frame: FrameName;
+  /** Optional custom viewport width in px set by dragging the canvas resize handle. */
+  readonly width: number | null;
+  /** Whether a wider viewport auto-scales to fit the middle canvas (`fit`) or renders at `100`% (1:1). */
+  readonly zoom: ZoomMode;
   readonly tweaks: Tweaks;
   /** The example state of the open component. */
   readonly state: string;
@@ -60,16 +77,20 @@ function number(raw: string | null, [min, max]: readonly [number, number], fallb
   return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : fallback;
 }
 
-/** Widths in pixels, the same as in studio.css: the edges of the page and of the canvas, both side panes, and a pane that is only a slim rail. */
-const SPACE = { edges: 112, pages: 240, inspector: 304, rail: 56 } as const;
+function optionalInt(raw: string | null, [min, max]: readonly [number, number]): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const value = Number(raw);
+  return Number.isFinite(value) ? Math.round(Math.min(max, Math.max(min, value))) : null;
+}
 
-/** Which side panes are open. The guide needs only the list of pages. A page that needs more width gets it first from the inspector and then from the list. */
-export function panesOpen(view: Pick<View, 'layout' | 'panes' | 'frame'>, wants: number | undefined, screen: number): Panes {
+/** Logical viewport width in pixels for the active view, or null when set to fluid `fit` with no custom width. */
+export const viewportWidth = (view: Pick<View, 'frame' | 'width'>): number | null => view.width ?? FRAMES[view.frame].width;
+
+/** Which side panes are open. Studio keeps all 3 columns open on desktop (>= 1180px) because the middle canvas scales smoothly to fit. */
+export function panesOpen(view: Pick<View, 'layout' | 'panes' | 'frame'>, _wants: number | undefined, screen: number): Panes {
   if (view.panes !== 'auto') return { pages: view.panes === 'open' || view.panes === 'pages', inspector: view.panes === 'open' || view.panes === 'inspector' };
   if (view.layout === 'docs') return { pages: true, inspector: false };
-  const need = view.frame === 'fit' ? (wants ?? 0) : 0,
-    free = screen - SPACE.edges - SPACE.pages;
-  return { pages: free - SPACE.rail >= need, inspector: free - SPACE.inspector >= need };
+  return { pages: screen >= 1180, inspector: screen >= 1180 };
 }
 
 export const densityName = (space: number): DensityName | null =>
@@ -84,6 +105,7 @@ export function parseView(pathname: string, search: string, base: string, known:
   const skin = query.get('skin'),
     mode = query.get('mode'),
     frame = query.get('frame'),
+    zoom = query.get('zoom'),
     density = query.get('density'),
     font = query.get('font'),
     layout = query.get('layout'),
@@ -100,7 +122,9 @@ export function parseView(pathname: string, search: string, base: string, known:
     panes: PANES.includes(panes as PanesName) ? (panes as PanesName) : 'auto',
     skin: skin !== null && known.skins.has(skin) ? skin : known.skin,
     mode: mode === 'dark' || mode === 'light' ? mode : known.mode,
-    frame: has(FRAMES, frame) ? (frame as FrameName) : 'fit',
+    frame: has(FRAMES, frame) ? (frame as FrameName) : DEFAULT_FRAME,
+    width: optionalInt(query.get('w'), VIEWPORT_BOUNDS),
+    zoom: zoom === '100' ? '100' : 'fit',
     tweaks: {
       accent: isHex(accent) ? accent.toLowerCase() : NO_TWEAKS.accent,
       radius: number(query.get('radius'), LIMITS.radius, NO_TWEAKS.radius),
@@ -124,6 +148,8 @@ export function formatView(view: View, base: string): string {
     frame: view.frame,
     density: densityName(tweaks.space) ?? String(tweaks.space),
   });
+  if (view.width !== null) query.set('w', String(view.width));
+  if (view.zoom !== 'fit') query.set('zoom', view.zoom);
   if (view.panes !== 'auto') query.set('panes', view.panes);
   if (tweaks.accent) query.set('accent', tweaks.accent.slice(1));
   if (tweaks.radius !== NO_TWEAKS.radius) query.set('radius', String(tweaks.radius));

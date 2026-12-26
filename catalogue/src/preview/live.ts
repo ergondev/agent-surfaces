@@ -63,7 +63,7 @@ const NAMES: { readonly [T in PrimitiveNameV1]: true } = {
   stack: true, grid: true, list: true, card: true, group: true, tabs: true, disclosure: true, overlay: true, divider: true,
   text: true, markdown: true, code: true, image: true, icon: true, media: true, badge: true, status: true, avatar: true, link: true,
   progress: true, sparkline: true, table: true, time: true,
-  button: true, field: true, toggle: true, select: true, slider: true,
+  button: true, field: true, toggle: true, select: true, slider: true, editable_text: true,
 };
 /** The closed list of the contract. The compiler refuses this file when a name is missing or not known. */
 export const PRIMITIVES = Object.keys(NAMES) as readonly PrimitiveNameV1[];

@@ -1,4 +1,11 @@
 // The thread on three pages: a complete conversation, how a message is delivered, and an approval inside the composer.
+import {
+  ALLOWED_DELIVERY_TRANSITIONS_V1,
+  DELIVERY_STATES_V1,
+  MESSAGE_DELIVERY_SCHEMA_VERSION_V1,
+  validateMessageDeliveryEnvelopeV1,
+  type QueuedDeliveryEnvelopeV1,
+} from '../../../src/contracts/message-delivery.v1.js';
 import { APPROVAL_LABELS, APPROVAL_STATES, approvalDocument, isApprovalState, type ApprovalState } from '../approval.js';
 import { DELIVERY_STATES, pendingOf, type DeliveryEvent, type DeliveryState, type Way } from '../delivery.js';
 import { h, type Child } from '../dom.js';
@@ -33,11 +40,13 @@ const ADD: readonly (readonly [Added, string])[] = [
   ['failed', 'Not sent'],
 ];
 
-export interface DemoOptions extends Omit<WindowOptions, 'part'> {
+export interface DemoOptions extends Omit<WindowOptions, 'part' | 'pill'> {
   /** A new value starts the thread again. Without it, the state of the page does that. */
   readonly key?: (view: View) => string;
   /** The time stands still until a person lets it run, also after a new message. */
   readonly still?: boolean;
+  /** Attach the unified bottom pill bar to the composer. */
+  readonly usePill?: boolean;
   /** Brings the surfaces into the state of the page, each time that the thread starts. */
   readonly prepare?: (parts: ThreadSurfaces, view: View) => void;
   /** The approval in the composer has another state. */
@@ -125,7 +134,8 @@ export class ThreadDemo {
         way: () => this.sim?.way ?? 'queue',
         setWay: (way: Way) => this.set((sim) => (sim.way = way)),
       };
-      this.window = root ? new ThreadWindow(root, actions, { ...this.options, part: (name) => this.parts.part(name) }) : null;
+      const { usePill, ...windowOptions } = this.options;
+      this.window = root ? new ThreadWindow(root, actions, { ...windowOptions, ...(usePill ? { pill: this.parts.pill } : {}), part: (name) => this.parts.part(name) }) : null;
       if (this.sim) this.window?.update(this.sim.thread, null);
     }
     this.window?.setMeasure(measureOf(ctx.view));
@@ -224,29 +234,60 @@ const STATE_TABLE = (): HTMLElement =>
     },
   );
 
-const DELIVERY_CODE = `type DeliveryState = 'sending' | 'queued' | 'steering_waiting' | 'steering' | 'committed' | 'failed';
+const SAMPLE_V1_ENVELOPE: QueuedDeliveryEnvelopeV1 = {
+  schemaVersion: MESSAGE_DELIVERY_SCHEMA_VERSION_V1,
+  clientMessageId: 'cli-msg-042',
+  messageId: 'srv-msg-881',
+  deliveryState: 'queued',
+  boundRunId: null,
+  sequenceOrdinal: null,
+  queuePosition: 1,
+  failureReason: null,
+  updatedAt: '2026-12-26T00:00:00Z',
+};
+
+const DELIVERY_V1_CHECK = validateMessageDeliveryEnvelopeV1(SAMPLE_V1_ENVELOPE);
+
+const DELIVERY_CODE = `// Canonical v1 wire contract: ${MESSAGE_DELIVERY_SCHEMA_VERSION_V1}
+// Wire states: ${DELIVERY_STATES_V1.join(' | ')}
+// Allowed transitions:
+${Object.entries(ALLOWED_DELIVERY_TRANSITIONS_V1)
+  .map(([from, next]) => `//   ${from} -> ${next.length ? next.join(', ') : '(terminal)'}`)
+  .join('\n')}
+
+type DeliveryState = 'sending' | 'queued' | 'steering_waiting' | 'steering' | 'committed' | 'failed';
 type Way = 'queue' | 'steer';
 
 /** A message that waits stands at exactly one place. */
 const placeOf = ({ state, way }: { state: DeliveryState; way: Way }) =>
   state === 'committed' ? 'feed'
   : way === 'steer' && state !== 'failed' ? 'feed, directly below the live reply'
-  : 'tray above the composer';`;
+  : 'pending list above the composer';`;
 
 export function deliveryPage(): Page {
   let asks = false;
-  const demo: ThreadDemo = new ThreadDemo('delivery', (view) => preset(view.state), { title: () => TITLE, still: true, ask: () => (asks ? demo.parts.ask() : null) });
+  const demo: ThreadDemo = new ThreadDemo('delivery', (view) => preset(view.state), {
+    title: () => TITLE,
+    still: true,
+    usePill: true,
+    ask: () => (asks ? demo.parts.ask() : null),
+    approvalState: () => (asks ? demo.parts.approval.state : null),
+  });
   return {
     ...base,
     path: 'messages/delivery',
     title: 'Message delivery',
-    summary: 'Put a message into any state, and look where it stands. No row moves.',
-    ...history({ '0.2.0': 'One large window, six states with their own place, and buttons to build any combination.', '0.1.0': FIRST }),
+    summary: 'Live message-delivery.v1 state machine with zero-jump transcript ordering and clean icon-left queued rows.',
+    ...history({
+      '0.4.0': 'Backed by message-delivery.v1 contract with icon-left pending rows on a distinct tonal surface and integrated bottom pill.',
+      '0.2.0': 'One large window, six states with their own place, and buttons to build any combination.',
+      '0.1.0': FIRST,
+    }),
     rules: [
-      'A queued message waits for its own turn. It stands in the quiet tray above the composer.',
+      `Follows the ${MESSAGE_DELIVERY_SCHEMA_VERSION_V1} contract (${DELIVERY_STATES_V1.join(', ')}) with sequenceOrdinal ordering for bound messages.`,
+      'A queued message waits above the composer on a distinct tonal surface as a clean row with a small left queued icon and no wrapper header box.',
       'A message that steers the run stands in the feed, directly below the live reply. It waits there until that reply ends.',
-      'A state is a small mark and a few quiet words. It is never a large coloured box.',
-      'When the agent reads a message, the same element becomes final. It keeps its place and its size.',
+      'When the agent reads a message, the same element becomes final. It keeps its place and its size with 0 px transcript jump.',
     ],
     states: [{ id: 'normal', label: 'Both that wait' }, { id: 'all', label: 'All six' }, ...DELIVERY_STATES.map((id) => ({ id, label: MESSAGE_STATES[id].name }))],
     controls: { approval: { kind: 'toggle' } },
@@ -261,30 +302,37 @@ export function deliveryPage(): Page {
       return demo.place();
     },
     after(stage, ctx) {
-      const was = stage.querySelector('.ask') !== null;
+      const was = demo.parts.pill.panel === 'approval';
       demo.after(stage, ctx);
-      if (was !== asks) demo.refresh();
+      if (asks && !was) {
+        demo.parts.pill.panel = 'approval';
+        demo.refresh();
+      } else if (!asks && was) {
+        demo.parts.pill.panel = 'collapsed';
+        demo.refresh();
+      }
     },
     below: () =>
       h(
         'section',
         { class: 'doc' },
-        h('h2', null, 'The six states'),
+        h('h2', null, 'The six states (message-delivery.v1)'),
+        h('p', { class: 'as-caption' }, `Contract schema: ${MESSAGE_DELIVERY_SCHEMA_VERSION_V1} · envelope validator ${DELIVERY_V1_CHECK.ok ? 'passed' : 'failed'}.`),
         STATE_TABLE(),
         h('h2', null, 'Why nothing jumps'),
         h(
           'ul',
           null,
           h('li', null, 'There is one scroll area with one list. A message that steers the run is a normal row of it, so it needs no second place later.'),
-          h('li', null, 'A free zone stands below the live reply. New messages, the tray and an approval use that zone first.'),
+          h('li', null, 'A free zone stands below the live reply. New messages, the pending list and bottom pill sheets use that zone first.'),
           h('li', null, 'While the run reads a message, the next reply already has its line below it. So a message that comes now does not move later.'),
-          h('li', null, 'The composer and the tray lie over the end of the feed. When they grow, the feed keeps its size.'),
+          h('li', null, 'The composer and pending list lie over the end of the feed. When they grow, the feed keeps its size.'),
           h('li', null, 'The view follows the live reply in small steps. When a person scrolls up, it stops, and one press goes back.'),
         ),
       ),
     snippets: () => [
-      { title: 'Where a message stands', language: 'ts', text: DELIVERY_CODE },
-      { title: 'A waiting message in the feed', language: 'json', text: JSON.stringify({ type: 'stack', props: { gap: 'none', align: 'end' }, children: [{ type: 'text', props: { text: 'Test it with a file above 2 GB too.', tone: 'muted' } }, { type: 'status', props: { kind: 'delivery', value: 'delivered', text: MESSAGE_STATES.steering_waiting.word, tone: 'info' } }] }, null, 2) },
+      { title: 'Contract & placement (message-delivery.v1)', language: 'ts', text: DELIVERY_CODE },
+      { title: 'Validated message-delivery.v1 envelope', language: 'json', text: JSON.stringify(SAMPLE_V1_ENVELOPE, null, 2) },
     ],
     close: () => demo.close(),
   };
@@ -308,7 +356,7 @@ const measureCss = (): string => {
 };
 
 export function transcriptPage(): Page {
-  const demo: ThreadDemo = new ThreadDemo('transcript', () => mainStory({ picture: true }), { title: () => TITLE });
+  const demo: ThreadDemo = new ThreadDemo('transcript', () => mainStory({ picture: true }), { title: () => TITLE, usePill: true });
   return {
     ...base,
     path: 'surfaces/thread',
@@ -373,8 +421,13 @@ export function approvalPage(): Page {
     title: () => TITLE,
     // Another state changes only the pill. The thread stays as it is.
     key: () => 'one',
-    prepare: ({ approval }, view) => void (approval.state = askedIn(view)),
+    usePill: true,
+    prepare: ({ approval, pill }, view) => {
+      approval.state = askedIn(view);
+      pill.panel = 'approval';
+    },
     ask: () => demo.parts.ask(),
+    approvalState: () => demo.parts.approval.state,
     // The state row and the approval are one thing, so an answer in the pill also moves the row.
     answered: () => ctx?.go({ state: stateOf(demo.parts.approval.state) }),
   });
@@ -382,8 +435,9 @@ export function approvalPage(): Page {
     ...base,
     path: 'surfaces/approval',
     title: 'Composer approval',
-    summary: 'A question that needs an answer stands inside the composer pill, where the person writes. It is not a card in the feed.',
+    summary: 'Approvals, questions, running status, and voice all live in the unified bottom pill integrated with the composer.',
     ...history({
+      '0.4.0': 'Moved approval into the unified bottom pill alongside ask_user questions, running status, and voice dictation.',
       '0.3.0': 'The question and the agent that asks share one line, so more of the conversation stays visible. A key that a person presses in a surface of the feed never answers.',
       '0.2.0': 'The approval moved from a separate card into the composer, with keys and an inspect button.',
       '0.1.0': FIRST,

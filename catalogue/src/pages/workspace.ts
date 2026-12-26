@@ -1,6 +1,7 @@
 // The agent UI, and the first page of the catalogue: the threads, one live conversation with every surface in it, the composer
 // with the approval and the tray, and a page that several people see and change. Everything stands at its real size.
 import { approvalDocument } from '../approval.js';
+import { PILL_PANELS, type PillPanel } from '../bottom-pill.js';
 import { h } from '../dom.js';
 import { FIRST, history, type Ctx, type Page } from '../page.js';
 import { p } from '../preview/draw.js';
@@ -13,6 +14,7 @@ type PartName = keyof typeof PARTS;
 
 const presenceOf = (view: View): PresenceName => (Object.hasOwn(PRESENCES, view.props['presence'] ?? '') ? (view.props['presence'] as PresenceName) : 'co-viewing');
 const threadOf = (view: View): (typeof THREADS)[number] => THREADS.find((thread) => thread.id === view.props['thread']) ?? (THREADS[0] as (typeof THREADS)[number]);
+const pillOf = (view: View): PillPanel => (PILL_PANELS.includes(view.props['pill'] as PillPanel) ? (view.props['pill'] as PillPanel) : 'collapsed');
 
 const PRESENCE_CODE = `interface Presence {
   actor: ActorV1;
@@ -32,7 +34,8 @@ export function workspacePage(): Page {
     shown: PartName = 'feed',
     presence: PresenceName = 'co-viewing',
     thread = THREADS[0] as (typeof THREADS)[number],
-    asks = true;
+    asks = true,
+    pillState: PillPanel = 'collapsed';
   /** The other people, the approval and the surfaces are in the first thread. */
   const main = (): boolean => thread.id === 'uploads';
   const demo: ThreadDemo = new ThreadDemo('workspace', (view) => threadOf(view).opening, {
@@ -40,7 +43,12 @@ export function workspacePage(): Page {
     key: (view) => threadOf(view).id,
     // The findings need an answer, so the thread opens there.
     start: () => (main() ? 'triage' : null),
+    prepare: (parts, view) => {
+      parts.pill.panel = pillOf(view);
+    },
     ask: () => (asks && main() ? demo.parts.ask() : null),
+    approvalState: () => (asks && main() ? demo.parts.approval.state : null),
+    usePill: true,
     side: () => (main() ? [hereNow(presence), faces(presence)] : null),
   });
   const set = (name: string, value: string): void => ctx?.go({ props: { ...ctx.view.props, [name]: value } });
@@ -52,18 +60,34 @@ export function workspacePage(): Page {
     group: 'Agent UI',
     summary: 'The complete agent UI at its real size. Every surface in the conversation works, so use it like the real one.',
     label: 'review',
-    ...history({ '0.3.0': 'The first page of the catalogue. The findings, the choice, the draft and the numbers stand inside one live conversation.', '0.2.0': FIRST }),
+    ...history({
+      '0.4.0': 'De-boxed breakout surfaces with hairline dividers, icon-left queued rows on a distinct surface tone, and unified bottom pill for running status, approvals, questions, and voice.',
+      '0.3.0': 'The first page of the catalogue. The findings, the choice, the draft and the numbers stand inside one live conversation.',
+      '0.2.0': FIRST,
+    }),
     wants: 1180,
     rules: [
-      'The thread is the main surface. The panels beside it are one quiet step away, with no line between them.',
-      'Work happens in the conversation. Findings, a choice, a draft and an artefact stand in the feed, where the agent needs them.',
-      'An approval stands in the composer pill, and a message for a later turn stands in the tray above it. Nothing covers the feed.',
+      'The thread is the main surface. Panels beside it sit on a distinct tonal step with a hairline divider, so adjacent surfaces never blend.',
+      'Breakout surfaces use crisp hairline dividers and typography rather than heavy padded card boxes.',
+      'Approvals, ask_user questions, running status, and voice live in the unified bottom pill integrated with the composer.',
+      'Queued messages appear above the composer on a distinct tonal surface as clean rows with a left queued icon and no heavy wrapper box.',
       'Presence is a face, a soft ground and a name at the cursor. It never moves a row, and it never needs a box.',
-      'A person who edits holds one block. Everybody else can change all the other ones at the same time.',
       'A small screen shows one part at a time, and each part keeps its state.',
     ],
-    controls: { presence: { kind: 'choice', options: Object.keys(PRESENCES) }, thread: { kind: 'choice', options: THREADS.map(({ id }) => id) }, measure: MEASURE_CONTROL, approval: { kind: 'toggle' } },
-    value: (name, view) => (name === 'presence' ? presenceOf(view) : name === 'thread' ? threadOf(view).id : name === 'measure' ? measureOf(view) : view.props['approval'] !== 'false'),
+    controls: {
+      pill: { kind: 'choice', options: [...PILL_PANELS] },
+      presence: { kind: 'choice', options: Object.keys(PRESENCES) },
+      thread: { kind: 'choice', options: THREADS.map(({ id }) => id) },
+      measure: MEASURE_CONTROL,
+    },
+    value: (name, view) =>
+      name === 'pill'
+        ? demo.parts.pill.panel
+        : name === 'presence'
+          ? presenceOf(view)
+          : name === 'thread'
+            ? threadOf(view).id
+            : measureOf(view),
     tools: ({ view }) => [
       p('select', { view: 'segments', options: Object.entries(PRESENCES).map(([id, label]) => ({ id, label })), value: [presenceOf(view)] }, { key: 'presence', scope: 'workspace', name: 'Who is here', on: { change: (ids) => set('presence', (ids as string[])[0] ?? 'solo') } }),
       demo.clock(),
@@ -97,12 +121,15 @@ export function workspacePage(): Page {
       const { view } = next,
         now = presenceOf(view),
         chosen = threadOf(view),
-        asking = view.props['approval'] !== 'false',
-        news = now !== presence || chosen !== thread || asking !== asks;
+        nextPill = pillOf(view),
+        news = now !== presence || chosen !== thread || nextPill !== pillState;
       presence = now;
       thread = chosen;
-      asks = asking;
       demo.after(stage, next);
+      if (nextPill !== pillState) {
+        pillState = nextPill;
+        demo.parts.pill.panel = nextPill;
+      }
       if (news) demo.refresh();
       const root = stage.querySelector<HTMLElement>('[data-board]');
       if (root && root !== board?.root) {

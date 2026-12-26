@@ -313,6 +313,41 @@ const SPECS: { readonly [T in PrimitiveNameV1]: Omit<Spec<T>, 'type'> } = {
     controls: { max: { kind: 'number', min: 2, max: 40 }, unit: TEXT },
     live: { prop: 'value', event: 'change' },
   },
+  editable_text: {
+    group: 'Controls',
+    summary: 'Host-agnostic editable text and Markdown prompt editor with safe live preview, reset and submit.',
+    props: {
+      value: '# Upload rule\n\nFiles above 100 MB go up in **8 MB parts**.\n\n- Resume from the last arrived part.\n- Keep open uploads for `7 days`.',
+      format: 'markdown',
+      mode: 'edit',
+      allowReset: true,
+      submitLabel: 'Send back',
+      cancelLabel: 'Cancel',
+      placeholder: 'Write your draft here',
+    },
+    name: 'Editable draft',
+    states: {
+      normal: 'same',
+      hover: 'same',
+      focus: 'same',
+      disabled: { locked: true, reason: 'The agent is applying the submitted version.' },
+      empty: { value: '' },
+      long: { value: `# Long draft\n\n${LONG}\n\n- ${LONG_URL}` },
+    },
+    controls: {
+      format: { kind: 'choice', options: ['plain', 'markdown'] },
+      mode: { kind: 'choice', options: ['edit', 'preview'] },
+      allowReset: TOGGLE,
+      readOnly: TOGGLE,
+      submitLabel: TEXT,
+      placeholder: TEXT,
+    },
+    live: { prop: 'value', event: 'change' },
+    on: {
+      modeChange: { set: { '/local/mode': { $event: '/value' } } },
+      submit: { set: { '/local/submittedAt': { $event: '/time' } } },
+    },
+  },
 
   // Data and status
   badge: {

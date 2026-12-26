@@ -40,6 +40,7 @@ function triagePage(): Page {
   const demo: ThreadDemo = new ThreadDemo('triage', () => triageStory, {
     title: () => 'Review of the upload code',
     start: () => 'triage',
+    usePill: true,
     prepare: ({ triage }, { state }) => triage.load(isTriageState(state) ? state : 'normal'),
   });
   return {
@@ -105,7 +106,7 @@ await choice.setNote('Start with the web client.');
 await choice.commitSelection();`;
 
 function choicePage(): Page {
-  const demo: ThreadDemo = new ThreadDemo('choice', () => choiceStory, { title: () => 'Large files stop on a slow network', start: () => 'choice' });
+  const demo: ThreadDemo = new ThreadDemo('choice', () => choiceStory, { title: () => 'Large files stop on a slow network', start: () => 'choice', usePill: true });
   return {
     ...base,
     path: 'surfaces/choice',
@@ -136,14 +137,19 @@ function draftPage(): Page {
   const demo: ThreadDemo = new ThreadDemo('draft', ({ state }) => draftStory(state === 'plain'), {
     title: () => 'Rule for large uploads',
     start: () => 'draft',
-    prepare: ({ draft }, { state }) => draft.load(isEditableState(state) ? state : 'normal'),
+    usePill: true,
+    prepare: ({ draft }, { state }) => draft.load(isEditableState(state) ? state : 'markdown_edit'),
   });
   return {
     ...base,
     path: 'surfaces/editable-text',
-    title: 'Editable draft',
-    summary: 'An agent writes a draft into the conversation, and a person changes it there and sends it back.',
-    ...history({ '0.3.0': 'The draft stands inside a live thread, and it keeps its text and its focus while the agent writes on.', '0.2.0': FIRST }),
+    title: 'Editable text & Markdown',
+    summary: 'An agent writes a draft into the conversation using the `editable_text` contract, and a person edits, previews and sends it back in place.',
+    ...history({
+      '0.4.0': 'Backed by the `editable_text` primitive contract with live `plain`, `markdown_edit`, `markdown_preview`, `dirty` and `submitted` states, de-boxed into the feed.',
+      '0.3.0': 'The draft stands inside a live thread, and it keeps its text and its focus while the agent writes on.',
+      '0.2.0': FIRST,
+    }),
     rules: [
       'The person sees the source and the result side by side. On a narrow surface they stand below each other.',
       'The draft has one height in each view. A longer text scrolls in its own pane, so nothing in the thread moves while a person writes.',
@@ -151,13 +157,14 @@ function draftPage(): Page {
       'The preview never runs any HTML of the text, and it opens only addresses that the host allows.',
       'The answer carries the draft that it was made from, so the host can refuse an edit of an old one.',
     ],
-    gaps: 'The contract type `editable_text` is not in the package yet. This surface shows how it works, made from the primitives of today.',
     states: statesOf(EDITABLE_STATES),
     tools: () => [demo.clock(), demo.again()],
     stage: () => demo.place(),
     after: (stage, ctx) => demo.after(stage, ctx),
     below: () => demo.parts.wire.draw(),
-    snippets: () => [{ title: 'The surface document of the draft', language: 'json', text: JSON.stringify(editableDocument, null, 2) }],
+    snippets: () => [
+      { title: 'The editable_text primitive document', language: 'json', text: JSON.stringify(editableDocument, null, 2) },
+    ],
     close: () => demo.close(),
   };
 }

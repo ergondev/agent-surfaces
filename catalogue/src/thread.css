@@ -11,7 +11,7 @@
   display: grid;
   grid-template-rows: auto minmax(0, 1fr);
   /* The page measures `--around`: what stands above and below the window. Where it does not, for example in the guide, a normal page head counts. */
-  height: var(--window, clamp(var(--least, 35rem), 100dvh - var(--around, var(--above, 19.5rem)), 62rem));
+  height: var(--window, clamp(var(--least, 42rem), 100dvh - var(--around, var(--above, 14rem)), 62rem));
   overflow: hidden;
   /* The composer grows up with an approval. The page around the window must not take it as its fixed point, and scroll with it. */
   overflow-anchor: none;
@@ -194,60 +194,71 @@
   pointer-events: auto;
 }
 
-/* What waits for its own turn. It is quieter than the composer. Its start is the start of the text in the composer, so both rails are one line. */
-.tray {
-  margin-inline: var(--as-space-4);
-  padding: var(--as-space-2) var(--as-space-2) var(--as-space-1) var(--as-space-3);
-  border-radius: var(--look-tray-radius);
-  background: var(--look-tray);
+/* Clean icon-left pending/queued list above the composer on a distinct tonal step (--look-pending).
+   No big "Queued for next turn" wrapper header box; just quiet chat rows with a left clock icon. */
+.pending-list {
+  margin-inline: var(--as-space-3);
+  padding: var(--as-space-1) var(--as-space-3);
+  border-radius: var(--as-radius-md) var(--as-radius-md) 0 0;
+  border-block-start: 1px solid var(--as-border-hairline);
+  border-inline: 1px solid var(--as-border-hairline);
+  background: var(--look-pending);
   box-shadow: var(--look-tray-edge);
 }
-.tray-head {
-  color: var(--as-text-muted);
-  font-size: var(--as-font-size-xs);
-}
 /* It scrolls only when it has more than three rows. */
-.tray-list[tabindex] {
-  max-height: calc(var(--as-size-target) * 3.6);
+.pending-rows[tabindex] {
+  max-height: calc(var(--as-size-target) * 3.4);
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--as-border-strong) transparent;
 }
-.tray-list:focus-visible {
+.pending-rows:focus-visible {
   outline-offset: calc(var(--as-focus-width) * -1);
 }
-.tray-row {
+.pending-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
   align-items: center;
   gap: var(--as-space-2);
-  height: var(--as-size-target);
+  min-height: 2.25rem;
+  padding-block: 2px;
   color: var(--as-text-secondary);
 }
-.tray-row + .tray-row {
-  box-shadow: 0 -1px 0 var(--look-line);
+.pending-row + .pending-row {
+  border-block-start: 1px solid var(--as-border-hairline);
 }
-.tray-text {
+.pending-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--as-text-muted);
+  flex: none;
+}
+.pending-icon[data-tone='danger'] {
+  color: var(--as-tone-danger);
+}
+.pending-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.tray-state {
+.pending-state {
   color: var(--as-text-muted);
   font-size: var(--as-font-size-xs);
 }
-.tray-actions {
+.pending-actions {
   display: flex;
   align-items: center;
   min-width: 1.5rem;
 }
 
 .composer {
-  --pill: calc(var(--as-radius-lg) * 1.7);
+  --pill: calc(var(--as-radius-lg) * 1.35);
   --here: var(--look-pill);
   display: grid;
   overflow: clip;
+  border: 1px solid var(--as-border-hairline);
   border-radius: var(--pill);
   background: var(--look-pill);
   box-shadow: var(--look-pill-edge);
@@ -316,11 +327,244 @@
   outline-offset: 1px;
 }
 
-/* ---------------------------------------------------------------- the approval, inside the pill */
+/* ---------------------------------------------------------------- unified bottom pill & attached sheet */
+
+.pill-sheet {
+  display: grid;
+  gap: var(--as-space-2);
+  padding: var(--as-space-3) var(--as-space-4);
+  border-block-end: 1px solid var(--as-border-hairline);
+  background: var(--look-dock-pill);
+}
+.pill-sheet[data-panel='approval'] {
+  padding: 0;
+}
+.pill-empty {
+  padding-block: var(--as-space-2);
+  color: var(--as-text-muted);
+}
+.pill-sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--as-space-2);
+}
+.pill-sheet-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  font-size: var(--as-font-size-sm);
+}
+.pill-sheet-meta {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.pill-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  min-height: 1.75rem;
+  padding: 0 var(--as-space-2);
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  cursor: pointer;
+}
+.pill-inline-btn:hover {
+  background: var(--look-hover);
+  color: var(--as-text-primary);
+}
+.pill-choices {
+  display: grid;
+  gap: 2px;
+}
+.pill-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--as-space-2);
+  padding: var(--as-space-2);
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.pill-choice:hover {
+  background: var(--look-hover);
+}
+.pill-choice[aria-checked='true'] {
+  background: var(--look-chosen);
+}
+.pill-choice-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-block-start: 0.25rem;
+  border: 1.5px solid var(--as-text-muted);
+  border-radius: 50%;
+}
+.pill-choice[aria-checked='true'] .pill-choice-dot {
+  border-color: var(--as-accent);
+  background: var(--as-accent);
+  box-shadow: inset 0 0 0 2px var(--look-dock-pill);
+}
+.pill-choice-copy {
+  display: grid;
+  gap: 1px;
+}
+.pill-choice-copy > strong {
+  font-size: var(--as-font-size-sm);
+  font-weight: var(--as-font-weight-medium);
+}
+.pill-choice-copy > span {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.pill-sheet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-2);
+}
+.pill-custom-input {
+  flex: 1 1 12rem;
+  min-height: 2.1rem;
+  padding: 0 var(--as-space-3);
+  border: 1px solid var(--as-border-hairline);
+  border-radius: var(--as-radius-sm);
+  background: var(--look-field-in);
+  color: var(--as-text-primary);
+  font-size: var(--as-font-size-xs);
+}
+.pill-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-2);
+}
+.pill-sheet-actions .as-button {
+  min-height: 2rem;
+  padding-block: 0;
+  padding-inline: var(--as-space-3);
+}
+.pill-steps {
+  display: grid;
+  gap: 2px;
+}
+.pill-step {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: var(--as-space-2);
+  padding-block: 3px;
+  font-size: var(--as-font-size-xs);
+}
+.pill-step-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--as-text-secondary);
+}
+.pill-step[data-status='working'] .pill-step-label {
+  color: var(--as-text-primary);
+  font-weight: var(--as-font-weight-medium);
+}
+.pill-step-time {
+  color: var(--as-text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.pill-voice-text {
+  padding: var(--as-space-2) var(--as-space-3);
+  border-radius: var(--as-radius-sm);
+  background: var(--look-pill);
+  font-size: var(--as-font-size-sm);
+  line-height: var(--as-line-height-normal);
+}
+.pill-voice-committed {
+  color: var(--as-text-primary);
+}
+.pill-voice-tentative {
+  color: var(--as-text-muted);
+}
+.pill-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 1rem;
+}
+.pill-wave > i {
+  display: block;
+  width: 2px;
+  height: 35%;
+  border-radius: 1px;
+  background: var(--as-accent);
+}
+.pill-voice[data-listening] .pill-wave > i {
+  animation: as-voice-bar 0.9s ease-in-out infinite;
+}
+.pill-wave > i:nth-child(2) { height: 70%; animation-delay: 0.12s; }
+.pill-wave > i:nth-child(3) { height: 100%; animation-delay: 0.24s; }
+.pill-wave > i:nth-child(4) { height: 60%; animation-delay: 0.36s; }
+.pill-wave > i:nth-child(5) { height: 40%; animation-delay: 0.48s; }
+@keyframes as-voice-bar {
+  0%, 100% { transform: scaleY(0.4); }
+  50% { transform: scaleY(1); }
+}
+
+.bottom-pill {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  min-height: 2.25rem;
+  padding: 2px var(--as-space-2);
+  border-block-start: 1px solid var(--as-border-hairline);
+  background: var(--look-dock-pill);
+}
+.pill-seg {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  min-height: 1.9rem;
+  padding: 0 var(--as-space-2);
+  border: 0;
+  border-radius: var(--as-radius-pill);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.pill-seg:hover {
+  background: var(--look-hover);
+  color: var(--as-text-primary);
+}
+.pill-seg[aria-pressed='true'] {
+  background: var(--look-chosen);
+  color: var(--as-text-primary);
+}
+.pill-seg[data-seg='voice'] {
+  margin-inline-start: auto;
+}
+.pill-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--as-accent);
+}
+.pill-dot[data-tone='warning'] { background: var(--as-tone-warning); }
+.pill-dot[data-tone='info'] { background: var(--as-tone-info); }
+.pill-dot[data-tone='progress'] { background: var(--as-accent); }
+
+/* ---------------------------------------------------------------- the approval, inside the bottom pill sheet */
 
 .ask {
-  padding: var(--as-space-4) var(--as-space-4) var(--as-space-2);
-  border-block-end: 1px solid var(--look-chrome-line);
+  padding: var(--as-space-3) var(--as-space-4);
 }
 .ask > .as-stack {
   padding-inline-start: var(--look-pending-pad);
@@ -376,7 +620,8 @@
   .thread-head { padding-inline: var(--as-space-3); }
   .ask { padding-inline: var(--as-space-3); }
   .ask .as-button { padding-inline: var(--as-space-3); }
-  .tray { margin-inline: var(--as-space-3); }
+  .pending-list { margin-inline: var(--as-space-2); }
+  .pill-seg[data-seg='voice'] { margin-inline-start: 0; }
 }
 /* No keyboard, no hint. A small panel gives the width to the three answers, and the hint stays in the title of each button. */
 @media (hover: none) {

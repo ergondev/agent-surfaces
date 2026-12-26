@@ -1,5 +1,12 @@
 /* The composite surfaces, made from the primitives. Every ground, edge and line reads a `--look-*` value, see looks.ts. */
 
+/* Open editorial breakout surface in the transcript: no heavy box wrapper, crisp hairline dividers and clear typography. */
+.breakout-surface {
+  --here: var(--look-ground);
+  padding-block: var(--as-space-4);
+  border-block: 1px solid var(--as-border-hairline);
+}
+
 /* Two views of one thing in one place. The higher one gives the height, so a press that turns from one to the other moves nothing. */
 .same-place { display: grid; }
 .same-place > * { grid-area: 1 / 1; min-width: 0; }
@@ -101,10 +108,13 @@
   background: var(--look-object);
   box-shadow: var(--look-object-edge);
 }
-/* An object never lies on another object. */
-.object .plan { padding: var(--as-space-3); background: none; box-shadow: none; }
+/* Open de-boxed plans inside a breakout surface: crisp hairline column dividers instead of heavy nested cards. */
+.object .plan,
+.breakout-surface .plan { padding: var(--as-space-3); border-radius: var(--as-radius-sm); background: none; box-shadow: none; }
+.breakout-surface .plan + .plan { border-inline-start: 1px solid var(--as-border-hairline); padding-inline-start: var(--as-space-4); }
 .plan[data-picked],
-.object .plan[data-picked] { background: var(--look-chosen); box-shadow: var(--look-chosen-edge); }
+.object .plan[data-picked],
+.breakout-surface .plan[data-picked] { background: var(--look-chosen); box-shadow: var(--look-chosen-edge); }
 .plan-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--as-space-1) var(--as-space-2); }
 .plan-name { display: grid; align-content: start; gap: var(--as-space-1); }
 .plan-name strong { font-size: var(--as-font-size-md); }
@@ -182,8 +192,8 @@
   scrollbar-width: thin;
   scrollbar-color: var(--as-border-strong) transparent;
 }
-.workspace > .side { border-inline-end: 1px solid var(--look-chrome-line); }
-.workspace > .board { border-inline-start: 1px solid var(--look-chrome-line); }
+.workspace > .side { border-inline-end: 1px solid var(--as-border-hairline); }
+.workspace > .board { border-inline-start: 1px solid var(--as-border-hairline); }
 
 .side { --look-field: var(--look-field-panel); --look-field-hover: var(--look-field-panel-hover); display: grid; align-content: start; gap: var(--as-space-3); padding: var(--as-space-4) var(--as-space-2); }
 .side > :not(section) { margin-inline: var(--as-space-2); }
@@ -306,6 +316,7 @@ h3.block-text { font-size: calc(var(--as-font-size-lg) * 1.2); font-weight: var(
 @container as-surface (max-width: 679.98px) {
   .choice-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; gap: var(--as-space-2); }
   .plan { grid-row: auto; grid-template: none / repeat(3, minmax(0, 1fr)); }
+  .breakout-surface .plan + .plan { border-inline-start: 0; border-block-start: 1px solid var(--as-border-hairline); padding-inline-start: var(--as-space-3); }
   .plan > :not(.plan-metric) { grid-column: 1 / -1; }
   .plan-metric { display: grid; align-content: start; gap: 0; }
 }

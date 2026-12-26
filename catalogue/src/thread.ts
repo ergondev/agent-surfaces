@@ -11,7 +11,8 @@
 // first. When they need more, the view glides in small steps. No row ever changes its place in the feed. While a person uses a
 // surface in the feed, the view holds still, and what the person uses stays at its place when the surface changes its height.
 import type { ToneV1 } from '../../src/contracts/index.js';
-import { askKey } from './approval.js';
+import { askKey, type ApprovalState } from './approval.js';
+import type { BottomPill } from './bottom-pill.js';
 import { activeReply, pendingOf, placeInLine, zoneOf, type DeliveryEvent, type DeliveryState, type Thread, type UserMessage, type Way } from './delivery.js';
 import { h, render, type Child } from './dom.js';
 import { MEASURE, followsAfter, measureTokens, showsLead, tail, type MeasureName } from './measure.js';
@@ -69,16 +70,22 @@ export function bubble(message: UserMessage, actions: ThreadActions): HTMLElemen
   );
 }
 
-/** A message that waits for its own turn, or that did not arrive, as one quiet row of the tray. */
+/** A message that waits for its own turn, or that did not arrive, as one clean icon-left row above the composer. */
 export function trayRow(message: UserMessage, place: number | null, actions: ThreadActions): HTMLElement {
-  const { shape, tone, word: state } = MESSAGE_STATES[message.state];
+  const { word: state } = MESSAGE_STATES[message.state];
+  const leftIcon =
+    message.state === 'failed'
+      ? h('span', { class: 'pending-icon', 'data-tone': 'danger', title: message.error ?? 'Not sent' }, icon('error'))
+      : message.state === 'sending'
+        ? h('span', { class: 'pending-icon', title: 'Sending' }, mark('ring', 'neutral'))
+        : h('span', { class: 'pending-icon', title: 'Queued for next turn' }, icon('clock'));
   return h(
     'li',
-    { class: 'tray-row', 'data-k': `m-${message.id}`, 'data-state': message.state },
-    mark(shape, tone),
-    h('span', { class: 'tray-text', title: message.text }, message.text),
-    message.state === 'queued' ? h('span', { class: 'sr' }, `Queued, number ${place ?? ''}`) : h('span', { class: 'tray-state', title: message.error }, state),
-    h('span', { class: 'tray-actions' }, actionsOf(message, actions)),
+    { class: 'pending-row', 'data-k': `m-${message.id}`, 'data-state': message.state },
+    leftIcon,
+    h('span', { class: 'pending-text', title: message.text }, message.text),
+    message.state === 'queued' ? h('span', { class: 'sr' }, `Queued for next turn, number ${place ?? ''}`) : h('span', { class: 'pending-state', title: message.error }, state),
+    h('span', { class: 'pending-actions' }, actionsOf(message, actions)),
   );
 }
 
@@ -113,8 +120,12 @@ export interface WindowOptions {
   readonly part?: (name: string) => Part;
   /** The part that waits for the person. The thread opens there, and one press goes to the live reply. */
   readonly start?: () => string | null;
-  /** The approval that stands in the composer. */
+  /** The approval that stands in the bottom pill sheet. */
   readonly ask?: () => HTMLElement | null;
+  /** Approval state for the bottom pill badge. */
+  readonly approvalState?: () => ApprovalState | null;
+  /** Unified bottom pill docked with the composer (running status, approval, ask_user, voice). */
+  readonly pill?: BottomPill;
   /** The right end of the header, for example the people who are here. */
   readonly side?: () => Child;
 }
@@ -212,7 +223,7 @@ export class ThreadWindow {
   /** Draws a new state, and measures how far each row moved because of it. */
   update(thread: Thread, event: DeliveryEvent | null): void {
     const before = event ? this.places() : null,
-      tray = this.dock.querySelector('.tray-list'),
+      tray = this.dock.querySelector('.pending-rows'),
       waited = tray?.childElementCount ?? 0;
     this.last = thread;
     this.draw(thread);
@@ -223,7 +234,7 @@ export class ThreadWindow {
       this.follow = this.opened === null;
       this.arrive();
     }
-    const list = this.dock.querySelector('.tray-list');
+    const list = this.dock.querySelector('.pending-rows');
     if (list && list.childElementCount > waited) list.scrollTop = list.scrollHeight;
     if (before && event) {
       this.jump.events++;
@@ -408,9 +419,8 @@ export class ThreadWindow {
       line.length > 0
         ? h(
             'section',
-            { class: 'tray', 'data-k': 'tray', 'aria-label': 'Messages that wait' },
-            h('p', { class: 'tray-head' }, trayTitle(line)),
-            h('ol', { class: 'tray-list', tabindex: line.length > 3 ? 0 : null }, line.map((message) => trayRow(message, placeInLine(thread, message.id), this.actions))),
+            { class: 'pending-list', 'data-k': 'tray', 'aria-label': trayTitle(line) },
+            h('ol', { class: 'pending-rows', tabindex: line.length > 3 ? 0 : null }, line.map((message) => trayRow(message, placeInLine(thread, message.id), this.actions))),
           )
         : null,
       h(
@@ -423,7 +433,7 @@ export class ThreadWindow {
             this.send();
           },
         },
-        this.options.ask?.(),
+        this.options.pill ? this.options.pill.drawSheet(this.options.ask?.() ?? null, busy) : this.options.ask?.(),
         h(
           'div',
           { class: 'composer-line', 'data-k': 'line' },
@@ -445,6 +455,7 @@ export class ThreadWindow {
             : null,
           h('button', { type: 'submit', class: 'send', title: 'Send', 'aria-label': 'Send' }, h('span', null, icon('arrow-up'))),
         ),
+        this.options.pill ? this.options.pill.drawBar(this.options.approvalState?.() ?? null, busy) : null,
       ),
     );
     // An answered approval takes its buttons away, and the focus goes to the field.

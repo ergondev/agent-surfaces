@@ -1,4 +1,4 @@
-/* The look of the 28 primitives in the catalogue. Every value is a token. No rule here knows a product, a page or a skin.
+/* The look of the 29 primitives in the catalogue. Every value is a token. No rule here knows a product, a page or a skin.
    Every ground, edge and line reads a `--look-*` value, so one visual direction changes all of them. See looks.ts.
    The width rules read the width of the surface, never of the browser. */
 
@@ -1139,6 +1139,62 @@ textarea.as-input { resize: vertical; }
   box-shadow: 0 0 0 6px color-mix(in srgb, var(--as-text-muted) 26%, transparent);
 }
 .as-range:disabled::-webkit-slider-thumb { background: var(--as-text-muted); }
+
+.as-editable {
+  display: grid;
+  gap: var(--as-space-2);
+}
+.as-editable-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-2);
+}
+.as-editable-tabs {
+  display: inline-flex;
+  margin-inline-start: auto;
+  padding: 2px;
+  border-radius: var(--as-radius-pill);
+  background: var(--look-1);
+}
+.as-editable-tab {
+  min-height: 2rem;
+  padding: 0 var(--as-space-3);
+  border: 0;
+  border-radius: var(--as-radius-pill);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  cursor: pointer;
+}
+.as-editable-tab[aria-selected='true'] {
+  background: var(--look-tab);
+  box-shadow: var(--look-tab-edge);
+  color: var(--as-text-primary);
+}
+.as-editable-input {
+  min-height: 9rem;
+  font-family: var(--as-font-mono);
+  font-size: var(--as-font-size-xs);
+  line-height: 1.6;
+}
+.as-editable-preview {
+  min-height: 9rem;
+  padding: var(--as-space-3);
+  border-radius: var(--as-radius-md);
+  background: var(--look-1);
+}
+.as-editable-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-2);
+}
+.as-editable-count {
+  margin-inline-start: auto;
+  font-variant-numeric: tabular-nums;
+}
 
 /* ---------------------------------------------------------------- before the first data */
 
