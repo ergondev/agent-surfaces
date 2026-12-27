@@ -429,6 +429,12 @@ h3.block-text { font-size: calc(var(--as-font-size-lg) * 1.2); font-weight: var(
 }
 @container as-surface (max-width: 599.98px) {
   .workspace .triage { --out: min(8px, var(--as-space-3)); }
+  .workspace .triage-bar .as-options, .workspace .triage-bulk {
+    width: 100%;
+    flex-wrap: wrap;
+    font-size: var(--as-font-size-xs);
+  }
+  .workspace .triage-bar .as-option-face { padding-inline: var(--as-box-pad); }
   /* The answers get a line of their own below the words. */
   .finding { grid-template-columns: var(--as-size-target) minmax(0, 1fr); }
   .finding-acts { grid-column: 2; grid-template-columns: 6em minmax(0, 1fr) var(--as-size-target); min-height: var(--as-size-target); margin-inline-start: 0; }
