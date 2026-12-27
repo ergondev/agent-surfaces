@@ -3,6 +3,28 @@
   "version": "2025.10",
   "innerCornerRule": "outer - padding - border",
   "base": {
+    "ease.out-expo": {
+      "type": "cubicBezier",
+      "value": [
+        0.22,
+        1,
+        0.36,
+        1
+      ],
+      "cssVar": "--as-ease-out-expo",
+      "description": "Reveals and folds: a quick start and a long, soft landing."
+    },
+    "ease.standard": {
+      "type": "cubicBezier",
+      "value": [
+        0.2,
+        0,
+        0,
+        1
+      ],
+      "cssVar": "--as-ease-standard",
+      "description": "Routine state changes. It ends with no overshoot."
+    },
     "focus.distance": {
       "type": "dimension",
       "value": {

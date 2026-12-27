@@ -399,6 +399,8 @@ export function transcriptPage(): Page {
   let fixtureError = '';
   let indexLoaded = false;
   let fixtures: readonly FixtureIndexEntry[] = [];
+  /** The last thing that a person chose. A slower answer to an older choice changes nothing. */
+  let choice = 0;
   const demo: ThreadDemo = new ThreadDemo('transcript', () => mainStory({ picture: true }), { title: () => activeTitle, usePill: true });
 
   const fixtureBase = (): string => {
@@ -425,75 +427,61 @@ export function transcriptPage(): Page {
       });
   };
 
-  const selectFixture = async (id: string, ctx: Ctx): Promise<void> => {
-    fixtureError = '';
-    if (id === 'demo') {
-      fixtureId = 'demo';
-      activeTitle = TITLE;
-      demo.loadFixture(null);
-      ctx.redraw();
-      return;
+  /** Shows a transcript with its own title. When it cannot be drawn, the thread before it stays, with the title that belongs to it. */
+  const show = (id: string, title: string, fixture: TranscriptFixture | null, failed: string, ctx: Ctx): void => {
+    const before = { id: fixtureId, title: activeTitle };
+    fixtureId = id;
+    activeTitle = title;
+    try {
+      demo.loadFixture(fixture);
+    } catch {
+      fixtureId = before.id;
+      activeTitle = before.title;
+      demo.refresh();
+      fixtureError = failed;
     }
+    ctx.redraw();
+  };
+
+  const selectFixture = async (id: string, ctx: Ctx): Promise<void> => {
+    const mine = ++choice;
+    const fail = (error: string): void => {
+      if (mine !== choice) return;
+      fixtureError = error;
+      ctx.redraw();
+    };
+    fixtureError = '';
+    if (id === 'demo') return show('demo', TITLE, null, 'The demo could not be rendered.', ctx);
     const entry = fixtures.find((item) => item.id === id);
     if (!entry) return;
-    const prevId = fixtureId;
-    const prevTitle = activeTitle;
+    let text: string;
     try {
       const res = await fetch(`${fixtureBase()}fixtures/${entry.file}`);
-      if (!res.ok) {
-        fixtureError = `Could not load fixture "${entry.title}" (HTTP ${res.status}).`;
-        ctx.redraw();
-        return;
-      }
-      const parsed = parseTranscript(await res.text(), { id: entry.id, title: entry.title });
-      if (!parsed.ok) {
-        fixtureError = parsed.error;
-        ctx.redraw();
-        return;
-      }
-      fixtureId = entry.id;
-      activeTitle = parsed.fixture.title;
-      demo.loadFixture(parsed.fixture);
-      ctx.redraw();
+      if (!res.ok) return fail(`Could not load fixture "${entry.title}" (HTTP ${res.status}).`);
+      text = await res.text();
     } catch {
-      fixtureId = prevId;
-      activeTitle = prevTitle;
-      demo.refresh();
-      fixtureError = `Failed to load fixture "${entry.title}".`;
-      ctx.redraw();
+      return fail(`Failed to load fixture "${entry.title}".`);
     }
+    if (mine !== choice) return;
+    const parsed = parseTranscript(text, { id: entry.id, title: entry.title });
+    if (!parsed.ok) return fail(parsed.error);
+    show(entry.id, parsed.fixture.title, parsed.fixture, `Failed to load fixture "${entry.title}".`, ctx);
   };
 
   const handleUpload = async (file: File, ctx: Ctx): Promise<void> => {
+    const mine = ++choice;
     fixtureError = '';
-    let text: string;
+    let text: string | null = null;
     try {
       text = await file.text();
     } catch {
-      fixtureError = 'Could not read the selected file.';
-      ctx.redraw();
-      return;
+      // The message below says it.
     }
-    const parsed = parseTranscript(text, { id: 'upload', title: file.name });
-    if (!parsed.ok) {
-      fixtureError = parsed.error;
-      ctx.redraw();
-      return;
-    }
-    const prevId = fixtureId;
-    const prevTitle = activeTitle;
-    fixtureId = 'upload';
-    activeTitle = parsed.fixture.title;
-    try {
-      demo.loadFixture(parsed.fixture);
-      ctx.redraw();
-    } catch {
-      fixtureId = prevId;
-      activeTitle = prevTitle;
-      demo.refresh();
-      fixtureError = 'Transcript contains a surface that could not be rendered.';
-      ctx.redraw();
-    }
+    if (mine !== choice) return;
+    const parsed = text === null ? ({ ok: false, error: 'Could not read the selected file.' } as const) : parseTranscript(text, { id: 'upload', title: file.name });
+    if (parsed.ok) return show('upload', parsed.fixture.title, parsed.fixture, 'Transcript contains a surface that could not be rendered.', ctx);
+    fixtureError = parsed.error;
+    ctx.redraw();
   };
 
   return {

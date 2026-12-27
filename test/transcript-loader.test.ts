@@ -503,4 +503,70 @@ describe('ThreadSurfaces dynamic parts & Raw / Rich / Split switching', () => {
       toolsHost.remove();
     }
   });
+
+  it('keeps the title of the thread on the screen when an older fixture fails to load after a newer choice', async () => {
+    const originalFetch = globalThis.fetch;
+    const answers = new Map<string, (response: Response | Error) => void>();
+    const index = { fixtures: [{ id: 'slow', title: 'Slow one', summary: 'A slow answer', file: 'slow.fixture.json' }, { id: 'quick', title: 'Quick one', summary: 'A quick answer', file: 'quick.fixture.json' }] };
+    globalThis.fetch = ((url: string) => {
+      if (url.endsWith('index.json')) return Promise.resolve(new Response(JSON.stringify(index), { status: 200 }));
+      return new Promise((done, fail) => {
+        answers.set(/(\w+)\.fixture/.exec(url)?.[1] ?? '', (answer) => (answer instanceof Error ? fail(answer) : done(answer)));
+      });
+    }) as typeof fetch;
+    const page = transcriptPage();
+    const view: View = {
+      path: 'surfaces/thread', layout: 'studio', look: DEFAULT_LOOK, panes: 'auto', skin: 'demo', mode: 'light', frame: 'desktop',
+      width: null, zoom: 'fit', tweaks: NO_TWEAKS, state: 'normal', props: { mode: 'rich', measure: 'breakout' },
+    };
+    const host = document.createElement('div');
+    const toolsHost = document.createElement('div');
+    document.body.append(host, toolsHost);
+    const ctx: Ctx = {
+      view, tokens: {}, skin: { id: 'demo', label: 'Demo', light: {}, dark: {} }, go: () => {}, href: (p) => `#${p}`, copy: () => {},
+      redraw: () => {
+        render(toolsHost, page.tools?.(ctx) ?? null);
+        render(host, page.stage(ctx));
+        page.after?.(host, ctx);
+      },
+    };
+    const settle = (): Promise<unknown> => new Promise((done) => setTimeout(done, 20));
+    const pick = async (id: string): Promise<void> => {
+      const menu = [...toolsHost.querySelectorAll('select')].find((el) => [...el.options].some((option) => option.value === id));
+      expect(menu, `menu with ${id}`).toBeDefined();
+      menu!.value = id;
+      menu!.dispatchEvent(new Event('change', { bubbles: true }));
+      await settle();
+    };
+    const title = (): string | null | undefined => host.querySelector('.thread-title')?.textContent;
+
+    try {
+      ctx.redraw();
+      await settle();
+      await pick('slow');
+      await pick('quick');
+      answers.get('quick')!(new Response(JSON.stringify({ title: 'QUICK', events: [{ type: 'say', text: 'Here.' }] }), { status: 200 }));
+      await settle();
+      expect(title()).toBe('QUICK');
+
+      // The old request ends now. It belongs to a choice that the person already left.
+      answers.get('slow')!(new Error('offline'));
+      await settle();
+      ctx.redraw();
+      expect(title()).toBe('QUICK');
+      expect(host.querySelector('.fixture-error')).toBeNull();
+
+      // The current choice can fail too. Its error shows, and the thread keeps its own title.
+      await pick('slow');
+      answers.get('slow')!(new Error('offline'));
+      await settle();
+      expect(title()).toBe('QUICK');
+      expect(host.querySelector('.fixture-error')?.textContent).toContain('Slow one');
+    } finally {
+      globalThis.fetch = originalFetch;
+      page.close?.();
+      host.remove();
+      toolsHost.remove();
+    }
+  });
 });

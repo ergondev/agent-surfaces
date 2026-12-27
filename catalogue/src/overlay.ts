@@ -36,7 +36,8 @@ const KNOWN: ReadonlySet<string> = new Set(
 );
 
 export function cssValue(token: TokenEntry): string {
-  const { value } = token;
+  const { type, value } = token;
+  if (type === 'cubicBezier' && Array.isArray(value)) return `cubic-bezier(${value.join(', ')})`;
   if (Array.isArray(value)) return value.map((name: string) => (/[^a-zA-Z-]/.test(name) ? `"${name}"` : name)).join(', ');
   if (typeof value === 'object' && value !== null) {
     const { value: amount, unit } = value as { value: number; unit: string };

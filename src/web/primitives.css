@@ -1040,7 +1040,13 @@
   cursor: pointer;
   max-width: 100%;
   overflow-wrap: anywhere;
-  transition: background-color var(--as-motion-fast) ease;
+  transition: background-color var(--as-motion-fast) ease, transform var(--as-motion-fast) var(--as-ease-standard, ease);
+}
+
+/* A press answers at once. An anchor holds still, because its panel is measured from it. */
+.as-button:active:not(:disabled, [aria-haspopup], [data-as-kind="row"], .as-overlay *),
+.as-press:active:not(:disabled, [aria-haspopup]) {
+  transform: scale(0.97);
 }
 
 .as-button[data-as-kind="primary"] {
@@ -2699,5 +2705,880 @@
     padding-top: var(--as-space-2);
     border-inline-start: 0;
     border-top: 1px solid var(--as-border-default);
+  }
+}
+
+/* ---------------------------------------------------------------- motion helpers */
+
+/* A part that opens. The height follows its content with no script, and a person can turn it around at any moment.
+ * A closed part is hidden, so neither the Tab key nor a screen reader finds what is inside. */
+.as-fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--as-motion-slow, 320ms) var(--as-ease-out-expo, ease-out);
+}
+
+.as-fold[data-as-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.as-fold-body {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity var(--as-motion-normal, 200ms) var(--as-ease-standard, ease),
+    visibility 0s var(--as-motion-slow, 320ms);
+}
+
+.as-fold[data-as-open="true"] > .as-fold-body {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0s;
+}
+
+/* The rays turn while the work runs. The shape of the end draws itself in the same place. */
+.as-live-mark {
+  display: inline-flex;
+  flex: none;
+  width: var(--as-size-icon, 16px);
+  height: var(--as-size-icon, 16px);
+  color: var(--as-tone-neutral);
+  transition: color var(--as-motion-normal, 200ms) var(--as-ease-standard, ease);
+}
+
+.as-live-mark > svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.as-live-mark[data-as-mark="live"] { color: var(--as-tone-progress); }
+.as-live-mark[data-as-mark="done"] { color: var(--as-tone-success); }
+.as-live-mark[data-as-mark="failed"] { color: var(--as-tone-danger); }
+.as-live-mark[data-as-mark="waiting"] { color: var(--as-tone-warning); }
+
+/* A thought is neither right nor wrong. */
+.as-rt-thinking > .as-rt-line .as-live-mark[data-as-mark="done"] { color: var(--as-tone-neutral); }
+
+.as-live-rays {
+  opacity: 0;
+  transform-box: view-box;
+  transform-origin: center;
+  transition: opacity var(--as-motion-fast, 120ms) var(--as-ease-standard, ease);
+}
+
+.as-live-mark[data-as-mark="live"] .as-live-rays {
+  opacity: 1;
+  animation: as-turn 960ms steps(8) infinite;
+}
+
+.as-live-shape {
+  opacity: 0;
+  stroke-dasharray: 1;
+  stroke-dashoffset: 1;
+  transition: opacity var(--as-motion-fast, 120ms) var(--as-ease-standard, ease);
+}
+
+.as-live-mark[data-as-mark="done"] .as-live-done,
+.as-live-mark[data-as-mark="failed"] .as-live-failed,
+.as-live-mark[data-as-mark="waiting"] .as-live-waiting,
+.as-live-mark[data-as-mark="stopped"] .as-live-stopped,
+.as-live-mark[data-as-mark="idle"] .as-live-idle {
+  opacity: 1;
+  stroke-dashoffset: 0;
+  transition:
+    opacity var(--as-motion-fast, 120ms) var(--as-ease-standard, ease),
+    stroke-dashoffset var(--as-motion-slow, 320ms) var(--as-ease-out-expo, ease-out) 80ms;
+}
+
+/* Light goes over the word for work that runs now. Both ends of it are colours that a person can read. */
+@media not (forced-colors: active) {
+  .as-shimmer {
+    color: transparent;
+    background-image: linear-gradient(100deg, var(--as-text-muted) 40%, var(--as-text-primary) 50%, var(--as-text-muted) 60%);
+    background-size: 250% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    animation: as-shimmer 2.4s linear infinite;
+  }
+}
+
+@keyframes as-shimmer {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+
+/* A label that rolls to its next text. */
+.as-roll {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+  transition: width var(--as-motion-slow, 320ms) var(--as-ease-out-expo, ease-out);
+}
+
+.as-roll-text[data-as-roll] {
+  display: inline-block;
+}
+
+.as-roll-text[data-as-roll="in"] {
+  animation: as-roll-in var(--as-motion-slow, 320ms) var(--as-ease-out-expo, ease-out) both;
+}
+
+.as-roll-text[data-as-roll="out"] {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  animation: as-roll-out var(--as-motion-normal, 200ms) var(--as-ease-standard, ease) both;
+}
+
+/* The light and the roll use one property, so a text that rolls in keeps both. */
+.as-roll-text.as-shimmer[data-as-roll="in"] {
+  animation:
+    as-roll-in var(--as-motion-slow, 320ms) var(--as-ease-out-expo, ease-out) both,
+    as-shimmer 2.4s linear infinite;
+}
+
+@keyframes as-roll-in {
+  from { opacity: 0; transform: translateY(60%); filter: blur(2px); }
+}
+
+@keyframes as-roll-out {
+  to { opacity: 0; transform: translateY(-60%); filter: blur(2px); }
+}
+
+.as-press {
+  transition:
+    transform var(--as-motion-fast, 120ms) var(--as-ease-standard, ease),
+    background-color var(--as-motion-fast, 120ms) var(--as-ease-standard, ease);
+}
+
+/* Only a screen reader finds it. */
+.as-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------- rich parts of a transcript */
+
+/* They stand on the ground of the chat, with no box around them. Only code has a soft ground. */
+.as-rt {
+  /* A row has space inside for its focus ring. This moves it back, so its mark stands below the text of the chat. */
+  --as-rt-bleed: var(--as-space-2);
+  --as-rt-pad: var(--as-space-1);
+  --as-rt-inner: max(6px, calc(var(--as-radius-md) - var(--as-rt-pad)));
+  --as-rt-mark: calc(var(--as-size-icon, 16px) + var(--as-space-2));
+  container: as-rt / inline-size;
+  position: relative;
+  display: block;
+  box-sizing: border-box;
+  min-width: 0;
+  overflow-x: clip;
+  background: transparent;
+  color: var(--as-text-primary);
+  font-family: var(--as-font-sans);
+  font-size: var(--as-font-size-sm);
+  font-weight: var(--as-font-weight-regular);
+  line-height: var(--as-line-height-normal);
+}
+
+.as-rt *,
+.as-rt *::before,
+.as-rt *::after {
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+.as-rt [hidden] {
+  display: none;
+}
+
+/* Every part cuts what leaves it, so each ring is inside. */
+.as-rt :focus-visible {
+  outline: var(--as-focus-width, 3px) solid var(--as-border-focus);
+  outline-offset: calc(-1 * var(--as-focus-width, 3px));
+}
+
+.as-rt :is(p, ol, ul, pre) {
+  margin: 0;
+  padding: 0;
+}
+
+.as-rt :is(ol, ul) {
+  list-style: none;
+}
+
+.as-rt:is(.as-rt-trace, .as-rt-thinking, .as-rt-error) {
+  margin-inline: calc(-1 * var(--as-rt-bleed));
+}
+
+.as-rt-line {
+  display: flex;
+  align-items: center;
+  gap: 0 var(--as-space-1);
+}
+
+.as-rt-row,
+.as-rt-action,
+.as-rt-link {
+  appearance: none;
+  margin: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  min-height: var(--as-size-target, 44px);
+  border-radius: var(--as-radius-sm);
+  cursor: pointer;
+}
+
+.as-rt-row {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--as-space-2);
+  max-width: 100%;
+  padding: 0 var(--as-rt-bleed);
+  text-align: start;
+  transition: background-color var(--as-motion-fast, 120ms) var(--as-ease-standard, ease);
+}
+
+.as-rt-row:disabled {
+  color: inherit;
+  cursor: default;
+}
+
+.as-rt-row:disabled > .as-rt-chevron {
+  display: none;
+}
+
+@media (hover: hover) {
+  .as-rt-row:hover:not(:disabled),
+  .as-rt-link:hover {
+    background-color: var(--as-bg-subtle);
+  }
+}
+
+.as-rt-label {
+  flex: 0 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-rt-summary > .as-rt-label,
+.as-rt-thinking[data-as-state="thinking"] .as-roll {
+  font-weight: var(--as-font-weight-medium);
+}
+
+.as-rt-thinking:not([data-as-state="thinking"]) .as-roll {
+  color: var(--as-text-secondary);
+}
+
+.as-rt-target {
+  flex: 0 1 auto;
+  overflow: hidden;
+  color: var(--as-text-secondary);
+  font-family: var(--as-font-mono);
+  font-size: var(--as-font-size-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.as-rt-call .as-rt-label {
+  flex-shrink: 0;
+  max-width: 100%;
+}
+
+.as-rt-time,
+.as-rt-counts,
+.as-rt-error-code,
+.as-rt-hunk-place {
+  flex: none;
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.as-rt-time:empty,
+.as-rt-target:empty {
+  display: none;
+}
+
+.as-rt-summary > .as-rt-time::before {
+  content: '\00b7';
+  margin-inline-end: var(--as-space-2);
+}
+
+.as-rt-chevron,
+.as-rt-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--as-text-muted);
+}
+
+.as-rt-chevron > svg {
+  width: 12px;
+  height: 12px;
+  transition: transform var(--as-motion-normal, 200ms) var(--as-ease-out-expo, ease-out);
+}
+
+.as-rt-chevron:dir(rtl) > svg {
+  transform: rotate(180deg);
+}
+
+.as-rt [aria-expanded="true"] > .as-rt-chevron > svg {
+  transform: rotate(90deg);
+}
+
+.as-rt-aside {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.as-rt-note {
+  padding-inline: var(--as-space-1);
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+}
+
+.as-rt-link {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  padding: 0 var(--as-space-2);
+  color: var(--as-action);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  text-decoration: none;
+}
+
+.as-rt-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* The drawing is small, and its target has the full size. */
+.as-rt-action {
+  position: relative;
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: var(--as-size-target, 44px);
+  padding: 0;
+  color: var(--as-text-secondary);
+}
+
+.as-rt-action::before {
+  content: '';
+  position: absolute;
+  inset: 7px;
+  border-radius: var(--as-radius-sm);
+  transition: background-color var(--as-motion-fast, 120ms) var(--as-ease-standard, ease);
+}
+
+@media (hover: hover) {
+  .as-rt-action:hover { color: var(--as-text-primary); }
+  .as-rt-action:hover::before { background-color: color-mix(in srgb, var(--as-text-muted) 18%, transparent); }
+}
+
+.as-rt-swap {
+  position: relative;
+  display: grid;
+}
+
+.as-rt-swap > * {
+  grid-area: 1 / 1;
+  color: inherit;
+  transition:
+    opacity var(--as-motion-fast, 120ms) var(--as-ease-standard, ease),
+    transform var(--as-motion-normal, 200ms) var(--as-ease-out-expo, ease-out);
+}
+
+.as-rt-action:not([data-as-copy="copied"]) .as-rt-swap > :last-child,
+.as-rt-action[data-as-copy="copied"] .as-rt-swap > :first-child {
+  opacity: 0;
+  transform: scale(0.6);
+}
+
+.as-rt-action[data-as-copy="copied"] .as-rt-swap { color: var(--as-tone-success); }
+.as-rt-action[data-as-copy="failed"] .as-rt-swap { color: var(--as-tone-danger); }
+
+/* The one soft object of a part. Its corners and the ones inside it have the same centre. */
+.as-rt-object {
+  max-width: 100%;
+  padding: var(--as-rt-pad);
+  overflow: hidden;
+  border-radius: var(--as-radius-md);
+  background-color: var(--as-bg-subtle);
+}
+
+.as-rt-object-head {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  min-height: var(--as-size-target, 44px);
+  padding-inline-start: var(--as-space-2);
+}
+
+.as-rt-object-title {
+  flex: 1 1 auto;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+}
+
+.as-rt-code {
+  max-width: 100%;
+  overflow: auto;
+  overscroll-behavior-x: contain;
+  border-radius: var(--as-rt-inner);
+  color: var(--as-text-primary);
+  font-family: var(--as-font-mono);
+  font-size: var(--as-font-size-xs);
+  line-height: var(--as-line-height-normal);
+  tab-size: 2;
+  white-space: pre;
+  scrollbar-width: thin;
+}
+
+.as-rt .as-rt-object > .as-rt-code {
+  max-height: min(60vh, 24rem);
+  padding: var(--as-space-2);
+}
+
+/* An ink of the terminal is a tone with enough of the text in it to stay readable. */
+.as-rt-ink[data-as-ink="danger"] { color: color-mix(in srgb, var(--as-tone-danger) 40%, var(--as-text-primary)); }
+.as-rt-ink[data-as-ink="success"] { color: color-mix(in srgb, var(--as-tone-success) 40%, var(--as-text-primary)); }
+.as-rt-ink[data-as-ink="warning"] { color: color-mix(in srgb, var(--as-tone-warning) 40%, var(--as-text-primary)); }
+.as-rt-ink[data-as-ink="info"] { color: color-mix(in srgb, var(--as-tone-info) 40%, var(--as-text-primary)); }
+.as-rt-ink[data-as-ink="progress"] { color: color-mix(in srgb, var(--as-tone-progress) 40%, var(--as-text-primary)); }
+.as-rt-ink[data-as-ink="muted"] { color: var(--as-text-secondary); }
+.as-rt-ink[data-as-strong] { font-weight: var(--as-font-weight-medium); }
+
+/* The calls stand below the words of their group. */
+.as-rt .as-rt-calls {
+  padding-inline-start: var(--as-rt-mark);
+}
+
+.as-rt[data-as-single] .as-rt-calls {
+  padding-inline-start: 0;
+}
+
+.as-rt-detail {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--as-space-2);
+}
+
+.as-rt-detail > .as-rt-object {
+  margin-inline: calc(var(--as-rt-bleed) + var(--as-rt-mark)) var(--as-rt-bleed);
+}
+
+.as-rt-detail > .as-rt-object:last-child {
+  margin-block-end: var(--as-space-2);
+}
+
+.as-rt-thoughts {
+  display: grid;
+  gap: var(--as-space-2);
+  padding-inline: calc(var(--as-rt-bleed) + var(--as-rt-mark)) var(--as-rt-bleed);
+}
+
+.as-rt-thought {
+  max-width: 68ch;
+  color: var(--as-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.as-rt-thought:last-child {
+  margin-block-end: var(--as-space-2);
+}
+
+/* The review of a diff */
+.as-rt-path {
+  display: flex;
+  flex: 0 1 auto;
+  font-family: var(--as-font-mono);
+  font-size: var(--as-font-size-xs);
+  white-space: nowrap;
+}
+
+/* A long folder gives way before the name of the file does. */
+.as-rt-path-folder {
+  flex: 0 1000 auto;
+  overflow: hidden;
+  color: var(--as-text-muted);
+  text-overflow: ellipsis;
+}
+
+.as-rt-path-file {
+  flex: 0 1 auto;
+  overflow: hidden;
+  font-weight: var(--as-font-weight-medium);
+  text-overflow: ellipsis;
+}
+
+.as-rt-counts {
+  color: var(--as-text-secondary);
+  font-family: var(--as-font-mono);
+}
+
+.as-rt-object-head > .as-rt-action {
+  margin-inline-start: auto;
+}
+
+.as-rt-hunk {
+  border-block-start: 1px solid var(--as-border-hairline);
+}
+
+.as-rt-hunk-head {
+  width: 100%;
+  border-radius: var(--as-rt-inner);
+}
+
+.as-rt-hunk-head > .as-rt-chevron {
+  margin-inline-start: auto;
+}
+
+@media (hover: hover) {
+  .as-rt-hunk-head:hover:not(:disabled) {
+    background-color: color-mix(in srgb, var(--as-text-muted) 12%, transparent);
+  }
+}
+
+/* As wide as its longest line, so the ground of each line goes to the end when a person scrolls. */
+.as-rt-lines {
+  --as-rt-gutter: calc(var(--as-rt-digits, 2) * 1ch + var(--as-space-3));
+  display: block;
+  width: max-content;
+  min-width: 100%;
+  padding-block-end: var(--as-space-1);
+  font: inherit;
+}
+
+.as-rt-diff-row {
+  --as-rt-line: var(--as-bg-subtle);
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--as-rt-gutter) var(--as-rt-gutter) minmax(0, 1fr);
+  background-color: var(--as-rt-line);
+}
+
+.as-rt-diff-row[data-as-diff="added"] { --as-rt-line: color-mix(in srgb, var(--as-tone-success) 12%, var(--as-bg-subtle)); }
+.as-rt-diff-row[data-as-diff="removed"] { --as-rt-line: color-mix(in srgb, var(--as-tone-danger) 12%, var(--as-bg-subtle)); }
+
+/* The numbers stay in view while the code moves below them. */
+.as-rt-diff-row::before,
+.as-rt-diff-row::after {
+  position: sticky;
+  z-index: 1;
+  grid-row: 1;
+  padding-inline-end: var(--as-space-2);
+  background-color: var(--as-rt-line);
+  color: var(--as-text-secondary);
+  font-variant-numeric: tabular-nums;
+  text-align: end;
+  user-select: none;
+}
+
+.as-rt-diff-row::before {
+  content: attr(data-as-old);
+  grid-column: 1;
+  inset-inline-start: 0;
+}
+
+.as-rt-diff-row::after {
+  content: attr(data-as-new);
+  grid-column: 2;
+  inset-inline-start: var(--as-rt-gutter);
+}
+
+.as-rt-diff-row > .as-diff-line {
+  grid-row: 1;
+  grid-column: 3;
+  padding-inline: var(--as-space-1) var(--as-space-3);
+  border: 0;
+  background: none;
+}
+
+.as-rt-diff-row .as-diff-word {
+  border-radius: 3px;
+  font-weight: inherit;
+  text-decoration: none;
+}
+
+.as-rt-diff-row[data-as-diff="added"] .as-diff-word { background-color: color-mix(in srgb, var(--as-tone-success) 28%, var(--as-bg-subtle)); }
+.as-rt-diff-row[data-as-diff="removed"] .as-diff-word { background-color: color-mix(in srgb, var(--as-tone-danger) 28%, var(--as-bg-subtle)); }
+
+/* The line of an open finding. Its number stays in view, so the mark does too. */
+.as-rt-diff-row[data-as-marked]::after {
+  background-color: var(--as-accent);
+  color: var(--as-accent-contrast);
+}
+
+.as-rt-diff > .as-rt-line .as-rt-label {
+  font-weight: var(--as-font-weight-medium);
+}
+
+.as-rt-finding + .as-rt-finding {
+  border-block-start: 1px solid var(--as-border-hairline);
+}
+
+.as-rt-finding-head {
+  width: 100%;
+  padding-block: var(--as-space-2);
+}
+
+.as-rt-finding-head > .as-rt-label {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.as-rt-finding-head > .as-rt-chevron {
+  margin-inline-start: auto;
+}
+
+/* The word beside the title says the same, so the colour is never alone. */
+.as-rt-severity {
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 2px;
+  background-color: var(--as-tone-neutral);
+}
+
+.as-rt-severity[data-as-severity="critical"] { background-color: var(--as-tone-danger); }
+.as-rt-severity[data-as-severity="warning"] { background-color: var(--as-tone-warning); }
+
+.as-rt-finding-detail {
+  max-width: 68ch;
+  color: var(--as-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.as-rt .as-rt-finding-detail {
+  padding: 0 var(--as-rt-bleed) var(--as-space-3) calc(var(--as-rt-bleed) + 10px + var(--as-space-2));
+}
+
+/* An error: a small mark and calm words, and never a red box. */
+.as-rt-error-head {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--as-space-2);
+  padding-inline: var(--as-rt-bleed);
+}
+
+/* The mark and the buttons stand on the middle of the first line. */
+.as-rt-error-head > .as-live-mark {
+  margin-block-start: calc((var(--as-size-target, 44px) - var(--as-size-icon, 16px)) / 2);
+}
+
+.as-rt-error-text {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 2px;
+  padding-block: calc((var(--as-size-target, 44px) - 1lh) / 2) 0;
+}
+
+.as-rt-error-title {
+  font-weight: var(--as-font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.as-rt-error-detail {
+  max-width: 68ch;
+  color: var(--as-text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.as-rt-error-facts {
+  display: flex;
+  align-items: baseline;
+  gap: var(--as-space-2);
+}
+
+.as-rt-error-facts > .as-rt-target + .as-rt-error-code::before {
+  content: '\00b7';
+  margin-inline-end: var(--as-space-2);
+}
+
+.as-rt-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+}
+
+.as-rt-error > .as-rt-line {
+  padding-inline-start: var(--as-rt-mark);
+}
+
+@container as-rt (max-width: 30rem) {
+  .as-rt-call > .as-rt-line {
+    flex-wrap: wrap;
+  }
+
+  /* The words go below the row, and stand under its name. */
+  .as-rt-aside {
+    flex: 1 0 100%;
+    margin-block-start: calc(-1 * var(--as-space-2));
+    padding-inline-start: calc(var(--as-rt-bleed) + var(--as-rt-mark) - var(--as-space-1));
+    padding-block-end: var(--as-space-2);
+  }
+
+  .as-rt-aside:has(.as-rt-link) {
+    padding-block-end: 0;
+  }
+
+  .as-rt .as-rt-calls {
+    padding-inline-start: var(--as-space-2);
+  }
+
+  .as-rt-detail > .as-rt-object {
+    margin-inline: var(--as-rt-bleed);
+  }
+
+  /* One number is enough here, and the sign of the line stays. */
+  .as-rt-diff-row {
+    grid-template-columns: 0 var(--as-rt-gutter) minmax(0, 1fr);
+  }
+
+  .as-rt-diff-row::before {
+    content: none;
+  }
+
+  .as-rt-diff-row::after {
+    inset-inline-start: 0;
+  }
+
+  .as-rt-finding-head {
+    flex-wrap: wrap;
+  }
+
+  .as-rt-finding-head > .as-rt-label {
+    flex: 1 1 0;
+  }
+
+  .as-rt-finding-head > .as-rt-time {
+    order: 1;
+    flex: 1 0 100%;
+    padding-inline-start: calc(10px + var(--as-space-2));
+  }
+
+  .as-rt-error-head {
+    flex-wrap: wrap;
+  }
+
+  .as-rt-error-text {
+    flex: 1 1 0;
+  }
+
+  .as-rt-error-head > .as-rt-actions {
+    flex: 1 0 100%;
+    padding-inline-start: calc(var(--as-rt-mark) - var(--as-space-2));
+  }
+}
+
+@media (forced-colors: active) {
+  .as-rt :focus-visible {
+    outline-color: Highlight;
+  }
+
+  .as-rt-object {
+    border: 1px solid CanvasText;
+  }
+
+  .as-rt-row:disabled {
+    color: CanvasText;
+  }
+
+  .as-rt-severity {
+    border: 5px solid CanvasText;
+  }
+
+  .as-rt-severity[data-as-severity="note"] {
+    border-width: 1px;
+  }
+
+  .as-rt-diff-row .as-diff-word {
+    text-decoration: underline;
+    text-decoration-thickness: 2px;
+  }
+
+  .as-rt-diff-row[data-as-marked]::after {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+}
+
+@media print {
+  .as-rt .as-rt-code {
+    max-height: none;
+    overflow: visible;
+    white-space: pre-wrap;
+  }
+}
+
+/* ---------------------------------------------------------------- less motion */
+
+/* This layer stops every motion of this file. The rules above stand in no layer, and a plain rule in a layer is weaker
+ * than those. An important one is stronger than all of them, whatever their selector is. The end state always stays. */
+@layer as.motion-override {
+  @media (prefers-reduced-motion: reduce) {
+    :is(.as-fold, .as-fold-body, .as-live-mark, .as-live-rays, .as-live-shape, .as-shimmer, .as-roll, .as-roll-text,
+      .as-press, .as-active-arc, .as-button, .as-progress-fill, .as-progress-failed),
+    :is(.as-rt-row, .as-rt-swap > *, .as-rt-chevron > svg),
+    .as-rt-action::before,
+    .as-button[aria-busy="true"]::before {
+      animation: none !important;
+      transition: none !important;
+    }
+
+    .as-press:active,
+    .as-button:active {
+      transform: none !important;
+    }
+
+    .as-shimmer {
+      background-image: none !important;
+      color: var(--as-text-primary) !important;
+    }
+  }
+
+  :is(.as-fold, .as-fold-body, .as-live-mark, .as-live-rays, .as-live-shape, .as-shimmer, .as-roll, .as-roll-text, .as-press,
+    .as-active-arc, .as-button, .as-progress-fill, .as-progress-failed, .as-rt-row, .as-rt-swap > *,
+    .as-rt-chevron > svg):is([data-as-motion="reduced"], [data-as-motion="reduced"] *),
+  .as-rt-action:is([data-as-motion="reduced"], [data-as-motion="reduced"] *)::before,
+  .as-button[aria-busy="true"]:is([data-as-motion="reduced"], [data-as-motion="reduced"] *)::before {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  :is(.as-press, .as-button):active:is([data-as-motion="reduced"], [data-as-motion="reduced"] *) {
+    transform: none !important;
+  }
+
+  .as-shimmer:is([data-as-motion="reduced"], [data-as-motion="reduced"] *) {
+    background-image: none !important;
+    color: var(--as-text-primary) !important;
   }
 }

@@ -106,3 +106,24 @@ export type {
   StatusViewController,
   StatusViewRendererOptions,
 } from './status-view.js';
+
+export {
+  renderDiffReviewBlock,
+  renderStructuredError,
+  renderThinkingStatus,
+  renderToolCallTrace,
+} from './rich-transcript.js';
+export type {
+  DiffFinding,
+  DiffReview,
+  FindingSeverity,
+  RichTranscriptOptions,
+  RichTranscriptView,
+  StructuredError,
+  StructuredErrorOptions,
+  ThinkingStatus,
+  ToolCall,
+  ToolCallState,
+  ToolCallTrace,
+  ToolCallTraceOptions,
+} from './rich-transcript.js';

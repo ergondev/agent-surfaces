@@ -22,6 +22,8 @@ pub const fn inner_corner_radius_px(outer_px: f32, padding_px: f32, border_px: f
 }
 
 pub mod base {
+    pub const EASE_OUT_EXPO: [f32; 4] = [0.22f32, 1.0f32, 0.36f32, 1.0f32];
+    pub const EASE_STANDARD: [f32; 4] = [0.2f32, 0.0f32, 0.0f32, 1.0f32];
     pub const FOCUS_DISTANCE_PX: f32 = 2.0f32;
     pub const FOCUS_WIDTH_PX: f32 = 3.0f32;
     pub const FONT_MONO: &str = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace";
