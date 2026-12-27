@@ -19,7 +19,8 @@ export {
   revealBidiControls,
 } from './security.js';
 
-export { normalizeTone, resolveStatusMeta } from './statuses.js';
+export { normalizeTone, resolveStatusMeta, shapeOfState } from './statuses.js';
+export { createStatusMarkSvg } from './status-mark.js';
 export type { ResolvedStatusMeta, StatusShape } from './statuses.js';
 
 export { ICON_PATHS, createSvgIcon, lookupIconPath } from './icons.js';

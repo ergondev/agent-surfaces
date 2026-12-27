@@ -9,6 +9,10 @@ export type ApprovalState = (typeof APPROVAL_STATES)[number];
 export const APPROVAL_LABELS: Readonly<Record<ApprovalState, string>> = { pending: 'Pending', approved: 'Approved', rejected: 'Rejected', expired: 'Expired', 'no-permission': 'No permission' };
 export const isApprovalState = (value: string): value is ApprovalState => APPROVAL_STATES.includes(value as ApprovalState);
 
+/** The words of the request. The list in the bottom pill shows them too. */
+export const APPROVAL_TITLE = 'Remove 14 old upload parts?';
+export const APPROVAL_FROM = 'Builder asks';
+
 export type Decision = 'approve' | 'reject';
 type Outcome = 'approved' | 'rejected' | 'expired';
 
@@ -45,7 +49,7 @@ export const approvalDocument = documentOf(
     children: [
       t('stack', { direction: 'row', gap: 'small', wrap: true }, {
         when: { value: { $bind: '/ask/open' } },
-        children: [t('avatar', { actor: { $bind: '/ask/by' } }), t('text', { text: { $bind: '/ask/title' }, role: 'heading' }), t('text', { text: { $bind: '/ask/who' }, tone: 'muted' }), t('time', { at: { $bind: '/ask/at' }, style: 'relative' })],
+        children: [t('icon', { icon: 'warning', tone: 'warning' }), t('avatar', { actor: { $bind: '/ask/by' } }), t('text', { text: { $bind: '/ask/title' }, role: 'heading' }), t('text', { text: { $bind: '/ask/who' }, tone: 'muted' }), t('time', { at: { $bind: '/ask/at' }, style: 'relative' })],
       }),
       t('text', { text: { $bind: '/ask/effect' } }, { when: { value: { $bind: '/ask/open' } } }),
       t('code', { text: { $bind: '/ask/command' }, language: 'shell', copyable: true, wrap: true }, { when: [{ value: { $bind: '/ask/open' } }, { value: { $bind: '/local/details', else: false } }] }),
@@ -96,9 +100,9 @@ export class Approval {
           id: 'a-17',
           digest: 'sha256:9f2c',
           by: { id: 'builder', kind: 'agent', name: 'Builder' },
-          who: 'Builder asks',
+          who: APPROVAL_FROM,
           at: ASKED,
-          title: 'Remove 14 old upload parts?',
+          title: APPROVAL_TITLE,
           effect: '2.1 GB in the test storage. No finished upload uses them, and a removed part cannot come back.',
           command: 'storage remove uploads-test/parts --older-than 30d --count 14',
           open: this.open,

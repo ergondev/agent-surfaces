@@ -424,7 +424,7 @@ export function approvalPage(): Page {
     usePill: true,
     prepare: ({ approval, pill }, view) => {
       approval.state = askedIn(view);
-      pill.panel = 'needs';
+      pill.panel = 'approvals';
     },
     ask: () => demo.parts.ask(),
     approvalState: () => demo.parts.approval.state,
@@ -437,6 +437,7 @@ export function approvalPage(): Page {
     title: 'Composer approval',
     summary: 'Approvals, questions, running status, and voice all live in the unified bottom pill integrated with the composer.',
     ...history({
+      '0.5.0': 'The approvals open as a list, and a press on a row opens the request.',
       '0.4.0': 'Moved approval into the unified bottom pill alongside ask_user questions, running status, and voice dictation.',
       '0.3.0': 'The question and the agent that asks share one line, so more of the conversation stays visible. A key that a person presses in a surface of the feed never answers.',
       '0.2.0': 'The approval moved from a separate card into the composer, with keys and an inspect button.',
@@ -445,6 +446,7 @@ export function approvalPage(): Page {
     rules: [
       'One action, its exact effect and two answers. The words come from the host, never from the agent that asks.',
       'Inspect shows the exact command before a person decides.',
+      'The list comes first, also with one approval in it. The keys answer only an open request.',
       'The keys answer only while the field is empty, and never from a surface in the feed. Nobody approves by accident.',
       'The answer stays as one quiet line. The field below it is always free for a message.',
     ],

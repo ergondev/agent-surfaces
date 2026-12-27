@@ -14,9 +14,9 @@ import type { Wire } from './wire.js';
 export const TRIAGE_WORDS: Readonly<Record<TriageStatusV1, readonly [string, ToneV1, StatusShape]>> = {
   auto_fixed: ['Fixed by the agent', 'success', 'check'],
   fixed: ['Fixed', 'success', 'check'],
-  needs_decision: ['Needs a decision', 'warning', 'diamond'],
+  needs_decision: ['Needs a decision', 'warning', 'warning'],
   open: ['Open', 'info', 'hollow'],
-  in_progress: ['In progress', 'progress', 'half'],
+  in_progress: ['In progress', 'progress', 'ring'],
   parked: ['Parked', 'neutral', 'half'],
   deferred: ['Deferred', 'neutral', 'half'],
 };

@@ -592,7 +592,9 @@ body {
 .sample .side-row { cursor: default; }
 .sample .ask { padding: var(--as-space-3) var(--as-space-3) var(--as-space-1); }
 .sample .as-button { padding-inline: var(--as-space-3); }
-.sample-field { display: flex; align-items: center; min-height: var(--as-size-target); padding-inline: var(--as-space-3); color: var(--as-text-muted); }
+.sample-field { display: flex; align-items: center; min-height: 1.75rem; color: var(--as-text-muted); }
+.sample-pill { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--as-space-1) var(--as-space-3); width: fit-content; max-width: 100%; margin: 0 auto var(--as-space-2); padding: var(--as-space-1) var(--as-space-3); border-radius: var(--as-radius-md); background: var(--look-dock-pill); font-size: var(--as-font-size-xs); }
+.sample .composer :is(.composer-icon, .send) { cursor: default; }
 @media (any-pointer: coarse) {
   .direction-use { min-height: var(--as-size-target); }
 }

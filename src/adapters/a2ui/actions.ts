@@ -4,7 +4,7 @@ import {
   type SurfaceDispatchResultV1,
   type SurfaceHostAdapterV1,
 } from '../../core/index.js';
-import type { ChoiceActionV1, ChoiceOptionV1 } from '../../choice/index.js';
+import { readChoiceOptionNotes, type ChoiceActionV1, type ChoiceOptionV1 } from '../../choice/index.js';
 import {
   isTriageStatus,
   TRIAGE_DISCUSS_MODES,
@@ -191,6 +191,13 @@ function parseChoiceAction(
     if (note !== undefined && typeof note !== 'string') {
       return fail('INVALID_ACTION_PAYLOAD', 'select_option note must be a string');
     }
+    const optionNotes = context['option_notes'] === undefined ? [] : readChoiceOptionNotes(context['option_notes']);
+    if (optionNotes === null || optionNotes.some(({ option_id }) => !optionIds.includes(option_id))) {
+      return fail(
+        'INVALID_ACTION_PAYLOAD',
+        'select_option option_notes must be { option_id, note } entries of selected options',
+      );
+    }
     const actionId = context['actionId'];
     if (actionId !== undefined && !isNonEmptyString(actionId)) {
       return fail('INVALID_ACTION_PAYLOAD', 'select_option actionId must be a non-empty string');
@@ -201,6 +208,7 @@ function parseChoiceAction(
       option_ids: [...optionIds],
       options,
       ...(note !== undefined ? { note } : {}),
+      ...(optionNotes.length > 0 ? { option_notes: optionNotes } : {}),
       ...(actionId !== undefined ? { actionId } : {}),
     };
   }

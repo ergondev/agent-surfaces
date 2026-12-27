@@ -126,6 +126,9 @@
 /* The button has the width of its longest word in each state, so a choice never breaks the line in another place. */
 .plan-pick::after { content: attr(data-longest); display: block; overflow: hidden; height: 0; visibility: hidden; }
 .plan-answer { align-items: end; }
+/* The row of the note is always there, so a choice never moves the buttons above it. */
+.plan-note { display: grid; align-content: start; justify-items: start; gap: var(--as-space-1); min-width: 0; min-height: 1.75rem; }
+.plan-note > .answer-note { width: 100%; }
 .plan-request { display: flex; flex-wrap: wrap; align-items: end; gap: var(--as-space-1); }
 .plan-request > .as-field { flex: 1 1 12em; }
 .plan-send { display: flex; gap: var(--as-space-1); }

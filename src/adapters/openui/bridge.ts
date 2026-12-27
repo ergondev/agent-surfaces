@@ -1,5 +1,6 @@
 import {
   CHOICE_SURFACE_SCHEMA_ID,
+  readChoiceOptionNotes,
   type ChoiceActionV1,
   type ChoiceOptionV1,
 } from '../../choice/index.js';
@@ -499,6 +500,15 @@ function validateChoiceAction(
     if (rawAction['note'] !== undefined && typeof rawAction['note'] !== 'string') {
       return fail('INVALID_OPENUI_ACTION', 'Choice "select_option" note must be a string.');
     }
+    const optionIds = rawAction['option_ids'];
+    const optionNotes =
+      rawAction['option_notes'] === undefined ? [] : readChoiceOptionNotes(rawAction['option_notes']);
+    if (optionNotes === null || optionNotes.some(({ option_id }) => !optionIds.includes(option_id))) {
+      return fail(
+        'INVALID_OPENUI_ACTION',
+        'Choice "select_option" option_notes must be { option_id, note } entries of selected options.',
+      );
+    }
     if (rawAction['actionId'] !== undefined && !isNonEmptyString(rawAction['actionId'])) {
       return fail(
         'INVALID_OPENUI_ACTION',
@@ -512,6 +522,7 @@ function validateChoiceAction(
       option_ids: [...rawAction['option_ids']],
       options: rawAction['options'].map(cloneChoiceOption),
       ...(rawAction['note'] !== undefined ? { note: rawAction['note'] } : {}),
+      ...(optionNotes.length > 0 ? { option_notes: optionNotes } : {}),
       ...(rawAction['actionId'] !== undefined ? { actionId: rawAction['actionId'].trim() } : {}),
     };
     return { ok: true, action };

@@ -108,7 +108,17 @@
 [data-tone='warning'] { --mark: var(--as-tone-warning); }
 [data-tone='danger'] { --mark: var(--as-tone-danger); }
 
+/* A mark with a detail inside needs more room than a plain shape. */
+.as-mark:is([data-shape='ring'], [data-shape='warning'], [data-shape='question']) svg {
+  width: 0.95em;
+  height: 0.95em;
+  stroke-width: 1.2;
+}
+.as-mark .track {
+  stroke-opacity: 0.32;
+}
 .as-mark[data-shape='ring'] svg {
+  stroke-width: 1.6;
   animation: as-turn 1.4s linear infinite;
 }
 @keyframes as-turn {

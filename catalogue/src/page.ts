@@ -68,7 +68,7 @@ export interface Page {
 /** One preview. What is inside belongs to the component, and what is around it on the canvas belongs to the catalogue. */
 export const item = (...children: Child[]): HTMLElement => h('div', { class: 'item as-root' }, children);
 
-export const VERSIONS = { '0.4.0': '2026-12-26', '0.3.0': '2026-12-25', '0.2.0': '2026-12-25', '0.1.0': '2026-12-25' } as const;
+export const VERSIONS = { '0.5.0': '2026-12-28', '0.4.0': '2026-12-26', '0.3.0': '2026-12-25', '0.2.0': '2026-12-25', '0.1.0': '2026-12-25' } as const;
 export type Version = keyof typeof VERSIONS;
 
 /** What changed in each version of a page, the last one first. The version of a page is the one of its last change, so a page that did not change never claims a new one. */

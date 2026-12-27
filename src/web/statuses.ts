@@ -10,7 +10,9 @@ export type StatusShape =
   | 'minus'
   | 'square'
   | 'triangle'
-  | 'ring';
+  | 'ring'
+  | 'warning'
+  | 'question';
 
 export interface ResolvedStatusMeta {
   readonly tone: ToneV1;
@@ -24,7 +26,7 @@ const KNOWN_STATUSES: Readonly<Record<string, Readonly<Record<string, { readonly
     idle: { tone: 'neutral', label: 'Idle', shape: 'hollow' },
     queued: { tone: 'info', label: 'Queued', shape: 'half' },
     working: { tone: 'progress', label: 'Working', shape: 'ring' },
-    waiting: { tone: 'warning', label: 'Waiting', shape: 'diamond' },
+    waiting: { tone: 'warning', label: 'Waiting', shape: 'warning' },
     paused: { tone: 'neutral', label: 'Paused', shape: 'minus' },
     done: { tone: 'success', label: 'Done', shape: 'check' },
     failed: { tone: 'danger', label: 'Failed', shape: 'cross' },
@@ -33,8 +35,8 @@ const KNOWN_STATUSES: Readonly<Record<string, Readonly<Record<string, { readonly
   attention: {
     none: { tone: 'neutral', label: 'None', shape: 'hollow' },
     unseen: { tone: 'info', label: 'Unseen', shape: 'dot' },
-    input: { tone: 'warning', label: 'Needs input', shape: 'diamond' },
-    failure: { tone: 'danger', label: 'Failure', shape: 'triangle' },
+    input: { tone: 'warning', label: 'Needs input', shape: 'warning' },
+    failure: { tone: 'danger', label: 'Failure', shape: 'cross' },
   },
   link: {
     connecting: { tone: 'info', label: 'Connecting', shape: 'half' },
@@ -45,7 +47,7 @@ const KNOWN_STATUSES: Readonly<Record<string, Readonly<Record<string, { readonly
   },
   tool: {
     drafting: { tone: 'neutral', label: 'Drafting', shape: 'hollow' },
-    awaiting_approval: { tone: 'warning', label: 'Awaiting approval', shape: 'diamond' },
+    awaiting_approval: { tone: 'warning', label: 'Awaiting approval', shape: 'warning' },
     running: { tone: 'progress', label: 'Running', shape: 'ring' },
     succeeded: { tone: 'success', label: 'Succeeded', shape: 'check' },
     failed: { tone: 'danger', label: 'Failed', shape: 'cross' },
@@ -63,7 +65,7 @@ const KNOWN_STATUSES: Readonly<Record<string, Readonly<Record<string, { readonly
   delivery: {
     sending: { tone: 'progress', label: 'Sending', shape: 'ring' },
     queued: { tone: 'info', label: 'Queued', shape: 'half' },
-    steering: { tone: 'progress', label: 'Steering', shape: 'diamond' },
+    steering: { tone: 'progress', label: 'Steering', shape: 'ring' },
     committed: { tone: 'success', label: 'Committed', shape: 'check' },
     saved: { tone: 'neutral', label: 'Saved', shape: 'hollow' },
     delivered: { tone: 'info', label: 'Delivered', shape: 'dot' },
@@ -72,7 +74,7 @@ const KNOWN_STATUSES: Readonly<Record<string, Readonly<Record<string, { readonly
     failed: { tone: 'danger', label: 'Failed', shape: 'cross' },
   },
   presence: {
-    active: { tone: 'success', label: 'Active', shape: 'dot' },
+    active: { tone: 'success', label: 'Active', shape: 'ring' },
     idle: { tone: 'neutral', label: 'Idle', shape: 'hollow' },
     working: { tone: 'progress', label: 'Working', shape: 'ring' },
     away: { tone: 'warning', label: 'Away', shape: 'minus' },
@@ -84,6 +86,26 @@ const KNOWN_STATUSES: Readonly<Record<string, Readonly<Record<string, { readonly
     lost: { tone: 'danger', label: 'Lost', shape: 'cross' },
   },
 };
+
+/** Words that hosts use for the three states that each surface shows in the same way. */
+const SHAPE_OF_STATE: Readonly<Record<string, StatusShape>> = {
+  active: 'ring',
+  running: 'ring',
+  working: 'ring',
+  in_progress: 'ring',
+  pending: 'warning',
+  waiting: 'warning',
+  needs_you: 'warning',
+  needs_input: 'warning',
+  awaiting_approval: 'warning',
+  question: 'question',
+};
+
+/** The shape for a free status word of a host, for example `In progress`. A word that no list has gets a dot. */
+export function shapeOfState(value: unknown): StatusShape {
+  const word = typeof value === 'string' ? value.trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
+  return Object.prototype.hasOwnProperty.call(SHAPE_OF_STATE, word) ? SHAPE_OF_STATE[word]! : 'dot';
+}
 
 const VALID_TONES = new Set<ToneV1>(['neutral', 'info', 'progress', 'success', 'warning', 'danger']);
 

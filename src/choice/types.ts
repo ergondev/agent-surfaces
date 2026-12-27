@@ -46,6 +46,12 @@ export interface ChoiceSurfaceSpecV1 {
   options: ChoiceOptionV1[];
 }
 
+/** What a person wrote about one option. It is a list and not a record, so no option id can be a name of the language. */
+export interface ChoiceOptionNoteV1 {
+  option_id: string;
+  note: string;
+}
+
 export type ChoiceActionV1 =
   | {
       type: 'select_option';
@@ -53,6 +59,8 @@ export type ChoiceActionV1 =
       option_ids: string[];
       options: ChoiceOptionV1[];
       note?: string;
+      /** One note at most for each selected option, in the order of `option_ids`. */
+      option_notes?: ChoiceOptionNoteV1[];
       actionId?: string;
     }
   | {
@@ -76,9 +84,12 @@ export interface ChoiceStateV1 {
   selectedOptionIds: string[];
   comparedOptionIds: string[];
   note?: string;
+  /** The notes of the options. A note stays when its option loses the selection, and only a selected option sends it. */
+  optionNotes?: ChoiceOptionNoteV1[];
   committed?: boolean;
   committedOptionIds?: string[];
   committedNote?: string;
+  committedOptionNotes?: ChoiceOptionNoteV1[];
 }
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
@@ -87,6 +98,26 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function isStringArray(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === 'string');
+}
+
+/**
+ * Reads option notes from data. An entry with no id or with no text is left out, and the last note of an option counts.
+ * `null`: the value is not a list of option notes.
+ */
+export function readChoiceOptionNotes(value: unknown): ChoiceOptionNoteV1[] | null {
+  if (!Array.isArray(value)) {
+    return null;
+  }
+  const notes = new Map<string, string>();
+  for (const entry of value) {
+    if (!isPlainRecord(entry) || typeof entry['option_id'] !== 'string' || typeof entry['note'] !== 'string') {
+      return null;
+    }
+    if (entry['option_id'].length > 0 && entry['note'].trim().length > 0) {
+      notes.set(entry['option_id'], entry['note']);
+    }
+  }
+  return Array.from(notes, ([option_id, note]) => ({ option_id, note }));
 }
 
 function isChoiceOptionV1(value: unknown): value is ChoiceOptionV1 {

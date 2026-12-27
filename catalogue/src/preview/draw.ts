@@ -48,7 +48,10 @@ const SHAPES: Readonly<Record<StatusShape, () => SVGElement>> = {
   minus: () => s('path', { d: 'M2.4 6h7.2' }),
   square: () => s('rect', { x: 2.5, y: 2.5, width: 7, height: 7, rx: 1, class: 'fill' }),
   triangle: () => s('path', { d: 'M6 1.6 11 10.4H1z', class: 'fill' }),
-  ring: () => s('path', { d: 'M6 2a4 4 0 1 0 4 4' }),
+  // The live sign of work: a quiet track, and an arc that turns.
+  ring: () => s('g', null, s('circle', { cx: 6, cy: 6, r: 4.75, class: 'track' }), s('path', { d: 'M6 1.25A4.75 4.75 0 0 1 10.75 6' })),
+  warning: () => s('path', { d: 'M6 1.2 11.2 10.6H.8zM6 4.8v2.4M6 8.9h.01' }),
+  question: () => s('path', { d: 'M6 1a5 5 0 1 0 0 10A5 5 0 0 0 6 1zM4.7 4.8a1.35 1.35 0 0 1 2.6.45c0 .9-1.3 1.1-1.3 1.85M6 8.7h.01' }),
 };
 
 /** A small mark carries the colour, and its shape carries the same meaning without the colour. */

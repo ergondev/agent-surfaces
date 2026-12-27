@@ -13,6 +13,7 @@
 import type { ToneV1 } from '../../src/contracts/index.js';
 import { askKey, type ApprovalState } from './approval.js';
 import type { BottomPill } from './bottom-pill.js';
+import { composer, fitFields, withFiles } from './composer.js';
 import { activeReply, pendingOf, placeInLine, zoneOf, type DeliveryEvent, type DeliveryState, type Thread, type UserMessage, type Way } from './delivery.js';
 import { h, render, type Child } from './dom.js';
 import { MEASURE, followsAfter, measureTokens, showsLead, tail, type MeasureName } from './measure.js';
@@ -33,8 +34,8 @@ interface StateMeta {
 export const MESSAGE_STATES: Readonly<Record<DeliveryState, StateMeta>> = {
   sending: { name: 'Sending', word: 'Sending', shape: 'ring', tone: 'neutral', place: 'Where it will wait', meaning: 'It is on its way. The host does not have it yet.', person: 'Nothing to do. It keeps its place.' },
   queued: { name: 'Queued', word: 'Queued', shape: 'half', tone: 'neutral', place: 'Tray above the composer', meaning: 'The host has it. The agent reads it in its own turn, after the active run.', person: 'Steer the run with it, or remove it.' },
-  steering_waiting: { name: 'Steering, waiting', word: 'Waits for this reply to end', shape: 'dot', tone: 'info', place: 'In the feed, below the live reply', meaning: 'It steers the active run. The run reads it when the reply that it writes now is finished.', person: 'Remove it before the reply ends.' },
-  steering: { name: 'Steering', word: 'The run reads it now', shape: 'dot', tone: 'progress', place: 'In the feed, below the live reply', meaning: 'The active run took it, and works it into the same turn.', person: 'Wait a moment. The answer comes next.' },
+  steering_waiting: { name: 'Steering, waiting', word: 'Waits for this reply to end', shape: 'warning', tone: 'warning', place: 'In the feed, below the live reply', meaning: 'It steers the active run. The run reads it when the reply that it writes now is finished.', person: 'Remove it before the reply ends.' },
+  steering: { name: 'Steering', word: 'The run reads it now', shape: 'ring', tone: 'progress', place: 'In the feed, below the live reply', meaning: 'The active run took it, and works it into the same turn.', person: 'Wait a moment. The answer comes next.' },
   committed: { name: 'In turn', word: 'Read in turn', shape: 'check', tone: 'neutral', place: 'In the feed, for ever', meaning: 'It is bound to a turn, and its place is final.', person: 'Reply to it, or quote it.' },
   failed: { name: 'Not sent', word: 'Not sent', shape: 'cross', tone: 'danger', place: 'Tray above the composer', meaning: 'The host refused it, or the connection was lost. The agent does not have it, and its text is safe.', person: 'Send it again, or remove it.' },
 };
@@ -160,6 +161,8 @@ export class ThreadWindow {
   private focusing = 0;
   /** The person uses the keyboard now, and not a pointer. */
   private keys = false;
+  /** The names of the files that go with the next message. */
+  private files: readonly string[] = [];
   private readonly ended = new AbortController();
 
   constructor(
@@ -199,7 +202,7 @@ export class ThreadWindow {
       ) {
         return;
       }
-      const name = askKey(event, box !== null && box.value !== '');
+      const name = askKey(event, (box !== null && box.value !== '') || this.files.length > 0);
       const button = name && this.dock.querySelector<HTMLElement>(`[data-ask="${name}"]`);
       if (!button) return;
       event.preventDefault();
@@ -291,6 +294,7 @@ export class ThreadWindow {
     Object.assign(this.jump, { transcript: 0, waiting: 0, events: 0 });
     this.fresh = this.follow = true;
     this.opened = this.used = this.last = null;
+    this.files = [];
     this.list.replaceChildren();
     this.list.style.minHeight = '';
     this.arrive();
@@ -341,7 +345,7 @@ export class ThreadWindow {
     });
   }
 
-  private box = (): HTMLTextAreaElement | null => this.dock.querySelector('textarea');
+  private box = (): HTMLTextAreaElement | null => this.dock.querySelector('[data-composer="main"] textarea');
 
   private setFollow(on: boolean): void {
     if (on === this.follow) return;
@@ -352,9 +356,10 @@ export class ThreadWindow {
 
   private send = (): void => {
     const box = this.box(),
-      text = box?.value.trim();
+      text = withFiles(box?.value ?? '', this.files);
     if (!box || !text) return;
     box.value = '';
+    this.files = [];
     this.actions.send(text);
     this.goLive();
     box.focus({ preventScroll: true });
@@ -434,94 +439,38 @@ export class ThreadWindow {
           )
         : null,
       this.options.pill ? this.options.pill.draw(this.options.ask?.() ?? null, this.options.approvalState?.() ?? null, busy) : null,
-      h(
-        'form',
-        {
-          class: 'composer',
-          'data-k': 'composer',
-          onsubmit: (event: Event) => {
-            event.preventDefault();
-            this.send();
-          },
+      composer({
+        name: 'main',
+        label: 'Message to the agent',
+        placeholder: busy ? 'Message thread, or type / for commands' : 'Write to the agent',
+        value: this.box()?.value ?? '',
+        files: this.files,
+        setFiles: (files) => {
+          this.files = files;
+          if (this.last) this.draw(this.last);
+          this.box()?.focus({ preventScroll: true });
         },
-        h(
-          'div',
-          { class: 'composer-line', 'data-k': 'line' },
-          h('textarea', {
-            rows: 1,
-            value: this.box()?.value ?? '',
-            'aria-label': 'Message to the agent',
-            placeholder: busy ? 'Message thread, or type / for commands' : 'Write to the agent',
-            oninput: () => {
-              const btn = this.dock.querySelector<HTMLButtonElement>('.send');
-              btn?.classList.toggle('is-ready', Boolean(this.box()?.value.trim()));
-            },
-            onkeydown: (event: Event) => {
-              const e = event as KeyboardEvent;
-              // An empty field leaves Ctrl and Enter to the approval.
-              if (e.key !== 'Enter' || e.shiftKey || e.isComposing || ((e.ctrlKey || e.metaKey) && !this.box()?.value.trim())) return;
-              e.preventDefault();
-              this.send();
-            },
-          }),
-        ),
-        h(
-          'div',
-          { class: 'composer-bar', 'data-k': 'composer-bar' },
-          h(
-            'button',
-            {
-              type: 'button',
-              class: 'composer-icon',
-              'data-k': 'composer-attach',
-              title: 'Attach file or context',
-              'aria-label': 'Attach file or context',
-              onclick: () => this.box()?.focus({ preventScroll: true }),
-            },
-            icon('add'),
-          ),
-          h('span', { class: 'composer-grow' }),
-          busy
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  class: 'way',
-                  'aria-pressed': steers,
-                  title: steers ? 'The active run reads your next message' : 'Your next message waits for its own turn',
-                  onclick: () => this.actions.setWay(steers ? 'queue' : 'steer'),
-                },
-                h('span', null, 'Steer'),
-              )
-            : null,
-          this.options.pill
-            ? h(
-                'button',
-                {
-                  type: 'button',
-                  class: 'composer-icon',
-                  'data-k': 'pill-voice',
-                  'aria-pressed': this.options.pill.panel === 'voice',
-                  title: 'Voice dictation',
-                  'aria-label': 'Voice dictation',
-                  onclick: () => this.options.pill?.toggle('voice'),
-                },
-                icon('microphone'),
-              )
-            : null,
-          h(
-            'button',
-            {
-              type: 'submit',
-              class: `send${this.box()?.value.trim() ? ' is-ready' : ''}`,
-              title: 'Send',
-              'aria-label': 'Send',
-            },
-            icon('arrow-up'),
-          ),
-        ),
-      ),
+        send: this.send,
+        // An empty field with no attached files leaves Ctrl and Enter to the approval.
+        leaves: (e, text) => (e.ctrlKey || e.metaKey) && !text.trim() && this.files.length === 0,
+        extra: busy
+          ? h(
+              'button',
+              {
+                type: 'button',
+                class: 'way',
+                'data-k': 'way',
+                'aria-pressed': steers,
+                title: steers ? 'The active run reads your next message' : 'Your next message waits for its own turn',
+                onclick: () => this.actions.setWay(steers ? 'queue' : 'steer'),
+              },
+              h('span', null, 'Steer'),
+            )
+          : null,
+        voice: this.options.pill ? { on: this.options.pill.panel === 'voice', label: 'Voice dictation', key: 'pill-voice', press: () => this.options.pill?.toggle('voice') } : null,
+      }),
     );
+    fitFields(this.dock);
     // An answered approval takes its buttons away, and the focus goes to the field.
     if (asked && !this.dock.contains(document.activeElement)) this.box()?.focus({ preventScroll: true });
   }
