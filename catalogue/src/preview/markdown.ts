@@ -25,6 +25,14 @@ export function inline(text: string): Child[] {
   return out;
 }
 
+const TABLE_SEP = /^\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/;
+const TASK_ITEM = /^[-*] \[([ xX])\]\s+(.*)$/;
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed.split('|').map((cell) => cell.trim());
+}
+
 export function markdown(text: string): Child[] {
   const lines = text.split('\n'),
     out: Child[] = [];
@@ -44,6 +52,55 @@ export function markdown(text: string): Child[] {
       const level = line.indexOf(' ');
       out.push(h(`h${level + 1}`, null, inline(line.slice(level + 1))));
       i++;
+    } else if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1] ?? '')) {
+      const header = splitTableRow(line);
+      const alignments = splitTableRow(lines[i + 1] ?? '').map((sep) =>
+        sep.startsWith(':') && sep.endsWith(':') ? 'center' : sep.endsWith(':') ? 'end' : 'start',
+      );
+      i += 2;
+      const bodyRows: string[][] = [];
+      while (i < lines.length && (lines[i] ?? '').trim().length > 0 && (lines[i] ?? '').includes('|')) {
+        bodyRows.push(splitTableRow(lines[i++] ?? ''));
+      }
+      out.push(
+        h(
+          'div',
+          { class: 'md-table-wrap', role: 'region', tabindex: 0 },
+          h(
+            'table',
+            { class: 'md-table' },
+            h(
+              'thead',
+              null,
+              h('tr', null, header.map((cell, idx) => h('th', { scope: 'col', 'data-align': alignments[idx] ?? 'start' }, inline(cell)))),
+            ),
+            h(
+              'tbody',
+              null,
+              bodyRows.map((cells) =>
+                h('tr', null, header.map((_col, idx) => h('td', { 'data-align': alignments[idx] ?? 'start' }, inline(cells[idx] ?? '')))),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else if (TASK_ITEM.test(line)) {
+      const items: Child[] = [];
+      while (i < lines.length) {
+        const match = TASK_ITEM.exec(lines[i] ?? '');
+        if (!match) break;
+        i++;
+        const checked = match[1]?.toLowerCase() === 'x';
+        items.push(
+          h(
+            'li',
+            { class: 'md-task-item', 'data-checked': checked },
+            h('input', { type: 'checkbox', checked, disabled: true, 'aria-label': checked ? 'Done' : 'Pending' }),
+            h('span', null, inline(match[2] ?? '')),
+          ),
+        );
+      }
+      out.push(h('ul', { class: 'md-task-list' }, items));
     } else if (/^[-*] /.test(line)) {
       out.push(h('ul', null, take(/^[-*] /).map((item) => h('li', null, inline(item)))));
     } else if (/^\d+\. /.test(line)) {
@@ -54,7 +111,15 @@ export function markdown(text: string): Child[] {
       i++;
     } else {
       const body = [line];
-      for (i++; i < lines.length && lines[i]?.trim() && !/^(#{1,3} |[-*] |\d+\. |> ?|```)/.test(lines[i] ?? ''); i++) body.push(lines[i] ?? '');
+      for (
+        i++;
+        i < lines.length &&
+        lines[i]?.trim() &&
+        !/^(#{1,3} |[-*] |\d+\. |> ?|```)/.test(lines[i] ?? '') &&
+        !((lines[i] ?? '').includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1] ?? ''));
+        i++
+      )
+        body.push(lines[i] ?? '');
       out.push(h('p', null, inline(body.join(' '))));
     }
   }

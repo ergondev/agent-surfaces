@@ -1,0 +1,85 @@
+{
+  "id": "cost-quota",
+  "title": "Cost & quota breakdown",
+  "summary": "Anonymised session usage derived from Claude Code cost-state fields.",
+  "source": "corpus-pattern-7",
+  "events": [
+    {
+      "type": "place",
+      "id": "u-1",
+      "text": "How much quota and cache did this session use?",
+      "state": "committed"
+    },
+    {
+      "type": "say",
+      "text": "Cache hits covered **88%** of input tokens. The rolling quota resets at `03:00 ICT` (`20:00 GMT`).",
+      "raw": "Session cost: $1.84 | API: 4m 12s | Tool: 1m 08s\nInput: 42k | Cache read: 318k (88% hit) | Output: 9.4k\nQuota: 74% used, resets 03:00 ICT (20:00 GMT)"
+    },
+    {
+      "type": "part",
+      "part": "fixture-cost-quota",
+      "raw": "totalCostUSD: 1.84\ntotalAPIDuration: 252000\ntotalToolDuration: 68000\ninputTokens: 42000\ncacheReadInputTokens: 318000\noutputTokens: 9400\nquotaUsed: 74 / 100"
+    }
+  ],
+  "parts": {
+    "fixture-cost-quota": {
+      "schema": "agent-surfaces.surface.v1",
+      "id": "fixture-cost-quota",
+      "root": "root",
+      "nodes": {
+        "root": {
+          "type": "card",
+          "props": { "tone": "info" },
+          "children": ["layout"]
+        },
+        "layout": {
+          "type": "stack",
+          "props": { "direction": "column", "gap": "small" },
+          "children": ["head", "tokensBar", "quotaBar", "table"]
+        },
+        "head": {
+          "type": "stack",
+          "props": { "direction": "row", "gap": "small", "align": "center", "wrap": true },
+          "children": ["icon", "title", "cost", "reset"]
+        },
+        "icon": { "type": "icon", "props": { "icon": "cost", "tone": "info" } },
+        "title": { "type": "text", "props": { "text": "Session usage & quota", "role": "heading" } },
+        "cost": { "type": "badge", "props": { "value": "$1.84", "tone": "neutral" } },
+        "reset": { "type": "badge", "props": { "value": "Resets 03:00 ICT / 20:00 GMT", "tone": "info" } },
+        "tokensBar": {
+          "type": "progress",
+          "props": {
+            "done": 318000,
+            "total": 360000,
+            "unit": "cache-hit tokens",
+            "parts": [
+              { "id": "cache", "label": "Cache read", "value": 318000 },
+              { "id": "input", "label": "Fresh input", "value": 42000 },
+              { "id": "output", "label": "Output", "value": 9400 }
+            ]
+          }
+        },
+        "quotaBar": {
+          "type": "progress",
+          "props": { "done": 74, "total": 100, "limit": 80, "unit": "quota units" }
+        },
+        "table": {
+          "type": "table",
+          "props": {
+            "columns": [
+              { "id": "metric", "label": "Metric" },
+              { "id": "value", "label": "Value", "align": "end" }
+            ],
+            "rows": [
+              { "id": "api", "cells": { "metric": "API duration", "value": "4m 12s" } },
+              { "id": "tool", "cells": { "metric": "Tool duration", "value": "1m 08s" } },
+              { "id": "in", "cells": { "metric": "Fresh input", "value": "42,000" } },
+              { "id": "cache", "cells": { "metric": "Cache read (88%)", "value": "318,000" } },
+              { "id": "out", "cells": { "metric": "Output", "value": "9,400" } }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

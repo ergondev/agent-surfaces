@@ -1,0 +1,79 @@
+{
+  "id": "release-timeline",
+  "title": "Build & release timeline",
+  "summary": "Anonymised rollout trace showing why merged is never reported as live.",
+  "source": "corpus-pattern-2",
+  "events": [
+    {
+      "type": "place",
+      "id": "u-1",
+      "text": "Status on PR #42? Is it live in production yet?",
+      "state": "committed"
+    },
+    {
+      "type": "say",
+      "text": "PR #42 is merged and deployed to **staging**. Production rollout has not started yet.",
+      "raw": "PR #42 merged to main at 10:15 UTC (17:15 ICT).\nBuildkit image build completed (sha: 3a9c1f2).\nArgo sync pending for staging cluster... ETA ~10:30 UTC (17:30 ICT).\nProd rollout NOT started yet. Verify after smoke test passes."
+    },
+    {
+      "type": "part",
+      "part": "fixture-release-rail",
+      "raw": "| Stage | State | ICT | UK |\n|---|---|---|---|\n| Branch | done | 16:40 ICT | 09:40 GMT |\n| PR / CI | done | 17:04 ICT | 10:04 GMT |\n| Merged | done | 17:15 ICT | 10:15 GMT |\n| Staging deploy | active | 17:30 ICT ETA | 10:30 GMT ETA |\n| Verified live | pending | — | — |"
+    },
+    {
+      "type": "say",
+      "text": "Checklist before marking this complete:\n\n- [x] Image built for commit `3a9c1f2`\n- [x] Merged to `main`\n- [ ] Staging smoke test verified\n- [ ] Production rollout promoted",
+      "raw": "- [x] Image built for commit 3a9c1f2\n- [x] Merged to main\n- [ ] Staging smoke test verified\n- [ ] Production rollout promoted"
+    }
+  ],
+  "parts": {
+    "fixture-release-rail": {
+      "schema": "agent-surfaces.surface.v1",
+      "id": "fixture-release-rail",
+      "root": "root",
+      "nodes": {
+        "root": {
+          "type": "card",
+          "props": { "tone": "progress" },
+          "children": ["layout"]
+        },
+        "layout": {
+          "type": "stack",
+          "props": { "direction": "column", "gap": "small" },
+          "children": ["head", "bar", "table"]
+        },
+        "head": {
+          "type": "stack",
+          "props": { "direction": "row", "gap": "small", "align": "center", "wrap": true },
+          "children": ["icon", "title", "sha", "stage"]
+        },
+        "icon": { "type": "icon", "props": { "icon": "merge", "tone": "progress" } },
+        "title": { "type": "text", "props": { "text": "Release rail · PR #42", "role": "heading" } },
+        "sha": { "type": "badge", "props": { "value": "3a9c1f2", "tone": "neutral" } },
+        "stage": { "type": "badge", "props": { "value": "Staging deploying", "tone": "progress" } },
+        "bar": {
+          "type": "progress",
+          "props": { "done": 3, "total": 5, "unit": "stages done" }
+        },
+        "table": {
+          "type": "table",
+          "props": {
+            "columns": [
+              { "id": "stage", "label": "Stage" },
+              { "id": "state", "label": "State" },
+              { "id": "ict", "label": "ICT (UTC+7)" },
+              { "id": "uk", "label": "UK (GMT)" }
+            ],
+            "rows": [
+              { "id": "r1", "tone": "success", "cells": { "stage": "Branch pushed", "state": "Done", "ict": "16:40 ICT", "uk": "09:40 GMT" } },
+              { "id": "r2", "tone": "success", "cells": { "stage": "PR / CI checks", "state": "Done", "ict": "17:04 ICT", "uk": "10:04 GMT" } },
+              { "id": "r3", "tone": "success", "cells": { "stage": "Merged to main", "state": "Done", "ict": "17:15 ICT", "uk": "10:15 GMT" } },
+              { "id": "r4", "tone": "progress", "cells": { "stage": "Staging rollout", "state": "Active", "ict": "17:30 ICT ETA", "uk": "10:30 GMT ETA" } },
+              { "id": "r5", "tone": "neutral", "cells": { "stage": "Verified live (prod)", "state": "Pending", "ict": "Not started", "uk": "Not started" } }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

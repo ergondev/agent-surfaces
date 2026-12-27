@@ -6,6 +6,7 @@ import { Choice, Results, TOOLS_DOC, picture } from './composites.js';
 import { h } from './dom.js';
 import { Editable } from './editable.js';
 import { Surfaces } from './preview/live.js';
+import type { SurfaceDoc } from '../../src/runtime/index.js';
 import type { Part } from './thread.js';
 import { Triage } from './triage.js';
 import { Wire } from './wire.js';
@@ -34,6 +35,8 @@ export class ThreadSurfaces {
   private results: Results;
   private readonly tools: Surfaces;
   private readonly asks: Surfaces;
+  private readonly dynamic: Surfaces;
+  private readonly dynamicDocs = new Map<string, SurfaceDoc>();
 
   constructor(
     private readonly id: string,
@@ -43,6 +46,7 @@ export class ThreadSurfaces {
     this.wire = new Wire(() => changed());
     this.tools = new Surfaces(() => changed('tools'));
     this.asks = new Surfaces(() => changed());
+    this.dynamic = new Surfaces(() => changed());
     this.approval = new Approval(this.wire, () => {
       answered?.();
       changed();
@@ -65,8 +69,22 @@ export class ThreadSurfaces {
     this.pill.reset();
     this.asks.reset('demo-approval');
     this.tools.reset('demo-tools');
+    for (const key of this.dynamicDocs.keys()) this.dynamic.reset(key);
+    this.dynamicDocs.clear();
     this.draft.load('markdown_edit');
     [this.triage, this.choice, this.results] = this.fresh();
+  }
+
+  /** Registers a dynamic SurfaceDoc part from a loaded transcript fixture. */
+  registerDynamicPart(id: string, doc: SurfaceDoc): void {
+    this.dynamic.reset(id);
+    this.dynamicDocs.set(id, doc);
+  }
+
+  /** Removes all registered dynamic SurfaceDoc parts. */
+  clearDynamicParts(): void {
+    for (const key of this.dynamicDocs.keys()) this.dynamic.reset(key);
+    this.dynamicDocs.clear();
   }
 
   /** Ends everything that still waits for a host. */
@@ -77,6 +95,8 @@ export class ThreadSurfaces {
   }
 
   part(name: string): Part {
+    const doc = this.dynamicDocs.get(name);
+    if (doc) return breakout(() => this.dynamic.draw(doc));
     switch (name as PartName) {
       case 'triage':
         return breakout(() => this.triage.draw());

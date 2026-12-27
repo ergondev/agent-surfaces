@@ -1,0 +1,103 @@
+{
+  "id": "decision-triage",
+  "title": "Standing rule & review triage",
+  "summary": "Anonymised standing constraint paired with multi-reviewer PR findings.",
+  "source": "corpus-pattern-5-10",
+  "events": [
+    {
+      "type": "place",
+      "id": "u-1",
+      "text": "Should the catalogue fetch live transcripts from an external URL?",
+      "state": "committed"
+    },
+    {
+      "type": "say",
+      "text": "No. That is already decided by the standing CSP rule below. Two reviewers also posted findings on PR #27.",
+      "raw": "Note: Per earlier decision, keep private services private, do not add a live external fetch() under the catalogue CSP, and bundle anonymised fixtures locally.\n\nPR #27 review (2 reviewers):\n1. [P1] catalogue/src/preview/markdown.ts:6 - link allowlist blocks example fixture refs (Model A: agree, Model B: agree)\n2. [P2] catalogue/src/thread.ts:409 - streaming reply re-parses whole block (Model A: agree, Model B: defer)\n3. [Nit] rename helper one() to sampleEvent()"
+    },
+    {
+      "type": "part",
+      "part": "fixture-rule-card",
+      "raw": "RULE (repo scope · owner decision): Static CSP default-src 'self' stays unchanged. Bundle anonymised fixtures under catalogue/public/fixtures/ and read user files locally via File.text()."
+    },
+    {
+      "type": "part",
+      "part": "fixture-triage-table",
+      "raw": "| Severity | Location | Model A | Model B | Verdict |\n|---|---|---|---|---|\n| P1 | preview/markdown.ts:6 | Agree | Agree | Fix |\n| P2 | thread.ts:409 | Agree | Defer | Follow-up |\n| Nit | simulation.ts:46 | Defer | Defer | Skip |"
+    }
+  ],
+  "parts": {
+    "fixture-rule-card": {
+      "schema": "agent-surfaces.surface.v1",
+      "id": "fixture-rule-card",
+      "root": "root",
+      "nodes": {
+        "root": {
+          "type": "card",
+          "props": { "tone": "warning" },
+          "children": ["layout"]
+        },
+        "layout": {
+          "type": "stack",
+          "props": { "direction": "column", "gap": "small" },
+          "children": ["head", "body", "source"]
+        },
+        "head": {
+          "type": "stack",
+          "props": { "direction": "row", "gap": "small", "align": "center", "wrap": true },
+          "children": ["icon", "kind", "scope", "title"]
+        },
+        "icon": { "type": "icon", "props": { "icon": "shield", "tone": "warning" } },
+        "kind": { "type": "badge", "props": { "value": "Standing rule", "tone": "warning" } },
+        "scope": { "type": "badge", "props": { "value": "Repo scope", "tone": "neutral" } },
+        "title": { "type": "text", "props": { "text": "No external runtime fetch() under catalogue CSP", "role": "heading" } },
+        "body": {
+          "type": "text",
+          "props": {
+            "text": "Keep default-src 'self' intact. Serve bundled anonymised fixtures from catalogue/public/fixtures/ and read user-selected JSONL files client-side via File.text().",
+            "role": "body"
+          }
+        },
+        "source": {
+          "type": "text",
+          "props": { "text": "Provenance: Set by owner decision · Do not re-ask when adding fixtures.", "role": "caption", "tone": "muted" }
+        }
+      }
+    },
+    "fixture-triage-table": {
+      "schema": "agent-surfaces.surface.v1",
+      "id": "fixture-triage-table",
+      "root": "root",
+      "nodes": {
+        "root": {
+          "type": "card",
+          "props": { "tone": "neutral" },
+          "children": ["layout"]
+        },
+        "layout": {
+          "type": "stack",
+          "props": { "direction": "column", "gap": "small" },
+          "children": ["title", "table"]
+        },
+        "title": { "type": "text", "props": { "text": "PR #27 review triage · 2 reviewers", "role": "heading" } },
+        "table": {
+          "type": "table",
+          "props": {
+            "columns": [
+              { "id": "sev", "label": "Severity" },
+              { "id": "loc", "label": "Location" },
+              { "id": "finding", "label": "Finding" },
+              { "id": "votes", "label": "Model votes" },
+              { "id": "verdict", "label": "Verdict" }
+            ],
+            "rows": [
+              { "id": "f1", "tone": "danger", "cells": { "sev": "P1", "loc": "preview/markdown.ts:6", "finding": "Add GFM tables and task lists without loosening allowlist", "votes": "A: agree · B: agree", "verdict": "Fix" } },
+              { "id": "f2", "tone": "warning", "cells": { "sev": "P2", "loc": "thread.ts:409", "finding": "Avoid re-parsing settled blocks while streaming", "votes": "A: agree · B: defer", "verdict": "Follow-up" } },
+              { "id": "f3", "tone": "neutral", "cells": { "sev": "Nit", "loc": "simulation.ts:46", "finding": "Rename helper one() to sampleEvent()", "votes": "A: defer · B: defer", "verdict": "Skip" } }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

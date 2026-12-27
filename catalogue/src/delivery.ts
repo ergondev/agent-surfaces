@@ -25,9 +25,9 @@ export interface UserMessage {
 
 export type Row =
   | { readonly kind: 'user'; readonly id: string; readonly message: string }
-  | { readonly kind: 'reply'; readonly id: string; readonly turn: number; readonly text: string; readonly live: boolean }
+  | { readonly kind: 'reply'; readonly id: string; readonly turn: number; readonly text: string; readonly live: boolean; readonly raw?: string }
   /** Another surface in the transcript, for example an artefact. The view knows how to draw it. */
-  | { readonly kind: 'part'; readonly id: string; readonly part: string };
+  | { readonly kind: 'part'; readonly id: string; readonly part: string; readonly raw?: string };
 
 export interface Thread {
   readonly turn: number;
@@ -51,11 +51,11 @@ export type DeliveryEvent =
   | { readonly type: 'step' }
   | { readonly type: 'stream'; readonly text: string }
   /** The agent puts another surface into the feed, for example a table. */
-  | { readonly type: 'part'; readonly part: string }
+  | { readonly type: 'part'; readonly part: string; readonly raw?: string }
   | { readonly type: 'finish' }
   // Four events for a person who tests the surface. They put a message where they want it.
   | { readonly type: 'place'; readonly id: string; readonly text: string; readonly state: DeliveryState; readonly way?: Way; readonly error?: string }
-  | { readonly type: 'say'; readonly text: string }
+  | { readonly type: 'say'; readonly text: string; readonly raw?: string }
   /** One message goes one state further. */
   | { readonly type: 'promote'; readonly id: string }
   | { readonly type: 'clear' };
@@ -199,7 +199,7 @@ export function deliver(thread: Thread, event: DeliveryEvent): Thread {
       const live = activeReply(thread),
         empty = live?.text === '',
         before = empty ? thread.rows.slice(0, -1) : settle(thread.rows);
-      const rows: readonly Row[] = [...before, { kind: 'part', id: empty ? live.id : `part-${before.length}`, part: event.part }];
+      const rows: readonly Row[] = [...before, { kind: 'part', id: empty ? live.id : `part-${before.length}`, part: event.part, ...(event.raw !== undefined ? { raw: event.raw } : {}) }];
       return { ...thread, rows: live ? [...rows, reply(rows, thread.turn)] : rows };
     }
     case 'finish':
@@ -219,8 +219,9 @@ export function deliver(thread: Thread, event: DeliveryEvent): Thread {
     }
     case 'say': {
       const live = activeReply(thread);
+      const rawMeta = event.raw !== undefined ? { raw: event.raw } : {};
       // A reply with no word yet takes the text. A reply with words ends, and the new one stands below it.
-      const rows: readonly Row[] = live?.text === '' ? [...thread.rows.slice(0, -1), { ...live, text: event.text, live: false }] : [...settle(thread.rows), reply(thread.rows, thread.turn, event.text, false)];
+      const rows: readonly Row[] = live?.text === '' ? [...thread.rows.slice(0, -1), { ...live, text: event.text, live: false, ...rawMeta }] : [...settle(thread.rows), { ...reply(thread.rows, thread.turn, event.text, false), ...rawMeta }];
       return { ...thread, rows: live ? [...rows, reply(rows, thread.turn)] : rows };
     }
     case 'promote': {

@@ -1,0 +1,80 @@
+{
+  "id": "error-diagnostics",
+  "title": "Structured error diagnostics",
+  "summary": "Anonymised stack trace separating the first app frame from folded runtime frames.",
+  "source": "corpus-pattern-9",
+  "events": [
+    {
+      "type": "place",
+      "id": "u-1",
+      "text": "The fixture loader crashed in the check run. What failed?",
+      "state": "committed"
+    },
+    {
+      "type": "say",
+      "text": "Root cause is a missing bundled fixture file (`ENOENT`). The first app frame is `catalogue/src/fixtures.ts:42:18`.",
+      "raw": "Error: ENOENT: no such file or directory, open '/workspace/app/catalogue/public/fixtures/missing.jsonl'\n    at async open (node:internal/fs/promises:639:25)\n    at async readFile (node:internal/fs/promises:1246:14)\n    at loadFixture (catalogue/src/fixtures.ts:42:18)\n    at main (catalogue/src/main.ts:118:9)"
+    },
+    {
+      "type": "part",
+      "part": "fixture-error-diagnostics",
+      "raw": "ENOENT (exit 1): /workspace/app/catalogue/public/fixtures/missing.jsonl\nApp frame: catalogue/src/fixtures.ts:42:18\nRuntime frames: 2 folded"
+    }
+  ],
+  "parts": {
+    "fixture-error-diagnostics": {
+      "schema": "agent-surfaces.surface.v1",
+      "id": "fixture-error-diagnostics",
+      "root": "root",
+      "nodes": {
+        "root": {
+          "type": "card",
+          "props": { "tone": "danger" },
+          "children": ["layout"]
+        },
+        "layout": {
+          "type": "stack",
+          "props": { "direction": "column", "gap": "small" },
+          "children": ["head", "frame", "hint", "folded"]
+        },
+        "head": {
+          "type": "stack",
+          "props": { "direction": "row", "gap": "small", "align": "center", "wrap": true },
+          "children": ["icon", "codeBadge", "exitBadge", "title"]
+        },
+        "icon": { "type": "icon", "props": { "icon": "error", "tone": "danger" } },
+        "codeBadge": { "type": "badge", "props": { "value": "ENOENT", "tone": "danger" } },
+        "exitBadge": { "type": "badge", "props": { "value": "exit 1", "tone": "neutral" } },
+        "title": { "type": "text", "props": { "text": "File not found: fixtures/missing.jsonl", "role": "heading" } },
+        "frame": {
+          "type": "code",
+          "props": {
+            "text": "First app frame:\n  loadFixture (catalogue/src/fixtures.ts:42:18)\n  main (catalogue/src/main.ts:118:9)",
+            "language": "text",
+            "copyable": true
+          }
+        },
+        "hint": {
+          "type": "text",
+          "props": { "text": "Likely fix: verify the filename in catalogue/public/fixtures/index.json matches a bundled file.", "role": "caption" }
+        },
+        "folded": {
+          "type": "disclosure",
+          "props": { "open": false, "expandable": true },
+          "children": ["foldedLabel", "foldedCode"]
+        },
+        "foldedLabel": {
+          "type": "text",
+          "props": { "text": "Show 2 folded runtime frames", "role": "caption", "tone": "muted" }
+        },
+        "foldedCode": {
+          "type": "code",
+          "props": {
+            "text": "at async open (node:internal/fs/promises:639:25)\nat async readFile (node:internal/fs/promises:1246:14)",
+            "language": "text"
+          }
+        }
+      }
+    }
+  }
+}
