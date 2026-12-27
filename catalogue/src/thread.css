@@ -182,12 +182,20 @@
   inset: auto 0 0;
   display: grid;
   /* The width follows the text size of the feed, so the text in the field stands exactly below the text above it. */
-  grid-template-columns: calc(var(--prose) + var(--as-space-8));
+  grid-template-columns: min(720px, calc(var(--prose) + var(--as-space-8)));
   justify-content: center;
   padding: var(--as-space-5) 0 var(--as-space-4);
-  background: linear-gradient(transparent, var(--look-ground) var(--as-space-5));
   font-size: var(--as-font-size-md);
   pointer-events: none;
+}
+.thread-dock::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in srgb, var(--as-bg-surface) 92%, transparent);
+  backdrop-filter: blur(8px);
+  mask-image: linear-gradient(transparent, black var(--as-space-5));
 }
 .thread-dock > * {
   font-size: var(--as-font-size-sm);
@@ -259,9 +267,11 @@
   display: flex;
   flex-direction: column;
   gap: 4px;
-  padding: 12px 10px 6px 16px;
+  width: 100%;
+  max-width: 720px;
+  padding: 12px 8px 6px 16px;
   border: 0;
-  border-radius: var(--as-radius-lg);
+  border-radius: 8px;
   background: var(--look-pill);
   box-shadow: none;
   transition: background-color 160ms ease;
@@ -336,11 +346,37 @@
   align-items: center;
   gap: 6px;
   min-width: 0;
-  margin-inline-start: -6px;
-  min-height: 36px;
+  margin-inline-start: -8px;
+  min-height: 40px;
 }
 .composer-grow {
   flex: 1 1 auto;
+}
+.model-picker {
+  position: relative;
+  display: flex;
+  align-items: center;
+  font-size: var(--as-font-size-xs);
+}
+.model-picker select {
+  appearance: none;
+  height: 30px;
+  padding: 0 1.75em 0 2em;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+.model-picker select:hover { background: var(--look-hover); }
+.model-picker :is(option, optgroup) { background: var(--as-bg-elevated); color: var(--as-text-primary); }
+.model-picker .as-icon { position: absolute; pointer-events: none; }
+.model-picker .as-icon:first-child { inset-inline-start: 0.4em; color: var(--as-tone-info); }
+.model-picker .as-icon:last-child { inset-inline-end: 0.3em; color: var(--as-text-muted); }
+@container as-surface (max-width: 420px) {
+  .composer-bar { gap: 3px; }
+  .model-picker .as-icon:first-child { display: none; }
+  .model-picker select { padding-inline-start: 3px; }
 }
 .composer-icon,
 .way,
@@ -355,7 +391,7 @@
   height: 30px;
   padding: 0;
   border: 0;
-  border-radius: var(--as-radius-sm);
+  border-radius: 4px;
   background: transparent;
   color: var(--as-text-muted);
   font: inherit;

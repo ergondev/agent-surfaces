@@ -13,7 +13,7 @@
 import type { ToneV1 } from '../../src/contracts/index.js';
 import { askKey, type ApprovalState } from './approval.js';
 import type { BottomPill } from './bottom-pill.js';
-import { composer, fitFields, withFiles } from './composer.js';
+import { composer, fitFields, modelSelector, withFiles } from './composer.js';
 import { activeReply, pendingOf, placeInLine, zoneOf, type DeliveryEvent, type DeliveryState, type Thread, type UserMessage, type Way } from './delivery.js';
 import { h, render, type Child } from './dom.js';
 import { MEASURE, followsAfter, measureTokens, showsLead, tail, type MeasureName } from './measure.js';
@@ -167,6 +167,7 @@ export class ThreadWindow {
   private keys = false;
   /** The names of the files that go with the next message. */
   private files: readonly string[] = [];
+  private model = 'Core · Medium';
   private readonly ended = new AbortController();
   private mode: ViewMode;
 
@@ -520,7 +521,7 @@ export class ThreadWindow {
         send: this.send,
         // An empty field with no attached files leaves Ctrl and Enter to the approval.
         leaves: (e, text) => (e.ctrlKey || e.metaKey) && !text.trim() && this.files.length === 0,
-        extra: busy
+        extra: [busy
           ? h(
               'button',
               {
@@ -534,6 +535,11 @@ export class ThreadWindow {
               h('span', null, 'Steer'),
             )
           : null,
+          modelSelector(this.model, (value) => {
+            this.model = value;
+            this.refresh();
+          }),
+        ],
         voice: this.options.pill ? { on: this.options.pill.panel === 'voice', label: 'Voice dictation', key: 'pill-voice', press: () => this.options.pill?.toggle('voice') } : null,
       }),
     );

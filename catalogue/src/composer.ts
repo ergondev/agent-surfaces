@@ -54,6 +54,23 @@ export function fitFields(root: ParentNode): void {
 const tool = (key: string, label: string, glyph: string, press: () => void, pressed?: boolean): HTMLElement =>
   h('button', { type: 'button', class: 'composer-icon', 'data-k': key, title: label, 'aria-label': label, 'aria-pressed': pressed, onclick: press }, icon(glyph));
 
+/** Keep the native keyboard and touch picker. Both parts of the choice remain visible when closed. */
+export function modelSelector(value: string, choose: (value: string) => void): HTMLElement {
+  return h(
+    'label',
+    { class: 'model-picker', 'data-k': 'model', title: value },
+    icon('agent'),
+    h(
+      'select',
+      { 'aria-label': 'Model and effort', value, onchange: (event: Event) => choose((event.currentTarget as HTMLSelectElement).value) },
+      ['Core', 'Swift', 'Pro'].map((model) =>
+        h('optgroup', { label: model }, ['Low', 'Medium', 'High'].map((effort) => h('option', null, `${model} · ${effort}`))),
+      ),
+    ),
+    icon('chevron-down'),
+  );
+}
+
 export function composer({ name, label, placeholder, value, rows = 1, files, setFiles, input, send, sendLabel = 'Send', leaves, voice, extra }: ComposerOptions): HTMLElement {
   return h(
     'form',
