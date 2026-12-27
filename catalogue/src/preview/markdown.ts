@@ -42,6 +42,7 @@ function splitTableRow(line: string, limit = MAX_TABLE_COLS): string[] {
 export function markdown(text: string): Child[] {
   const lines = text.split('\n'),
     out: Child[] = [];
+  let remainingTableCells = MAX_TABLE_CELLS;
   for (let i = 0; i < lines.length; ) {
     const line = lines[i] ?? '';
     const take = (test: RegExp): string[] => {
@@ -65,13 +66,20 @@ export function markdown(text: string): Child[] {
       );
       i += 2;
       const bodyRows: string[][] = [];
-      const maxRowsForCols = Math.min(MAX_TABLE_ROWS, Math.max(1, Math.floor(MAX_TABLE_CELLS / Math.max(1, header.length))));
+      if (remainingTableCells < header.length) {
+        while (i < lines.length && (lines[i] ?? '').trim().length > 0 && (lines[i] ?? '').includes('|')) i++;
+        out.push(h('p', { class: 'as-caption' }, 'Table omitted (message cell limit reached).'));
+        continue;
+      }
+      remainingTableCells -= header.length;
+      const maxRowsForCols = Math.min(MAX_TABLE_ROWS, Math.floor(remainingTableCells / Math.max(1, header.length)));
       while (i < lines.length && (lines[i] ?? '').trim().length > 0 && (lines[i] ?? '').includes('|')) {
         const rawLine = lines[i++] ?? '';
         if (bodyRows.length < maxRowsForCols) {
           bodyRows.push(splitTableRow(rawLine, header.length));
         }
       }
+      remainingTableCells -= bodyRows.length * header.length;
       out.push(
         h(
           'div',

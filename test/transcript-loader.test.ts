@@ -3,11 +3,16 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { deliver, emptyThread } from '../catalogue/src/delivery.js';
-import { h } from '../catalogue/src/dom.js';
+import { h, render } from '../catalogue/src/dom.js';
+import { DEFAULT_LOOK } from '../catalogue/src/looks.js';
+import type { Ctx } from '../catalogue/src/page.js';
+import { transcriptPage } from '../catalogue/src/pages/messages.js';
 import { ThreadSurfaces } from '../catalogue/src/parts.js';
 import { resolveDocument } from '../catalogue/src/preview/live.js';
 import { markdown } from '../catalogue/src/preview/markdown.js';
+import { NO_TWEAKS } from '../catalogue/src/theme.js';
 import { ThreadWindow } from '../catalogue/src/thread.js';
+import type { View } from '../catalogue/src/view.js';
 import {
   MAX_JSONL_LINES,
   MAX_TRANSCRIPT_BYTES,
@@ -226,8 +231,22 @@ describe('markdown GFM tables and task lists', () => {
     const thCount = el.querySelectorAll('th').length;
     const tdCount = el.querySelectorAll('td').length;
     expect(thCount).toBeLessThanOrEqual(32);
-    expect(tdCount).toBeLessThanOrEqual(2_000);
+    expect(thCount + tdCount).toBeLessThanOrEqual(2_000);
     expect(tdCount).toBeGreaterThan(0);
+  });
+
+  it('bounds total table cells across multiple tables in a single message', () => {
+    const tableBlock = [
+      `| ${Array.from({ length: 16 }, (_, i) => `H${i}`).join(' | ')} |`,
+      `| ${Array.from({ length: 16 }, () => '---').join(' | ')} |`,
+      ...Array.from({ length: 20 }, () => `| ${Array.from({ length: 16 }, () => 'v').join(' | ')} |`),
+    ].join('\n');
+    const twentyTables = Array.from({ length: 20 }, () => tableBlock).join('\n\n');
+    const el = mount(markdown(twentyTables));
+    const totalCells = el.querySelectorAll('th, td').length;
+    expect(totalCells).toBeLessThanOrEqual(2_000);
+    expect(totalCells).toBeGreaterThan(0);
+    expect(el.textContent).toContain('Table omitted (message cell limit reached).');
   });
 });
 
@@ -315,6 +334,173 @@ describe('ThreadSurfaces dynamic parts & Raw / Rich / Split switching', () => {
     } finally {
       win.stop();
       root.remove();
+    }
+  });
+
+  it('renders a safe fallback placeholder when a malformed part is loaded in Raw mode and switched to Rich or Split', () => {
+    const malformed = parseTranscript(
+      JSON.stringify({
+        title: 'Malformed code part',
+        events: [
+          { type: 'say', text: 'Intro message' },
+          { type: 'part', part: 'broken-code', raw: 'raw code fallback' },
+        ],
+        parts: {
+          'broken-code': {
+            schema: 'agent-surfaces.surface.v1',
+            id: 'broken-code',
+            root: 'r',
+            nodes: { r: { type: 'code', props: {} } },
+          },
+        },
+      }),
+    );
+    expect(malformed.ok).toBe(true);
+    if (!malformed.ok) return;
+
+    const surfaces = new ThreadSurfaces('test-raw-malformed', { changed: () => {}, compose: () => {} });
+    for (const [id, doc] of Object.entries(malformed.fixture.parts)) {
+      surfaces.registerDynamicPart(id, doc);
+    }
+
+    const thread = malformed.fixture.events.reduce(deliver, emptyThread(0));
+    const root = document.createElement('div');
+    document.body.append(root);
+    const win = new ThreadWindow(
+      root,
+      { act: () => {}, send: () => {}, way: () => 'queue', setWay: () => {} },
+      { title: () => malformed.fixture.title, part: (name) => surfaces.part(name), mode: 'raw' },
+    );
+
+    try {
+      expect(() => win.update(thread, null)).not.toThrow();
+      expect(root.querySelector('.part .raw-block')?.textContent).toContain('raw code fallback');
+
+      expect(() => win.setMode('rich')).not.toThrow();
+      expect(root.querySelector('.part .as-surface-error')?.textContent).toContain('broken-code');
+
+      expect(() => win.setMode('split')).not.toThrow();
+      expect(root.querySelector('.split-rich .as-surface-error')?.textContent).toContain('broken-code');
+    } finally {
+      win.stop();
+      root.remove();
+    }
+  });
+
+  it('catches draw errors when a surface hides its root tree after interaction', () => {
+    const vanishing = parseTranscript(
+      JSON.stringify({
+        title: 'Vanishing root',
+        events: [{ type: 'part', part: 'vanish' }],
+        parts: {
+          vanish: {
+            schema: 'agent-surfaces.surface.v1',
+            id: 'vanish',
+            root: 'r',
+            nodes: {
+              r: {
+                type: 'button',
+                when: { value: { $bind: '/local/hidden', else: false }, not: true },
+                props: { label: 'Hide self' },
+                on: { press: { set: { '/local/hidden': true } } },
+              },
+            },
+          },
+        },
+      }),
+    );
+    expect(vanishing.ok).toBe(true);
+    if (!vanishing.ok) return;
+
+    let win: ThreadWindow | null = null;
+    const surfaces = new ThreadSurfaces('test-vanish', {
+      changed: (part) => win?.refresh(part),
+      compose: () => {},
+    });
+    for (const [id, doc] of Object.entries(vanishing.fixture.parts)) {
+      surfaces.registerDynamicPart(id, doc);
+    }
+
+    const thread = vanishing.fixture.events.reduce(deliver, emptyThread(0));
+    const root = document.createElement('div');
+    document.body.append(root);
+    win = new ThreadWindow(
+      root,
+      { act: () => {}, send: () => {}, way: () => 'queue', setWay: () => {} },
+      { title: () => vanishing.fixture.title, part: (name) => surfaces.part(name), mode: 'rich' },
+    );
+
+    try {
+      win.update(thread, null);
+      const btn = root.querySelector<HTMLButtonElement>('.part button');
+      expect(btn).not.toBeNull();
+      expect(() => btn?.click()).not.toThrow();
+      expect(root.querySelector('.part .as-surface-error')?.textContent).toContain('vanish');
+    } finally {
+      win.stop();
+      root.remove();
+    }
+  });
+
+  it('updates the thread heading immediately on file upload without showing the previous title', async () => {
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = (async () => new Response(JSON.stringify({ fixtures: [] }), { status: 200 })) as typeof fetch;
+    const page = transcriptPage();
+    const view: View = {
+      path: 'surfaces/thread',
+      layout: 'studio',
+      look: DEFAULT_LOOK,
+      panes: 'auto',
+      skin: 'demo',
+      mode: 'light',
+      frame: 'desktop',
+      width: null,
+      zoom: 'fit',
+      tweaks: NO_TWEAKS,
+      state: 'normal',
+      props: { mode: 'rich', measure: 'breakout' },
+    };
+    const host = document.createElement('div');
+    const toolsHost = document.createElement('div');
+    document.body.append(host, toolsHost);
+    const ctx: Ctx = {
+      view,
+      tokens: {},
+      skin: { id: 'demo', label: 'Demo', light: {}, dark: {} },
+      go: () => {},
+      href: (p) => `#${p}`,
+      redraw: () => {
+        render(toolsHost, page.tools?.(ctx) ?? null);
+        render(host, page.stage(ctx));
+        page.after?.(host, ctx);
+      },
+      copy: () => {},
+    };
+
+    try {
+      ctx.redraw();
+      expect(host.querySelector('.thread-title')?.textContent).toBe('Large files stop on a slow network');
+
+      const uploadJson = async (title: string): Promise<void> => {
+        const input = toolsHost.querySelector<HTMLInputElement>('input[type="file"]');
+        expect(input).not.toBeNull();
+        const payload = JSON.stringify({ title, events: [{ type: 'say', text: `Body for ${title}` }] });
+        const file = { name: `${title}.json`, text: async () => payload } as unknown as File;
+        Object.defineProperty(input!, 'files', { value: [file], configurable: true });
+        input!.dispatchEvent(new Event('change'));
+        await new Promise((r) => setTimeout(r, 20));
+      };
+
+      await uploadJson('FIRST UPLOAD');
+      expect(host.querySelector('.thread-title')?.textContent).toBe('FIRST UPLOAD');
+
+      await uploadJson('SECOND UPLOAD');
+      expect(host.querySelector('.thread-title')?.textContent).toBe('SECOND UPLOAD');
+    } finally {
+      globalThis.fetch = originalFetch;
+      page.close?.();
+      host.remove();
+      toolsHost.remove();
     }
   });
 });

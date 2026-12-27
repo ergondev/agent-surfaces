@@ -397,7 +397,20 @@ export class ThreadWindow {
         chain: Element[] = [];
       for (let el = at; el !== null && el !== target && target.contains(el); el = el.parentElement) chain.push(el);
       const part = this.options.part?.(name);
-      if (part) render(target, part.draw());
+      if (part) {
+        try {
+          render(target, part.draw());
+        } catch {
+          render(
+            target,
+            h(
+              'div',
+              { class: 'as-surface-error', role: 'status', 'data-part-error': name },
+              h('p', { class: 'as-caption' }, `Surface "${name}" could not be rendered.`),
+            ),
+          );
+        }
+      }
       if (chain.length === 0 || chain[0]?.isConnected) continue;
       // The control that the person pressed is gone. The focus stays as near as possible, so the next key works there.
       const home = chain.filter((el) => el.isConnected),

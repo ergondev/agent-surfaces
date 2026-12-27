@@ -436,6 +436,8 @@ export function transcriptPage(): Page {
     }
     const entry = fixtures.find((item) => item.id === id);
     if (!entry) return;
+    const prevId = fixtureId;
+    const prevTitle = activeTitle;
     try {
       const res = await fetch(`${fixtureBase()}fixtures/${entry.file}`);
       if (!res.ok) {
@@ -454,6 +456,9 @@ export function transcriptPage(): Page {
       demo.loadFixture(parsed.fixture);
       ctx.redraw();
     } catch {
+      fixtureId = prevId;
+      activeTitle = prevTitle;
+      demo.refresh();
       fixtureError = `Failed to load fixture "${entry.title}".`;
       ctx.redraw();
     }
@@ -475,12 +480,17 @@ export function transcriptPage(): Page {
       ctx.redraw();
       return;
     }
+    const prevId = fixtureId;
+    const prevTitle = activeTitle;
+    fixtureId = 'upload';
+    activeTitle = parsed.fixture.title;
     try {
       demo.loadFixture(parsed.fixture);
-      fixtureId = 'upload';
-      activeTitle = parsed.fixture.title;
       ctx.redraw();
     } catch {
+      fixtureId = prevId;
+      activeTitle = prevTitle;
+      demo.refresh();
       fixtureError = 'Transcript contains a surface that could not be rendered.';
       ctx.redraw();
     }
@@ -513,11 +523,13 @@ export function transcriptPage(): Page {
       const fileInput = h('input', {
         type: 'file',
         accept: '.jsonl,.json',
+        'data-k': 'fixture-file-input',
         'aria-label': 'Load local JSONL or JSON transcript',
-        onchange: () => {
-          const picked = fileInput.files?.[0];
+        onchange: (event: Event) => {
+          const target = event.currentTarget as HTMLInputElement | null;
+          const picked = target?.files?.[0];
           if (picked) void handleUpload(picked, ctx);
-          fileInput.value = '';
+          if (target) target.value = '';
         },
       }) as HTMLInputElement;
       const fixtureOptions = [
@@ -540,7 +552,19 @@ export function transcriptPage(): Page {
           'label',
           { class: 'fixture-upload' },
           fileInput,
-          p('button', { label: 'Load JSONL', icon: 'upload' }, { key: 'load-jsonl', on: { press: () => fileInput.click() } }),
+          p(
+            'button',
+            { label: 'Load JSONL', icon: 'upload' },
+            {
+              key: 'load-jsonl',
+              on: {
+                press: () => {
+                  const live = document.querySelector<HTMLInputElement>('input[data-k="fixture-file-input"]');
+                  (live ?? fileInput).click();
+                },
+              },
+            },
+          ),
         ),
         p(
           'select',
