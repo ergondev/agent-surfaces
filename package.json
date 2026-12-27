@@ -34,6 +34,10 @@
       "types": "./dist/contracts/reference-reply.v1.d.ts",
       "import": "./dist/contracts/reference-reply.v1.js"
     },
+    "./contracts/status-view": {
+      "types": "./dist/contracts/status-view.v1.d.ts",
+      "import": "./dist/contracts/status-view.v1.js"
+    },
     "./triage": {
       "types": "./dist/triage/index.d.ts",
       "import": "./dist/triage/index.js"

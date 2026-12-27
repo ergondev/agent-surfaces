@@ -20,12 +20,22 @@ import {
   sanitizeUnknownValue,
 } from './sanitize.js';
 import {
+  STATUS_VIEW_SCHEMA_ID,
+  validateStatusViewSpecV1,
+  type StatusViewSectionV1,
+  type StatusViewSpecV1,
+  type StatusViewTableRowV1,
+  type StatusViewTreeNodeV1,
+} from '../../contracts/status-view.v1.js';
+import {
   A2UI_CATALOG_ID,
   A2UI_CHOICE_COMPONENT,
+  A2UI_STATUS_VIEW_COMPONENT,
   A2UI_TRIAGE_COMPONENT,
   type A2UiChoiceRenderOptions,
   type A2UiComponentNode,
   type A2UiProtocolMessage,
+  type A2UiStatusViewRenderOptions,
   type A2UiTriageRenderOptions,
 } from './types.js';
 
@@ -292,6 +302,159 @@ export function toA2uiChoiceMessages(
         surfaceId: safeSurfaceId,
         path: '/choice',
         contents: dataContents,
+      },
+    },
+    {
+      beginRendering: {
+        surfaceId: safeSurfaceId,
+        root: rootId,
+        catalogId,
+      },
+    },
+  ];
+}
+
+function applyImagePolicyToStatusTreeNodes(
+  nodes: readonly StatusViewTreeNodeV1[],
+  imagePolicy?: SurfaceImagePolicyOptions,
+): readonly StatusViewTreeNodeV1[] {
+  return nodes.map((node) => {
+    const safeIcon =
+      node.icon_url !== undefined ? resolveSafeImageUrl(node.icon_url, imagePolicy) : null;
+    const { icon_url: _dropped, children, ...rest } = node;
+    return {
+      ...rest,
+      ...(safeIcon !== null ? { icon_url: safeIcon } : {}),
+      ...(children !== undefined
+        ? { children: applyImagePolicyToStatusTreeNodes(children, imagePolicy) }
+        : {}),
+    };
+  });
+}
+
+function applyImagePolicyToStatusRows(
+  rows: readonly StatusViewTableRowV1[],
+  imagePolicy?: SurfaceImagePolicyOptions,
+): readonly StatusViewTableRowV1[] {
+  return rows.map((row) => {
+    const safeIcon =
+      row.icon_url !== undefined ? resolveSafeImageUrl(row.icon_url, imagePolicy) : null;
+    const { icon_url: _dropped, ...rest } = row;
+    return {
+      ...rest,
+      ...(safeIcon !== null ? { icon_url: safeIcon } : {}),
+    };
+  });
+}
+
+function sanitizeStatusViewSpecForTransport(
+  spec: StatusViewSpecV1,
+  imagePolicy?: SurfaceImagePolicyOptions,
+): StatusViewSpecV1 {
+  const sections: StatusViewSectionV1[] = spec.sections.map((section) => {
+    if (section.kind === 'tree') {
+      return {
+        ...section,
+        nodes: applyImagePolicyToStatusTreeNodes(section.nodes, imagePolicy),
+      };
+    }
+    if (section.kind === 'table') {
+      return {
+        ...section,
+        rows: applyImagePolicyToStatusRows(section.rows, imagePolicy),
+      };
+    }
+    return section;
+  });
+  return {
+    ...spec,
+    sections,
+  };
+}
+
+const SECTION_COMPONENT_NAME: Readonly<Record<StatusViewSectionV1['kind'], string>> = {
+  table: 'AgentSurfacesStatusTable',
+  tree: 'AgentSurfacesStatusTree',
+  progress: 'AgentSurfacesStatusProgress',
+  chart: 'AgentSurfacesStatusChart',
+};
+
+export function toA2uiStatusViewMessages(
+  spec: StatusViewSpecV1,
+  options?: A2UiStatusViewRenderOptions,
+): readonly A2UiProtocolMessage[] {
+  const validation = validateStatusViewSpecV1(spec);
+  if (!validation.ok) {
+    throw new Error(
+      `Invalid StatusViewSpecV1 payload for A2UI adapter: ${validation.errors[0]?.message ?? 'validation failed'}`,
+    );
+  }
+  const safeSurfaceId = assertSafeSurfaceId(spec.surface_id);
+  const rootId = options?.rootId?.trim() || 'root';
+  const catalogId = options?.catalogId?.trim() || A2UI_CATALOG_ID;
+  const sanitizedSpec: StatusViewSpecV1 = {
+    ...sanitizeStatusViewSpecForTransport(spec, options),
+    surface_id: safeSurfaceId,
+  };
+
+  const sectionIds: string[] = [];
+  const sectionNodes: A2UiComponentNode[] = sanitizedSpec.sections.map((section, idx) => {
+    const componentId = `status-section-${idx}-${section.id}`;
+    sectionIds.push(componentId);
+    const componentName = SECTION_COMPONENT_NAME[section.kind];
+    return {
+      id: componentId,
+      component: {
+        [componentName]: {
+          ...section,
+        },
+      },
+    };
+  });
+
+  const rootProps: Record<string, unknown> = {
+    schema: STATUS_VIEW_SCHEMA_ID,
+    surfaceId: safeSurfaceId,
+    title: sanitizedSpec.title,
+    dataPath: '/statusView',
+    children: sectionIds,
+  };
+  if (sanitizedSpec.subtitle !== undefined) {
+    rootProps['subtitle'] = sanitizedSpec.subtitle;
+  }
+  if (sanitizedSpec.summary !== undefined) {
+    rootProps['summary'] = sanitizedSpec.summary;
+  }
+  if (sanitizedSpec.query !== undefined) {
+    rootProps['query'] = sanitizedSpec.query;
+  }
+  if (sanitizedSpec.metrics !== undefined) {
+    rootProps['metrics'] = sanitizedSpec.metrics;
+  }
+
+  const rootComponent: A2UiComponentNode = {
+    id: rootId,
+    component: {
+      [A2UI_STATUS_VIEW_COMPONENT]: rootProps,
+    },
+  };
+
+  return [
+    {
+      surfaceUpdate: {
+        surfaceId: safeSurfaceId,
+        components: [rootComponent, ...sectionNodes],
+      },
+    },
+    {
+      dataModelUpdate: {
+        surfaceId: safeSurfaceId,
+        path: '/statusView',
+        contents: {
+          schema: STATUS_VIEW_SCHEMA_ID,
+          surfaceId: safeSurfaceId,
+          spec: sanitizedSpec,
+        },
       },
     },
     {

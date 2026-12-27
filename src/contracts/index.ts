@@ -6,3 +6,4 @@ export * from './host.v1.js';
 export * from './manifest.v1.js';
 export * from './message-delivery.v1.js';
 export * from './reference-reply.v1.js';
+export * from './status-view.v1.js';
