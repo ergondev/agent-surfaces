@@ -3,14 +3,15 @@ import {
   resolveSafeImageUrl,
   type SurfaceImagePolicyOptions,
 } from '../core/index.js';
-import type {
-  ChoiceAgentInfoV1,
-  ChoiceArtifactV1,
-  ChoiceMetricV1,
-  ChoiceOptionV1,
-  ChoiceSelectionMode,
-  ChoiceStateV1,
-  ChoiceSurfaceSpecV1,
+import {
+  readChoiceOptionNotes,
+  type ChoiceAgentInfoV1,
+  type ChoiceArtifactV1,
+  type ChoiceMetricV1,
+  type ChoiceOptionV1,
+  type ChoiceSelectionMode,
+  type ChoiceStateV1,
+  type ChoiceSurfaceSpecV1,
 } from './types.js';
 
 export type RenderChoiceSurfaceOptions = SurfaceImagePolicyOptions;
@@ -129,12 +130,27 @@ function renderArtifacts(artifacts: readonly ChoiceArtifactV1[]): string {
 </div>`;
 }
 
+const NOTE_ICON =
+  '<svg class="as-choice-option-note-icon" viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 3.5h10v7H6.5L3 13z"/></svg>';
+
+/** The note of a selected option. A `details` element opens with no script, on a mouse, a finger and a keyboard. */
+function renderOptionNote(option: ChoiceOptionV1, note: string): string {
+  const escapedId = escapeChoiceHtml(option.id);
+  const label = escapeChoiceHtml(option.label);
+  const has = note.trim().length > 0;
+  return `<details class="as-choice-option-note" data-option-id="${escapedId}" data-has-note="${String(has)}"${has ? ' open' : ''}>
+  <summary class="as-choice-option-note-toggle" aria-label="${has ? 'Note' : 'Add a note'} for ${label}">${NOTE_ICON}<span>${has ? 'Note' : 'Add note'}</span></summary>
+  <textarea class="as-choice-note-input" data-choice-field="option_note" data-option-id="${escapedId}" rows="2" aria-label="Note for ${label}" placeholder="Optional note on this answer...">${escapeChoiceHtml(note)}</textarea>
+</details>`;
+}
+
 function renderOptionCard(
   option: ChoiceOptionV1,
   mode: ChoiceSelectionMode,
   isSelected: boolean,
   isCompared: boolean,
   isConfirmed: boolean,
+  note: string,
   imagePolicy?: SurfaceImagePolicyOptions,
 ): string {
   const escapedId = escapeChoiceHtml(option.id);
@@ -185,6 +201,7 @@ function renderOptionCard(
     ${prosConsHtml}
     ${artifactsHtml}
   </div>
+  ${isSelected ? renderOptionNote(option, note) : ''}
   <footer class="as-row as-choice-card-actions">
     <button type="button" class="as-choice-btn as-choice-btn--primary" data-choice-action="select_option" data-option-id="${escapedId}" aria-pressed="${String(isSelected)}">${selectText}</button>
     <button type="button" class="as-choice-btn as-choice-btn--secondary" data-choice-action="compare_toggle" data-option-id="${escapedId}" aria-pressed="${String(isCompared)}">${compareText}</button>
@@ -232,6 +249,10 @@ export function renderChoiceSurfaceHtml(
     state?.committedOptionIds ?? (committed ? (state?.selectedOptionIds ?? []) : []),
   );
 
+  const optionNotes = new Map(
+    (readChoiceOptionNotes(state?.optionNotes) ?? []).map(({ option_id, note }) => [option_id, note]),
+  );
+
   const cardsHtml = spec.options
     .map((option) =>
       renderOptionCard(
@@ -240,6 +261,7 @@ export function renderChoiceSurfaceHtml(
         selectedSet.has(option.id),
         comparedSet.has(option.id),
         committedSet.has(option.id),
+        optionNotes.get(option.id) ?? '',
         options,
       ),
     )
@@ -665,6 +687,35 @@ const CHOICE_SURFACE_CSS = `/* @ergondev/agent-surfaces Choice UI responsive sty
   max-width: 100%;
 }
 
+.as-choice-option-note {
+  display: grid;
+  gap: var(--as-space-1);
+  min-width: 0;
+  max-width: 100%;
+}
+
+.as-choice-option-note-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: var(--as-space-1);
+  width: fit-content;
+  min-height: var(--as-size-target, 2rem);
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  list-style: none;
+  cursor: pointer;
+}
+
+.as-choice-option-note-toggle::-webkit-details-marker {
+  display: none;
+}
+
+.as-choice-option-note[data-has-note="true"] > .as-choice-option-note-toggle {
+  color: var(--as-text-primary);
+}
+
 .as-choice-note-label {
   font-size: var(--as-font-size-xs);
   font-weight: var(--as-font-weight-medium);
@@ -686,6 +737,7 @@ const CHOICE_SURFACE_CSS = `/* @ergondev/agent-surfaces Choice UI responsive sty
 }
 
 .as-choice-note-input:focus-visible,
+.as-choice-option-note-toggle:focus-visible,
 .as-choice-btn:focus-visible,
 .as-choice-artifact-link:focus-visible {
   outline: 2px solid var(--as-border-focus);

@@ -6,12 +6,14 @@ import {
   type SurfaceStateStoreV1,
 } from '../core/index.js';
 import { renderChoiceSurfaceHtml } from './render.js';
-import type {
-  ChoiceActionV1,
-  ChoiceOptionV1,
-  ChoiceSelectionMode,
-  ChoiceStateV1,
-  ChoiceSurfaceSpecV1,
+import {
+  readChoiceOptionNotes,
+  type ChoiceActionV1,
+  type ChoiceOptionNoteV1,
+  type ChoiceOptionV1,
+  type ChoiceSelectionMode,
+  type ChoiceStateV1,
+  type ChoiceSurfaceSpecV1,
 } from './types.js';
 
 export type ChoiceStateListener = (state: ChoiceStateV1) => void;
@@ -43,6 +45,8 @@ export interface ChoiceController {
   setSelectedOptionIds(optionIds: readonly string[]): Promise<ChoiceStateV1>;
   toggleCompare(optionId: string): Promise<SurfaceDispatchResultV1 | void>;
   setNote(note: string): Promise<ChoiceStateV1>;
+  /** The note of one option. An empty text removes it. The selection never changes. */
+  setOptionNote(optionId: string, note: string): Promise<ChoiceStateV1>;
   commitSelection(note?: string): Promise<SurfaceDispatchResultV1 | void>;
   requestRevision(optionId: string, note: string): Promise<SurfaceDispatchResultV1 | void>;
   dismiss(reason?: string): Promise<SurfaceDispatchResultV1 | void>;
@@ -50,16 +54,22 @@ export interface ChoiceController {
   renderHtml(): string;
 }
 
+const cloneNotes = (notes: readonly ChoiceOptionNoteV1[]): ChoiceOptionNoteV1[] => notes.map((entry) => ({ ...entry }));
+
 function cloneState(state: ChoiceStateV1): ChoiceStateV1 {
   return {
     selectedOptionIds: [...state.selectedOptionIds],
     comparedOptionIds: [...state.comparedOptionIds],
     ...(state.note !== undefined ? { note: state.note } : {}),
+    ...(state.optionNotes !== undefined ? { optionNotes: cloneNotes(state.optionNotes) } : {}),
     ...(state.committed !== undefined ? { committed: state.committed } : {}),
     ...(state.committedOptionIds !== undefined
       ? { committedOptionIds: [...state.committedOptionIds] }
       : {}),
     ...(state.committedNote !== undefined ? { committedNote: state.committedNote } : {}),
+    ...(state.committedOptionNotes !== undefined
+      ? { committedOptionNotes: cloneNotes(state.committedOptionNotes) }
+      : {}),
   };
 }
 
@@ -81,13 +91,31 @@ function arraysEqual(
   return true;
 }
 
-function selectionAndNoteMatch(
-  optionIdsA: readonly string[] | undefined,
-  noteA: string | undefined,
-  optionIdsB: readonly string[] | undefined,
-  noteB: string | undefined,
-): boolean {
-  return arraysEqual(optionIdsA, optionIdsB) && noteA === noteB;
+/** Everything that a confirmation sends. */
+interface Answer {
+  readonly optionIds: readonly string[];
+  readonly note: string | undefined;
+  readonly optionNotes: readonly ChoiceOptionNoteV1[];
+}
+
+const notesOf = (
+  optionIds: readonly string[],
+  notes: readonly ChoiceOptionNoteV1[] | undefined,
+): ChoiceOptionNoteV1[] =>
+  optionIds.flatMap((id) => {
+    const found = notes?.find((entry) => entry.option_id === id);
+    return found ? [{ ...found }] : [];
+  });
+
+function answersMatch(a: Answer, b: Answer): boolean {
+  return (
+    arraysEqual(a.optionIds, b.optionIds) &&
+    a.note === b.note &&
+    a.optionNotes.length === b.optionNotes.length &&
+    a.optionNotes.every(
+      ({ option_id, note }, i) => option_id === b.optionNotes[i]?.option_id && note === b.optionNotes[i]?.note,
+    )
+  );
 }
 
 let actionIdCounter = 0;
@@ -140,16 +168,24 @@ function normalizeState(
     raw?.committedOptionIds !== undefined
       ? sanitizeOptionIds(raw.committedOptionIds, validIds, mode === 'single')
       : undefined;
+  const optionNotes = readChoiceOptionNotes(raw?.optionNotes)?.filter(({ option_id }) => validIds.has(option_id));
+  const committedOptionNotes = readChoiceOptionNotes(raw?.committedOptionNotes)?.filter(({ option_id }) =>
+    validIds.has(option_id),
+  );
 
   return {
     selectedOptionIds,
     comparedOptionIds,
     ...(typeof raw?.note === 'string' ? { note: raw.note } : {}),
+    ...(optionNotes !== undefined && optionNotes.length > 0 ? { optionNotes } : {}),
     ...(typeof raw?.committed === 'boolean' ? { committed: raw.committed } : {}),
     ...(committedOptionIds !== undefined && committedOptionIds.length > 0
       ? { committedOptionIds }
       : {}),
     ...(typeof raw?.committedNote === 'string' ? { committedNote: raw.committedNote } : {}),
+    ...(committedOptionNotes !== undefined && committedOptionNotes.length > 0
+      ? { committedOptionNotes }
+      : {}),
   };
 }
 
@@ -172,8 +208,7 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
   let noteVersion = 0;
   let lastCommittedResult: SurfaceDispatchResultV1 | undefined;
   let inFlightCommit: {
-    readonly optionIds: readonly string[];
-    readonly note: string | undefined;
+    readonly answer: Answer;
     readonly promise: Promise<SurfaceDispatchResultV1 | void>;
   } | null = null;
   const commitTimeoutMs =
@@ -310,6 +345,27 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
     return persistAndNotify(nextState);
   }
 
+  async function setOptionNote(optionId: string, note: string): Promise<ChoiceStateV1> {
+    if (!validOptionIds.has(optionId)) {
+      return cloneState(state);
+    }
+    const { optionNotes: before = [], ...rest } = state;
+    const others = before.filter((entry) => entry.option_id !== optionId);
+    const optionNotes = note.trim().length > 0 ? [...others, { option_id: optionId, note }] : others;
+    const nextState: ChoiceStateV1 = { ...rest, ...(optionNotes.length > 0 ? { optionNotes } : {}) };
+    // The note of an option that is not selected is no part of the answer, so the confirmation stays.
+    if (
+      state.committed &&
+      !answersMatch(
+        { optionIds: [], note: undefined, optionNotes: notesOf(state.selectedOptionIds, optionNotes) },
+        { optionIds: [], note: undefined, optionNotes: state.committedOptionNotes ?? [] },
+      )
+    ) {
+      nextState.committed = false;
+    }
+    return persistAndNotify(nextState);
+  }
+
   async function commitSelection(note?: string): Promise<SurfaceDispatchResultV1 | void> {
     const selectedOptions: ChoiceOptionV1[] = [];
     for (const id of state.selectedOptionIds) {
@@ -333,16 +389,15 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
 
     const submittedOptionIds = selectedOptions.map((option) => option.id);
     const submittedNote = note !== undefined ? note : state.note;
+    const submittedOptionNotes = notesOf(submittedOptionIds, state.optionNotes);
+    const answer: Answer = {
+      optionIds: submittedOptionIds,
+      note: submittedNote,
+      optionNotes: submittedOptionNotes,
+    };
 
     if (inFlightCommit !== null) {
-      if (
-        selectionAndNoteMatch(
-          inFlightCommit.optionIds,
-          inFlightCommit.note,
-          submittedOptionIds,
-          submittedNote,
-        )
-      ) {
+      if (answersMatch(inFlightCommit.answer, answer)) {
         return inFlightCommit.promise;
       }
       return {
@@ -358,11 +413,13 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
 
     if (
       state.committed === true &&
-      selectionAndNoteMatch(
-        state.committedOptionIds ?? state.selectedOptionIds,
-        state.committedNote,
-        submittedOptionIds,
-        submittedNote,
+      answersMatch(
+        {
+          optionIds: state.committedOptionIds ?? state.selectedOptionIds,
+          note: state.committedNote,
+          optionNotes: state.committedOptionNotes ?? [],
+        },
+        answer,
       )
     ) {
       return lastCommittedResult ?? { ok: true, status: 'ok' };
@@ -377,6 +434,7 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
       options: selectedOptions,
       actionId,
       ...(submittedNote !== undefined ? { note: submittedNote } : {}),
+      ...(submittedOptionNotes.length > 0 ? { option_notes: cloneNotes(submittedOptionNotes) } : {}),
     };
 
     const run = (async (): Promise<SurfaceDispatchResultV1 | void> => {
@@ -426,20 +484,24 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
           ? note
           : state.note;
 
-      const draftMatchesCommitted = selectionAndNoteMatch(
-        state.selectedOptionIds,
-        nextDraftNote,
-        submittedOptionIds,
-        submittedNote,
+      const draftMatchesCommitted = answersMatch(
+        {
+          optionIds: state.selectedOptionIds,
+          note: nextDraftNote,
+          optionNotes: notesOf(state.selectedOptionIds, state.optionNotes),
+        },
+        answer,
       );
 
       const nextState: ChoiceStateV1 = {
         selectedOptionIds: [...state.selectedOptionIds],
         comparedOptionIds: [...state.comparedOptionIds],
         ...(nextDraftNote !== undefined ? { note: nextDraftNote } : {}),
+        ...(state.optionNotes !== undefined ? { optionNotes: state.optionNotes } : {}),
         committed: draftMatchesCommitted,
         committedOptionIds: [...submittedOptionIds],
         ...(submittedNote !== undefined ? { committedNote: submittedNote } : {}),
+        ...(submittedOptionNotes.length > 0 ? { committedOptionNotes: submittedOptionNotes } : {}),
       };
 
       lastCommittedResult = result ?? { ok: true, status: 'ok' };
@@ -447,11 +509,7 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
       return result;
     })();
 
-    const entry = {
-      optionIds: submittedOptionIds,
-      note: submittedNote,
-      promise: run,
-    };
+    const entry = { answer, promise: run };
     inFlightCommit = entry;
     try {
       return await run;
@@ -537,6 +595,7 @@ export function createChoiceController(options: ChoiceControllerOptions): Choice
     setSelectedOptionIds,
     toggleCompare,
     setNote,
+    setOptionNote,
     commitSelection,
     requestRevision,
     dismiss,

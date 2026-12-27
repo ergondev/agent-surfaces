@@ -4,11 +4,12 @@ import {
   type SurfaceDispatchErrorV1,
   type SurfaceImagePolicyOptions,
 } from '../../core/index.js';
-import type {
-  ChoiceAgentInfoV1,
-  ChoiceArtifactV1,
-  ChoiceOptionV1,
-  ChoiceStateV1,
+import {
+  readChoiceOptionNotes,
+  type ChoiceAgentInfoV1,
+  type ChoiceArtifactV1,
+  type ChoiceOptionV1,
+  type ChoiceStateV1,
 } from '../../choice/index.js';
 import {
   isTriageSeverity,
@@ -572,6 +573,14 @@ export function sanitizeAgUiChoiceState(
   }
   if (typeof state?.committedNote === 'string') {
     result.committedNote = state.committedNote;
+  }
+  const optionNotes = readChoiceOptionNotes(state?.optionNotes);
+  if (optionNotes !== null) {
+    result.optionNotes = optionNotes;
+  }
+  const committedOptionNotes = readChoiceOptionNotes(state?.committedOptionNotes);
+  if (committedOptionNotes !== null) {
+    result.committedOptionNotes = committedOptionNotes;
   }
 
   return result;

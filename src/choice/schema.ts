@@ -96,6 +96,19 @@ export const CHOICE_OPTION_V1_JSON_SCHEMA = {
   },
 } as const;
 
+const OPTION_NOTES_JSON_SCHEMA = {
+  type: 'array',
+  items: {
+    type: 'object',
+    additionalProperties: false,
+    required: ['option_id', 'note'],
+    properties: {
+      option_id: { type: 'string', minLength: 1 },
+      note: { type: 'string', minLength: 1 },
+    },
+  },
+} as const;
+
 export const CHOICE_SURFACE_JSON_SCHEMA = {
   $schema: JSON_SCHEMA_DRAFT_2020_12,
   $id: 'urn:ergondev:agent-surfaces:choice:choice-surface-v1',
@@ -162,6 +175,7 @@ export const CHOICE_STATE_V1_JSON_SCHEMA = {
     note: {
       type: 'string',
     },
+    optionNotes: OPTION_NOTES_JSON_SCHEMA,
     committed: {
       type: 'boolean',
     },
@@ -175,6 +189,7 @@ export const CHOICE_STATE_V1_JSON_SCHEMA = {
     committedNote: {
       type: 'string',
     },
+    committedOptionNotes: OPTION_NOTES_JSON_SCHEMA,
   },
 } as const;
 
@@ -199,6 +214,7 @@ export const CHOICE_ACTION_V1_JSON_SCHEMA = {
           items: CHOICE_OPTION_V1_JSON_SCHEMA,
         },
         note: { type: 'string' },
+        option_notes: OPTION_NOTES_JSON_SCHEMA,
         actionId: { type: 'string', minLength: 1 },
       },
     },
