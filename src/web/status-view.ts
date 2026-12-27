@@ -19,6 +19,7 @@ import {
   resolveSafeImageUrl,
   type SurfaceImagePolicyOptions,
 } from '../core/contracts.js';
+import type { SurfaceScheme } from '../tokens/index.js';
 
 export interface StatusViewActionEvent {
   readonly kind: 'open_link' | 'open_thread' | 'action_ref';
@@ -32,6 +33,7 @@ export interface StatusViewActionEvent {
 export interface StatusViewRendererOptions extends SurfaceImagePolicyOptions {
   readonly document?: Document;
   readonly theme?: 'light' | 'dark';
+  readonly scheme?: SurfaceScheme;
   readonly onAction?: (event: StatusViewActionEvent) => void;
   readonly onOpenLink?: (href: string, context: { sectionId?: string; itemId?: string }) => void;
   readonly onOpenThread?: (threadLink: string, context: { sectionId?: string; itemId?: string }) => void;
@@ -588,6 +590,9 @@ export function createStatusViewRenderer(
   root.setAttribute('data-as-surface-schema', STATUS_VIEW_SCHEMA_ID);
   if (options.theme) {
     root.setAttribute('data-as-theme', options.theme);
+  }
+  if (options.scheme && options.scheme !== 'default') {
+    root.setAttribute('data-as-scheme', options.scheme);
   }
 
   let currentSpec: StatusViewSpecV1 | null = null;
@@ -1374,6 +1379,11 @@ export function createStatusViewRenderer(
       root.setAttribute('data-as-theme', options.theme);
     } else {
       root.removeAttribute('data-as-theme');
+    }
+    if (options.scheme && options.scheme !== 'default') {
+      root.setAttribute('data-as-scheme', options.scheme);
+    } else {
+      root.removeAttribute('data-as-scheme');
     }
   }
 

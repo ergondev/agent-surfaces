@@ -15,6 +15,7 @@ import {
   AS_TOKEN_PREFIX,
   getBaseTokensCss,
 } from '../src/core/index.js';
+import { SURFACE_SCHEMES } from '../src/tokens/index.js';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const cssFilePath = resolve(repoRoot, 'src/core/tokens.css');
@@ -108,5 +109,9 @@ describe('--as-* theme tokens and base responsive primitives', () => {
     expect(css).not.toMatch(/dynacom\.dev/i);
     expect(css).not.toMatch(/momento/i);
     expect(css).not.toMatch(/t3\.widget\.v1/i);
+  });
+
+  it('exposes the typed multi-scheme list with default plus t3, ergon, and demo', () => {
+    expect(SURFACE_SCHEMES).toEqual(['default', 't3', 'ergon', 'demo']);
   });
 });

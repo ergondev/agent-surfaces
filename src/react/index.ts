@@ -68,6 +68,7 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
     timeFactory,
     device,
     theme,
+    scheme,
     motion,
     transparency,
     actionSwapCooldownMs,
@@ -124,6 +125,7 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
       resolveMessage,
       device,
       theme,
+      scheme,
       motion,
       transparency,
       actionSwapCooldownMs,
@@ -153,6 +155,7 @@ export function SurfaceRenderer(props: SurfaceRendererProps): ReactElement {
     hasTimeFactory,
     device,
     theme,
+    scheme,
     motion,
     transparency,
     actionSwapCooldownMs,
@@ -182,6 +185,8 @@ export type {
   WebRendererDiagnostic,
   WebRendererOptions,
 } from '../web/renderer.js';
+
+export type { SurfaceScheme } from '../tokens/index.js';
 
 export { VideoAnnotator } from './video-annotator.js';
 export type {

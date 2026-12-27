@@ -68,6 +68,36 @@
           }
         ]
       }
+    },
+    "scheme": {
+      "default": "agnostic",
+      "contexts": {
+        "agnostic": [],
+        "t3": [
+          {
+            "$ref": "schemes/t3.light.tokens.json"
+          },
+          {
+            "$ref": "schemes/t3.dark.tokens.json"
+          }
+        ],
+        "ergon": [
+          {
+            "$ref": "schemes/ergon.light.tokens.json"
+          },
+          {
+            "$ref": "schemes/ergon.dark.tokens.json"
+          }
+        ],
+        "demo": [
+          {
+            "$ref": "schemes/demo.light.tokens.json"
+          },
+          {
+            "$ref": "schemes/demo.dark.tokens.json"
+          }
+        ]
+      }
     }
   },
   "resolutionOrder": [
@@ -85,6 +115,9 @@
     },
     {
       "$ref": "#/modifiers/device"
+    },
+    {
+      "$ref": "#/modifiers/scheme"
     }
   ]
 }

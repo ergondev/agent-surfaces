@@ -14,6 +14,7 @@ import {
   PARTICIPANT_COLOURS,
   PARTICIPANT_NAMES,
   SEMANTIC_ROLE_TABLE,
+  SURFACE_SCHEMES,
   compositeOver,
   computeInnerRadius,
   contrastRatio,
@@ -88,18 +89,54 @@ function parseCssRules(rawCss: string): CssRule[] {
   return rules;
 }
 
-function selectorSpecificity(sel: string, el: MockElement): number {
+function compoundSpecificity(sel: string, el: MockElement): number {
   let sp = 0;
-  const re = /:not\(\[([\w-]+)="([\w-]+)"\]\)|\[([\w-]+)="([\w-]+)"\]|(:root)/g;
+  const re = /:not\(\[([\w-]+)(?:="([\w-]+)")?\]\)|\[([\w-]+)(?:="([\w-]+)")?\]|(:root)/g;
   const matches = [...sel.matchAll(re)];
   if (matches.map((m) => m[0]).join('') !== sel) return -1;
   for (const m of matches) {
     sp++;
-    if (m[1] && el.a[m[1]] === m[2]) return -1;
-    if (m[3] && el.a[m[3]] !== m[4]) return -1;
+    if (m[1]) {
+      if (m[2] !== undefined) {
+        if (el.a[m[1]] === m[2]) return -1;
+      } else if (m[1] in el.a) {
+        return -1;
+      }
+    }
+    if (m[3]) {
+      if (m[4] !== undefined) {
+        if (el.a[m[3]] !== m[4]) return -1;
+      } else if (!(m[3] in el.a)) {
+        return -1;
+      }
+    }
     if (m[5] && !el.root) return -1;
   }
   return sp;
+}
+
+function selectorSpecificity(sel: string, el: MockElement): number {
+  const parts = sel.trim().split(/\s+/);
+  const last = parts[parts.length - 1];
+  if (!last) return -1;
+  let total = compoundSpecificity(last, el);
+  if (total < 0) return -1;
+  let cur = el.parent;
+  for (let i = parts.length - 2; i >= 0; i--) {
+    const part = parts[i]!;
+    let matched = -1;
+    while (cur) {
+      const sp = compoundSpecificity(part, cur);
+      cur = cur.parent;
+      if (sp >= 0) {
+        matched = sp;
+        break;
+      }
+    }
+    if (matched < 0) return -1;
+    total += matched;
+  }
+  return total;
 }
 
 function resolveRawProp(
@@ -136,10 +173,10 @@ function resolveComputedProp(
   }
   const raw = resolveRawProp(rules, el, prop, env);
   if (!raw) return undefined;
-  const varMatch = raw.match(/^var\((--as-[\w-]+)\s*,\s*([^)]+)\)$/);
-  if (!varMatch || varMatch[1] === undefined || varMatch[2] === undefined) return raw;
+  const varMatch = raw.match(/^var\((--as-[\w-]+)(?:\s*,\s*([^)]+))?\)$/);
+  if (!varMatch || varMatch[1] === undefined) return raw;
   const referenced = resolveComputedProp(rules, el, varMatch[1], env, depth + 1);
-  return referenced ?? varMatch[2].trim();
+  return referenced ?? varMatch[2]?.trim();
 }
 
 describe('DTCG token source and deterministic multi-platform generator', () => {
@@ -463,6 +500,120 @@ describe('DTCG token source and deterministic multi-platform generator', () => {
       }
     }
   });
+
+  it('emits multi-scheme CSS blocks after base :root/[data-as-theme] rules with key parity', () => {
+    expect(SURFACE_SCHEMES).toEqual(['default', 't3', 'ergon', 'demo']);
+    const css = getAgnosticTokensCss();
+    const baseDarkIdx = css.indexOf('[data-as-theme="dark"]');
+    expect(baseDarkIdx).toBeGreaterThan(-1);
+
+    for (const scheme of ['t3', 'ergon', 'demo'] as const) {
+      const lightKeys = Object.keys(AGNOSTIC_TOKENS.schemes[scheme].light).sort();
+      const darkKeys = Object.keys(AGNOSTIC_TOKENS.schemes[scheme].dark).sort();
+      expect(darkKeys, `${scheme} scheme light/dark key parity`).toEqual(lightKeys);
+
+      const schemeSel = `[data-as-scheme="${scheme}"]`;
+      expect(css.indexOf(schemeSel), `${scheme} palette block after base`).toBeGreaterThan(baseDarkIdx);
+    }
+    expect(css.indexOf('[data-as-scheme]:not([data-as-scheme="default"])')).toBeGreaterThan(baseDarkIdx);
+    expect(css.indexOf('[data-as-scheme]:not([data-as-scheme="default"])[data-as-theme="dark"]')).toBeGreaterThan(baseDarkIdx);
+    expect(css.indexOf('[data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme="light"])')).toBeGreaterThan(baseDarkIdx);
+  });
+
+  it('resolves scheme overrides via CSS cascade while leaving default consumers unchanged', () => {
+    const rules = parseCssRules(getAgnosticTokensCss());
+    const DK = 'prefers-color-scheme: dark';
+
+    const resolveAccent = (attrs: Record<string, string>, env: string[]) =>
+      resolveComputedProp(rules, { root: true, a: attrs }, '--as-accent', env);
+
+    // Default consumers (no data-as-scheme) match agnostic baseline.
+    expect(resolveAccent({}, [])).toBe('#2563eb');
+    expect(resolveAccent({ 'data-as-theme': 'dark' }, [])).toBe('#60a5fa');
+    expect(resolveAccent({}, [DK])).toBe('#60a5fa');
+
+    // Explicit schemes resolve in light, dark, and OS dark.
+    expect(resolveAccent({ 'data-as-scheme': 'ergon' }, [])).toBe('#0a4f4a');
+    expect(resolveAccent({ 'data-as-scheme': 'ergon', 'data-as-theme': 'dark' }, [])).toBe('#3fd3bd');
+    expect(resolveAccent({ 'data-as-scheme': 'ergon' }, [DK])).toBe('#3fd3bd');
+
+    expect(resolveAccent({ 'data-as-scheme': 'demo' }, [])).toBe('#2456e6');
+    expect(resolveAccent({ 'data-as-scheme': 'demo', 'data-as-theme': 'dark' }, [])).toBe('#4f83ff');
+    expect(resolveAccent({ 'data-as-scheme': 'demo' }, [DK])).toBe('#4f83ff');
+
+    expect(resolveAccent({ 'data-as-scheme': 't3' }, [])).toBe('#2563eb');
+    expect(resolveAccent({ 'data-as-scheme': 't3', 'data-as-theme': 'dark' }, [])).toBe('#60a5fa');
+    expect(resolveAccent({ 'data-as-scheme': 't3' }, [DK])).toBe('#60a5fa');
+  });
+});
+
+describe('Automated WCAG 2.1 contrast verification (multi-scheme overlays)', () => {
+  const schemeIds = ['t3', 'ergon', 'demo'] as const;
+  const modes = ['light', 'dark'] as const;
+  const surfaceKeys = ['bg.surface', 'bg.elevated', 'bg.subtle'] as const;
+  const textKeys = ['text.primary', 'text.secondary', 'text.muted', 'action'] as const;
+  const markKeys = [
+    'accent',
+    'border.focus',
+    'border.control',
+    'tone.neutral',
+    'tone.info',
+    'tone.progress',
+    'tone.success',
+    'tone.warning',
+    'tone.danger',
+  ] as const;
+
+  for (const schemeId of schemeIds) {
+    for (const mode of modes) {
+      it(`${schemeId} (${mode}) passes AAA text (>= 7:1) and non-text (>= 3:1) contrast`, () => {
+        const merged = {
+          ...(AGNOSTIC_TOKENS.modes[mode] as Record<string, { readonly value: string | number }>),
+          ...(AGNOSTIC_TOKENS.schemes[schemeId][mode] as Record<string, { readonly value: string | number }>),
+        };
+        const color = (key: string): string => {
+          const val = merged[key]?.value;
+          if (typeof val !== 'string') {
+            throw new Error(`Expected hex string token for ${schemeId}.${mode}.${key}`);
+          }
+          return val;
+        };
+
+        for (const fgKey of textKeys) {
+          for (const bgKey of surfaceKeys) {
+            const ratio = contrastRatio(color(fgKey), color(bgKey));
+            expect(
+              ratio,
+              `${schemeId}.${mode}: ${fgKey} (${color(fgKey)}) on ${bgKey} (${color(bgKey)}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(7.0);
+          }
+        }
+
+        for (const [fgKey, bgKey] of [
+          ['action.contrast', 'action'],
+          ['action.contrast', 'action.hover'],
+          ['text.inverse', 'text.primary'],
+          ['text.primary', 'accent.subtle'],
+        ] as const) {
+          const ratio = contrastRatio(color(fgKey), color(bgKey));
+          expect(
+            ratio,
+            `${schemeId}.${mode}: ${fgKey} on ${bgKey} = ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(7.0);
+        }
+
+        for (const markKey of markKeys) {
+          for (const bgKey of surfaceKeys) {
+            const ratio = contrastRatio(color(markKey), color(bgKey));
+            expect(
+              ratio,
+              `${schemeId}.${mode}: mark ${markKey} (${color(markKey)}) on ${bgKey} (${color(bgKey)}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(3.0);
+          }
+        }
+      });
+    }
+  }
 });
 
 describe('Automated WCAG 2.1 contrast verification (agnostic skin)', () => {
@@ -658,4 +809,119 @@ describe('Automated WCAG 2.1 contrast verification (agnostic skin)', () => {
       });
     });
   }
+
+  it('resolves scheme cascade cleanly across host themes, nested schemes, and theme=auto', () => {
+    const rules = parseCssRules(getAgnosticTokensCss());
+    const DK = ['prefers-color-scheme: dark'];
+    const LT: string[] = [];
+
+    for (const schemeId of ['t3', 'ergon', 'demo'] as const) {
+      const darkTokens = AGNOSTIC_TOKENS.schemes[schemeId].dark;
+      const lightTokens = AGNOSTIC_TOKENS.schemes[schemeId].light;
+
+      // 1. Light OS + dark host + scheme surface with no theme -> full scheme dark (no invisible text).
+      const darkHost: MockElement = { root: true, a: { 'data-as-theme': 'dark' } };
+      const inDarkHost: MockElement = { a: { 'data-as-scheme': schemeId }, parent: darkHost };
+      expect(resolveComputedProp(rules, inDarkHost, '--as-bg-surface', LT)).toBe(darkTokens['bg.surface'].value);
+      expect(resolveComputedProp(rules, inDarkHost, '--as-text-primary', LT)).toBe(darkTokens['text.primary'].value);
+      expect(
+        contrastRatio(
+          resolveComputedProp(rules, inDarkHost, '--as-text-primary', LT)!,
+          resolveComputedProp(rules, inDarkHost, '--as-bg-surface', LT)!,
+        ),
+      ).toBeGreaterThanOrEqual(7.0);
+
+      // 2. Dark OS + light host + scheme surface with no theme -> full scheme light.
+      const lightHost: MockElement = { root: true, a: { 'data-as-theme': 'light' } };
+      const inLightHost: MockElement = { a: { 'data-as-scheme': schemeId }, parent: lightHost };
+      expect(resolveComputedProp(rules, inLightHost, '--as-bg-surface', DK)).toBe(lightTokens['bg.surface'].value);
+      expect(resolveComputedProp(rules, inLightHost, '--as-text-primary', DK)).toBe(lightTokens['text.primary'].value);
+
+      // 3. Dark OS + scheme host + child with data-as-theme="auto" -> stays in host scheme dark.
+      const schemeHost: MockElement = { root: true, a: { 'data-as-scheme': schemeId } };
+      const autoChild: MockElement = { a: { 'data-as-theme': 'auto' }, parent: schemeHost };
+      expect(resolveComputedProp(rules, autoChild, '--as-bg-surface', DK)).toBe(darkTokens['bg.surface'].value);
+      expect(resolveComputedProp(rules, autoChild, '--as-accent', DK)).toBe(darkTokens['accent'].value);
+    }
+
+    // 4. Nested schemes: demo inside ergon (and t3 inside ergon) keep their own full palette regardless of file order.
+    const ergonDarkHost: MockElement = { root: true, a: { 'data-as-scheme': 'ergon', 'data-as-theme': 'dark' } };
+    for (const innerId of ['demo', 't3'] as const) {
+      const innerExplicit: MockElement = { a: { 'data-as-scheme': innerId, 'data-as-theme': 'dark' }, parent: ergonDarkHost };
+      const innerInherited: MockElement = { a: { 'data-as-scheme': innerId }, parent: ergonDarkHost };
+      const innerChildDark: MockElement = { a: { 'data-as-theme': 'dark' }, parent: { a: { 'data-as-scheme': innerId }, parent: ergonDarkHost } };
+      const expected = AGNOSTIC_TOKENS.schemes[innerId].dark;
+      expect(resolveComputedProp(rules, innerExplicit, '--as-bg-surface', LT)).toBe(expected['bg.surface'].value);
+      expect(resolveComputedProp(rules, innerExplicit, '--as-accent', LT)).toBe(expected['accent'].value);
+      expect(resolveComputedProp(rules, innerInherited, '--as-bg-surface', LT)).toBe(expected['bg.surface'].value);
+      expect(resolveComputedProp(rules, innerInherited, '--as-accent', LT)).toBe(expected['accent'].value);
+      expect(resolveComputedProp(rules, innerChildDark, '--as-bg-surface', LT)).toBe(expected['bg.surface'].value);
+      expect(resolveComputedProp(rules, innerChildDark, '--as-accent', LT)).toBe(expected['accent'].value);
+    }
+
+    // 5. Nested themes: theme=light > theme=dark > scheme=x renders dark, and theme=dark > theme=light > scheme=x renders light.
+    const lightOuter: MockElement = { root: true, a: { 'data-as-theme': 'light' } };
+    const darkMiddle: MockElement = { a: { 'data-as-theme': 'dark' }, parent: lightOuter };
+    const darkOuter: MockElement = { root: true, a: { 'data-as-theme': 'dark' } };
+    const lightMiddle: MockElement = { a: { 'data-as-theme': 'light' }, parent: darkOuter };
+    for (const schemeId of ['t3', 'ergon', 'demo'] as const) {
+      const underDark: MockElement = { a: { 'data-as-scheme': schemeId }, parent: darkMiddle };
+      const underLight: MockElement = { a: { 'data-as-scheme': schemeId }, parent: lightMiddle };
+      expect(resolveComputedProp(rules, underDark, '--as-bg-surface', LT)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].dark['bg.surface'].value);
+      expect(resolveComputedProp(rules, underDark, '--as-accent', LT)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].dark['accent'].value);
+      expect(resolveComputedProp(rules, underDark, '--as-bg-surface', DK)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].dark['bg.surface'].value);
+      expect(resolveComputedProp(rules, underLight, '--as-bg-surface', LT)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].light['bg.surface'].value);
+      expect(resolveComputedProp(rules, underLight, '--as-accent', LT)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].light['accent'].value);
+      expect(resolveComputedProp(rules, underLight, '--as-bg-surface', DK)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].light['bg.surface'].value);
+    }
+  });
+
+  it('passes WCAG 2.1 AAA text (>= 7:1) and non-text (>= 3:1) across every role for all 3 schemes', () => {
+    for (const schemeId of ['t3', 'ergon', 'demo'] as const) {
+      for (const mode of ['light', 'dark'] as const) {
+        const baseMode = AGNOSTIC_TOKENS.modes[mode] as Record<string, { readonly value: unknown }>;
+        const overlay = AGNOSTIC_TOKENS.schemes[schemeId][mode] as Record<string, { readonly value: unknown }>;
+        const color = (key: string): string => {
+          const val = overlay[key]?.value ?? baseMode[key]?.value;
+          if (typeof val !== 'string') throw new Error(`Missing color ${schemeId}.${mode}.${key}`);
+          return val;
+        };
+        const worstBackdrop = mode === 'light' ? '#000000' : '#ffffff';
+        const opacity = GLASS_OPACITY_LIMITS[mode];
+
+        for (const [primitiveName, states] of Object.entries(SEMANTIC_ROLE_TABLE.primitives)) {
+          for (const [stateName, rawParts] of Object.entries(states)) {
+            const parts = rawParts as Record<string, string>;
+            const rawBg = parts.background ? color(parts.background) : undefined;
+            if (!rawBg) continue;
+            const effectiveBg =
+              'opacity' in parts ? compositeOver(rawBg, worstBackdrop, opacity) : rawBg;
+
+            if (parts.text) {
+              const ratio = contrastRatio(color(parts.text), effectiveBg);
+              expect(
+                ratio,
+                `${schemeId}.${mode} ${primitiveName}.${stateName} text ${parts.text} on ${parts.background} = ${ratio.toFixed(2)}:1`,
+              ).toBeGreaterThanOrEqual(7.0);
+            }
+            if (parts.mark) {
+              const ratio = contrastRatio(color(parts.mark), effectiveBg);
+              expect(
+                ratio,
+                `${schemeId}.${mode} ${primitiveName}.${stateName} mark ${parts.mark} on ${parts.background} = ${ratio.toFixed(2)}:1`,
+              ).toBeGreaterThanOrEqual(3.0);
+            }
+            if (parts.ring) {
+              const ringBg = primitiveName === 'button.primary' ? color('bg.surface') : effectiveBg;
+              const ratio = contrastRatio(color(parts.ring), ringBg);
+              expect(
+                ratio,
+                `${schemeId}.${mode} ${primitiveName}.${stateName} ring ${parts.ring} = ${ratio.toFixed(2)}:1`,
+              ).toBeGreaterThanOrEqual(3.0);
+            }
+          }
+        }
+      }
+    }
+  });
 });

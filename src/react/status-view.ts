@@ -19,6 +19,7 @@ export function StatusView(props: StatusViewProps): ReactElement {
     spec,
     className,
     theme,
+    scheme,
     allowedImageOrigins,
     resolveImageUrl,
     onAction,
@@ -49,6 +50,7 @@ export function StatusView(props: StatusViewProps): ReactElement {
     const opts: StatusViewRendererOptions = {
       document: container.ownerDocument,
       ...(theme !== undefined ? { theme } : {}),
+      ...(scheme !== undefined ? { scheme } : {}),
       ...(allowedImageOrigins !== undefined ? { allowedImageOrigins } : {}),
       ...(resolveImageUrl !== undefined ? { resolveImageUrl } : {}),
       ...(hasOnAction ? { onAction: (event) => callbacksRef.current.onAction?.(event) } : {}),
@@ -71,6 +73,7 @@ export function StatusView(props: StatusViewProps): ReactElement {
   }, [
     spec,
     theme,
+    scheme,
     allowedImageOrigins,
     resolveImageUrl,
     hasOnAction,

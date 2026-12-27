@@ -1040,6 +1040,800 @@
       }
     }
   },
+  "schemes": {
+    "demo": {
+      "light": {
+        "accent": {
+          "type": "color",
+          "value": "#2456e6",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#1d47c4",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#dde7ff",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#1a3fb0",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#163591",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#f7f9fd",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#f1f4fa",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#76849c",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#1f4fd8",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#dfe5f0",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#c5cfe0",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#e8ecf4",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#434f69",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#0d1526",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#33405a",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#b3262e",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#1f4fd8",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#56637c",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#6243c7",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#17794a",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#97600a",
+          "cssVar": "--as-tone-warning"
+        }
+      },
+      "dark": {
+        "accent": {
+          "type": "color",
+          "value": "#4f83ff",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#050b1a",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#7ea2ff",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#1b2f5e",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#9ab4ff",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#0b1226",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#b4c7ff",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#1a2540",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#131d31",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#0d1526",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#7584a1",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#7ea2ff",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#26324a",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#3a4865",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#1d2944",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#0d1526",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#adb8cb",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#f1f4fa",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#cdd5e3",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#f0868a",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#7fa6ff",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#94a1b8",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#a99bf5",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#5bc88f",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#e3b04b",
+          "cssVar": "--as-tone-warning"
+        }
+      }
+    },
+    "ergon": {
+      "light": {
+        "accent": {
+          "type": "color",
+          "value": "#0a4f4a",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#f7f7f6",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#084840",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#d7f3ee",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#0a4f4a",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#f7f7f6",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#084840",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#e7e9ee",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#f4f5f7",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#7d818b",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#0a4f4a",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#c5c8d0",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#8d929c",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#e7e9ee",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#f7f7f6",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#4e4c4b",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#16181d",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#33353b",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#7a1212",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#1d4ed8",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#4e4c4b",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#4c2f96",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#086b5f",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#6a4400",
+          "cssVar": "--as-tone-warning"
+        }
+      },
+      "dark": {
+        "accent": {
+          "type": "color",
+          "value": "#3fd3bd",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#052720",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#3ec0a9",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#15332f",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#3fd3bd",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#052720",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#3ec0a9",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#10131a",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#151924",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#0a0c10",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#6e7684",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#3fd3bd",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#1f2530",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#2c3442",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#151924",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#0a0c10",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#9da4b2",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#eceef3",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#c5c8d0",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#ee8689",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#9da4b2",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#a897f5",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#3fd3bd",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#e0a43c",
+          "cssVar": "--as-tone-warning"
+        }
+      }
+    },
+    "t3": {
+      "light": {
+        "accent": {
+          "type": "color",
+          "value": "#2563eb",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#1d4ed8",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#dbeafe",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#1e40af",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#1e3a8a",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#f4f4f5",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#71717a",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#2563eb",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#e4e4e7",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#d4d4d8",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#f4f4f5",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#4b4b54",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#18181b",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#3f3f46",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#dc2626",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#2563eb",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#71717a",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#2563eb",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#15803d",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#b45309",
+          "cssVar": "--as-tone-warning"
+        }
+      },
+      "dark": {
+        "accent": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#0a0a0a",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#93c5fd",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#193254",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#93c5fd",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#0a0a0a",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#bfdbfe",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#18181b",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#1f1f23",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#111113",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#71717a",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#27272a",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#3f3f46",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#1f1f23",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#0a0a0a",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#b0b0b8",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#f4f4f5",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#d4d4d8",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#f87171",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#a1a1aa",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#4ade80",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#fbbf24",
+          "cssVar": "--as-tone-warning"
+        }
+      }
+    }
+  },
   "roles": {
     "schemaVersion": "1.0.0",
     "rules": {

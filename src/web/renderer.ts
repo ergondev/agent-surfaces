@@ -1,5 +1,6 @@
 import type { SurfaceImagePolicyOptions } from '../core/contracts.js';
 import type { PrimitiveNameV1 } from '../contracts/primitives.v1.js';
+import type { SurfaceScheme } from '../tokens/index.js';
 import type { Json } from '../runtime/core.js';
 import {
   press,
@@ -174,6 +175,7 @@ export interface WebRendererOptions {
   readonly timeFactory?: () => string;
   readonly device?: 'default' | 'tv';
   readonly theme?: 'light' | 'dark' | 'auto';
+  readonly scheme?: SurfaceScheme;
   readonly motion?: 'normal' | 'reduced';
   readonly transparency?: 'normal' | 'reduced';
   readonly actionSwapCooldownMs?: number;
@@ -765,6 +767,11 @@ export function createSurfaceRenderer(initialOptions: WebRendererOptions): Surfa
     setAttrIfChanged(root, 'data-as-surface-id', options.surfaceId);
     setAttrIfChanged(root, 'data-as-device', options.device === 'tv' ? 'tv' : null);
     setAttrIfChanged(root, 'data-as-theme', options.theme ?? null);
+    setAttrIfChanged(
+      root,
+      'data-as-scheme',
+      options.scheme && options.scheme !== 'default' ? options.scheme : null,
+    );
     setAttrIfChanged(root, 'data-as-motion', options.motion ?? null);
     setAttrIfChanged(root, 'data-as-transparency', options.transparency ?? null);
   };

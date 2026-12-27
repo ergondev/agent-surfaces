@@ -11,7 +11,7 @@ import { EDITABLE_STATES, Editable, diffLines, editableDocument, type EditableSt
 import { DEFAULT_LOOK, LOOKS, LOOK_NAMES, lookAsCss, lookTokens, type LookName } from '../catalogue/src/looks.js';
 import { MEASURE, followsAfter, heightAround, showsLead, tail, widthsAt } from '../catalogue/src/measure.js';
 import { bestMatch, findPages, navOf, type NavArea } from '../catalogue/src/nav.js';
-import { AGNOSTIC, BUILT_IN, parseOverlay, type TokenMap } from '../catalogue/src/overlay.js';
+import { AGNOSTIC, BUILT_IN, mergeSkins, parseOverlay, type TokenMap } from '../catalogue/src/overlay.js';
 import { CHAPTERS, VERSIONS, history } from '../catalogue/src/page.js';
 import { HOME, allPages } from '../catalogue/src/pages/index.js';
 import { ThreadSurfaces } from '../catalogue/src/parts.js';
@@ -971,12 +971,22 @@ describe('catalogue overlay', () => {
     expect(parseOverlay({ skins: [skin], homeLink: { href: '/home', label: 'Home' } })).toEqual({ skins: [skin], homeLink: { href: '/home', label: 'Home' } });
   });
 
+  it('lets an overlay replace a built-in scheme in place without duplicating it', () => {
+    const customT3 = { ...skin, id: 't3', label: 'Custom T3' };
+    const customErgon = { ...skin, id: 'ergon', label: 'Custom Ergon' };
+    const parsed = parseOverlay({ skins: [customT3, customErgon, skin] });
+    expect(parsed.skins).toEqual([customT3, customErgon, skin]);
+    const merged = mergeSkins(BUILT_IN, parsed.skins);
+    expect(merged.map((s) => s.id)).toEqual(['t3', 'ergon', 'demo', 'agnostic', 'other']);
+    expect(merged.find((s) => s.id === 't3')?.label).toBe('Custom T3');
+    expect(merged.find((s) => s.id === 'ergon')?.label).toBe('Custom Ergon');
+  });
+
   it.each([
     ['an unknown token', { skins: [{ ...skin, dark: { '--other': '1px' } }] }],
     ['a rule in a value', { skins: [{ ...skin, dark: { '--as-accent': 'red; } body { display: none' } }] }],
     ['an address in a value', { skins: [{ ...skin, dark: { '--as-accent': 'url(https://example.com/x)' } }] }],
     ['the id of the neutral skin', { skins: [{ ...skin, id: 'agnostic' }] }],
-    ['the id of the slate skin', { skins: [{ ...skin, id: 'cobalt' }] }],
     ['the same id twice', { skins: [skin, skin] }],
     ['a script link', { homeLink: { href: 'javascript:alert(1)', label: 'Home' } }],
     ['an address in an image set', { skins: [{ ...skin, dark: { '--as-accent': 'image-set("https://example.com/a.png" 1x)' } }] }],

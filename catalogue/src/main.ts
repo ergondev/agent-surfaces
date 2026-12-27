@@ -4,7 +4,7 @@ import { h, render, type Child } from './dom.js';
 import { LOOKS, LOOK_NAMES, lookTokens, type LookName } from './looks.js';
 import { heightAround } from './measure.js';
 import { bestMatch, navOf, type NavArea } from './nav.js';
-import { AGNOSTIC, BUILT_IN, COBALT, parseOverlay, type Skin, type TokenMap } from './overlay.js';
+import { AGNOSTIC, BUILT_IN, DEMO, mergeSkins, parseOverlay, type Skin, type TokenMap } from './overlay.js';
 import { CHAPTERS, LABELS, type Ctx, type Page } from './page.js';
 import { HOME, allPages } from './pages/index.js';
 import { icon, inline, mark, p, setAssets, setCopy, tick } from './preview/draw.js';
@@ -22,7 +22,7 @@ interface Boot {
 
 const boot = JSON.parse(document.getElementById('catalogue-boot')?.textContent ?? '{}') as Boot;
 const overlay = parseOverlay(boot.overlay);
-const skins: readonly Skin[] = [...BUILT_IN, ...overlay.skins];
+const skins: readonly Skin[] = mergeSkins(BUILT_IN, overlay.skins);
 const pages = allPages();
 const chapters = [...new Set(pages.map((page) => page.group))];
 const byPath = new Map(pages.map((page) => [page.path, page]));
@@ -35,7 +35,7 @@ const known = {
   paths: new Map(pages.map((page) => [page.path, new Set(page.states?.map((state) => state.id))])),
   skins: new Set(skins.map((skin) => skin.id)),
   home: HOME,
-  skin: COBALT.id,
+  skin: DEMO.id,
   mode: 'dark',
 } as const;
 
@@ -202,7 +202,7 @@ function themeSwitches(): readonly HTMLElement[] {
   const density = densityName(view.tweaks.space);
   return [
     switcher('Direction', LOOK_NAMES.map((name) => [name, LOOKS[name].short]), view.look, (look) => change({ look: look as LookName }), false),
-    switcher('Skin', skins.map((skin) => [skin.id, skin.label]), view.skin, (skin) => change({ skin }), false),
+    switcher('Scheme', skins.map((skin) => [skin.id, skin.label]), view.skin, (skin) => change({ skin }), false),
     switcher('Mode', [['dark', 'Dark'], ['light', 'Light']], view.mode, (mode) => change({ mode: mode as Mode }), true),
     switcher(
       'Density',
@@ -620,6 +620,7 @@ function canvas(page: Page, ctx: Ctx, look: TokenMap, line: Child = null): HTMLE
           {
             class: 'stage',
             'data-as-theme': view.mode,
+            'data-as-scheme': view.skin === 't3' || view.skin === 'ergon' || view.skin === 'demo' ? view.skin : null,
             'data-look': view.look,
             'data-as-device': view.frame === 'tv' && view.width === null ? 'tv' : null,
             style: stageStyle,
