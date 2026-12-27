@@ -226,3 +226,11 @@ export type {
 
 export { DocumentPreview } from './document-preview.js';
 export type { DocumentPreviewProps } from './document-preview.js';
+
+export { StatusView } from './status-view.js';
+export type {
+  StatusViewActionEvent,
+  StatusViewController,
+  StatusViewProps,
+  StatusViewRendererOptions,
+} from './status-view.js';

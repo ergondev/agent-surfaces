@@ -22,6 +22,15 @@ import {
   type TriageListStateV1,
 } from '../../triage/index.js';
 import {
+  STATUS_VIEW_SCHEMA_ID,
+  isStatusViewSpecV1,
+  type StatusViewSpecV1,
+} from '../../contracts/status-view.v1.js';
+import {
+  getStatusViewCss,
+  renderStatusViewHtml,
+} from '../../web/status-view.js';
+import {
   OPENUI_ADAPTER_VERSION,
   OPENUI_PROTOCOL_ID,
 } from './catalog.js';
@@ -59,11 +68,25 @@ export interface OpenUiChoiceSurfaceEnvelope {
   readonly state?: Partial<ChoiceStateV1>;
 }
 
+export interface OpenUiStatusViewSurfaceEnvelope {
+  readonly protocol?: typeof OPENUI_PROTOCOL_ID;
+  readonly schema: typeof STATUS_VIEW_SCHEMA_ID;
+  readonly surfaceId?: string;
+  readonly header?: OpenUiSurfaceHeaderV1;
+  readonly title?: string;
+  readonly subtitle?: string;
+  readonly scope?: string;
+  readonly project?: string;
+  readonly payload: StatusViewSpecV1;
+}
+
 export type OpenUiSurfaceEnvelope =
   | OpenUiTriageSurfaceEnvelope
   | OpenUiChoiceSurfaceEnvelope
+  | OpenUiStatusViewSurfaceEnvelope
   | (TriageListDocumentV1 & { readonly schema: typeof TRIAGE_LIST_SCHEMA_ID })
-  | ChoiceSurfaceSpecV1;
+  | ChoiceSurfaceSpecV1
+  | StatusViewSpecV1;
 
 export interface OpenUiRenderOptions extends SurfaceImagePolicyOptions {
   readonly theme?: SurfaceThemeMode;
@@ -530,6 +553,45 @@ export function renderOpenUiSurfaceDocument(
       : '';
 
     return `<div class="as-openui-surface" data-openui-protocol="${OPENUI_PROTOCOL_ID}" data-openui-version="${OPENUI_ADAPTER_VERSION}" data-openui-schema="${escapeHtmlAttr(CHOICE_SURFACE_SCHEMA_ID)}" data-as-theme="${escapeHtmlAttr(theme)}"${surfaceAttr}><style>${styleCss}</style>${headerHtml}${bodyHtml}</div>`;
+  }
+
+  if (schema === STATUS_VIEW_SCHEMA_ID) {
+    const rawPayload =
+      'payload' in envelope && envelope.payload !== undefined
+        ? envelope.payload
+        : envelope;
+
+    if (!isStatusViewSpecV1(rawPayload)) {
+      throw new Error(
+        `Invalid payload for OpenUI schema "${STATUS_VIEW_SCHEMA_ID}".`,
+      );
+    }
+
+    const envelopeSurfaceId =
+      'surfaceId' in envelope && typeof envelope.surfaceId === 'string'
+        ? envelope.surfaceId
+        : undefined;
+    const surfaceId = options?.surfaceId ?? envelopeSurfaceId ?? rawPayload.surface_id;
+    const imagePolicy: SurfaceImagePolicyOptions | undefined =
+      options?.allowedImageOrigins !== undefined ||
+      options?.resolveImageUrl !== undefined
+        ? {
+            ...(options.allowedImageOrigins !== undefined
+              ? { allowedImageOrigins: options.allowedImageOrigins }
+              : {}),
+            ...(options.resolveImageUrl !== undefined
+              ? { resolveImageUrl: options.resolveImageUrl }
+              : {}),
+          }
+        : undefined;
+
+    const bodyHtml = renderStatusViewHtml(rawPayload, imagePolicy);
+    const styleCss = `${getBaseTokensCss()}\n${wrapperCss}\n${getStatusViewCss()}${overrideCss}`;
+    const surfaceAttr = surfaceId
+      ? ` data-as-surface-id="${escapeHtmlAttr(surfaceId)}"`
+      : '';
+
+    return `<div class="as-openui-surface" data-openui-protocol="${OPENUI_PROTOCOL_ID}" data-openui-version="${OPENUI_ADAPTER_VERSION}" data-openui-schema="${escapeHtmlAttr(STATUS_VIEW_SCHEMA_ID)}" data-as-theme="${escapeHtmlAttr(theme)}"${surfaceAttr}><style>${styleCss}</style>${headerHtml}${bodyHtml}</div>`;
   }
 
   throw new Error(`Unsupported OpenUI surface schema "${String(schema)}".`);

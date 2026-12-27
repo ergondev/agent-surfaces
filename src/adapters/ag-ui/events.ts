@@ -22,6 +22,14 @@ import {
   sanitizeAgUiTriageState,
 } from './security.js';
 import {
+  STATUS_VIEW_SCHEMA_ID,
+  validateStatusViewSpecV1,
+  type StatusViewSectionV1,
+  type StatusViewSpecV1,
+  type StatusViewTableRowV1,
+  type StatusViewTreeNodeV1,
+} from '../../contracts/status-view.v1.js';
+import {
   AG_UI_RENDER_EVENT_NAME,
   type AgUiProtocolEvent,
 } from './types.js';
@@ -178,4 +186,94 @@ export function toAgUiChoiceEvents(
   });
 
   return events;
+}
+
+function applyImagePolicyToAgUiTreeNodes(
+  nodes: readonly StatusViewTreeNodeV1[],
+  imagePolicy?: SurfaceImagePolicyOptions,
+): readonly StatusViewTreeNodeV1[] {
+  return nodes.map((node) => {
+    const safeIcon =
+      node.icon_url !== undefined ? resolveSafeImageUrl(node.icon_url, imagePolicy) : null;
+    const { icon_url: _dropped, children, ...rest } = node;
+    return {
+      ...rest,
+      ...(safeIcon !== null ? { icon_url: safeIcon } : {}),
+      ...(children !== undefined
+        ? { children: applyImagePolicyToAgUiTreeNodes(children, imagePolicy) }
+        : {}),
+    };
+  });
+}
+
+function applyImagePolicyToAgUiRows(
+  rows: readonly StatusViewTableRowV1[],
+  imagePolicy?: SurfaceImagePolicyOptions,
+): readonly StatusViewTableRowV1[] {
+  return rows.map((row) => {
+    const safeIcon =
+      row.icon_url !== undefined ? resolveSafeImageUrl(row.icon_url, imagePolicy) : null;
+    const { icon_url: _dropped, ...rest } = row;
+    return {
+      ...rest,
+      ...(safeIcon !== null ? { icon_url: safeIcon } : {}),
+    };
+  });
+}
+
+export function toAgUiStatusViewEvents(
+  spec: StatusViewSpecV1,
+  options?: SurfaceImagePolicyOptions,
+): readonly AgUiProtocolEvent[] {
+  const validation = validateStatusViewSpecV1(spec);
+  if (!validation.ok) {
+    throw new Error(
+      `Invalid StatusViewSpecV1 payload for AG-UI adapter: ${validation.errors[0]?.message ?? 'validation failed'}`,
+    );
+  }
+
+  const safeSurfaceId = assertSafeSurfaceId(spec.surface_id);
+  const sections: StatusViewSectionV1[] = spec.sections.map((section) => {
+    if (section.kind === 'tree') {
+      return {
+        ...section,
+        nodes: applyImagePolicyToAgUiTreeNodes(section.nodes, options),
+      };
+    }
+    if (section.kind === 'table') {
+      return {
+        ...section,
+        rows: applyImagePolicyToAgUiRows(section.rows, options),
+      };
+    }
+    return section;
+  });
+
+  const sanitizedSpec: StatusViewSpecV1 = {
+    ...spec,
+    surface_id: safeSurfaceId,
+    sections,
+  };
+
+  const surfacePayload: Record<string, unknown> = {
+    schema: STATUS_VIEW_SCHEMA_ID,
+    surfaceId: safeSurfaceId,
+    spec: sanitizedSpec,
+  };
+
+  return [
+    {
+      type: 'STATE_SNAPSHOT',
+      snapshot: {
+        surfaces: {
+          [safeSurfaceId]: surfacePayload,
+        },
+      },
+    },
+    {
+      type: 'CUSTOM',
+      name: AG_UI_RENDER_EVENT_NAME,
+      value: surfacePayload,
+    },
+  ];
 }

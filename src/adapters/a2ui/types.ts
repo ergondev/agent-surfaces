@@ -13,6 +13,7 @@ export const A2UI_ADAPTER_VERSION = '0.1.0' as const;
 export const A2UI_CATALOG_ID = 'agent-surfaces.v1' as const;
 export const A2UI_TRIAGE_COMPONENT = 'AgentSurfacesTriageList' as const;
 export const A2UI_CHOICE_COMPONENT = 'AgentSurfacesChoiceSurface' as const;
+export const A2UI_STATUS_VIEW_COMPONENT = 'AgentSurfacesStatusView' as const;
 
 export interface A2UiSurfaceMessage {
   readonly protocol: typeof A2UI_PROTOCOL_ID;
@@ -76,6 +77,11 @@ export interface A2UiTriageRenderOptions extends SurfaceImagePolicyOptions {
 
 export interface A2UiChoiceRenderOptions extends SurfaceImagePolicyOptions {
   readonly state?: Partial<ChoiceStateV1>;
+  readonly catalogId?: string;
+  readonly rootId?: string;
+}
+
+export interface A2UiStatusViewRenderOptions extends SurfaceImagePolicyOptions {
   readonly catalogId?: string;
   readonly rootId?: string;
 }

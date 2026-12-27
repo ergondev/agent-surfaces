@@ -1,0 +1,253 @@
+{
+  "schema": "agent-surfaces.status-view.v1",
+  "cases": [
+    {
+      "name": "valid_full_multi_section_dashboard",
+      "expect_ok": true,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "status-projects-001",
+        "title": "Workspace Status Breakdown",
+        "subtitle": "2 projects · active tasks",
+        "summary": "All critical deliverables on track.",
+        "query": {
+          "projects": ["acme/platform", "acme/surfaces"],
+          "labels": ["a2ui", "status-view"],
+          "statuses": ["in_progress", "done"],
+          "include_children": true,
+          "generated_at": "2026-12-27T10:15:00Z",
+          "truncated": false,
+          "total_matching": 12
+        },
+        "metrics": [
+          { "id": "m-total", "label": "Total items", "value": 12, "tone": "neutral" },
+          { "id": "m-done", "label": "Completed", "value": 8, "unit": "tasks", "tone": "success", "delta": "+3 today" }
+        ],
+        "sections": [
+          {
+            "kind": "tree",
+            "id": "sec-tree",
+            "title": "Project Hierarchy",
+            "nodes": [
+              {
+                "id": "proj-1",
+                "ref": "E-7",
+                "label": "Surface Kit",
+                "href": "https://example.org/projects/surfaces",
+                "icon_url": "https://example.org/icons/surfaces.svg",
+                "thread_link": "thread://workspace/surfaces-orch",
+                "status": { "value": "in_progress", "label": "In Progress", "tone": "progress" },
+                "priority": "P1",
+                "badges": [{ "label": "a2ui", "tone": "info" }],
+                "progress": { "done": 8, "total": 12, "failed": 0, "unit": "tasks" },
+                "meta": "ETA 20:00",
+                "expanded": true,
+                "children": [
+                  {
+                    "id": "task-1",
+                    "ref": "T-7.1",
+                    "label": "Contract & Parity",
+                    "status": { "value": "done", "label": "Done", "tone": "success" }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "kind": "table",
+            "id": "sec-table",
+            "title": "Issues",
+            "columns": [
+              { "id": "title", "label": "Issue", "sortable": true },
+              { "id": "status", "label": "Status", "sortable": true },
+              { "id": "progress", "label": "Progress", "align": "end" },
+              { "id": "updated", "label": "Updated", "align": "end", "sortable": true }
+            ],
+            "rows": [
+              {
+                "id": "row-1",
+                "href": "https://example.org/issues/1",
+                "icon_url": "https://example.org/icons/issue.png",
+                "cells": {
+                  "title": { "kind": "link", "label": "Implement StatusView", "href": "https://example.org/issues/1" },
+                  "status": { "kind": "status", "value": "in_progress", "label": "In Progress", "tone": "progress" },
+                  "progress": { "kind": "progress", "progress": { "done": 3, "total": 5, "unit": "steps" } },
+                  "updated": { "kind": "time", "at": "2026-12-27T10:15:00Z", "label": "just now" }
+                }
+              }
+            ],
+            "sort": { "column": "updated", "direction": "desc" }
+          },
+          {
+            "kind": "progress",
+            "id": "sec-progress",
+            "title": "Delivery Progress",
+            "items": [
+              {
+                "id": "p-1",
+                "label": "acme/surfaces",
+                "progress": {
+                  "done": 8,
+                  "total": 12,
+                  "failed": 1,
+                  "unit": "issues",
+                  "parts": [
+                    { "id": "done", "label": "Done", "value": 8, "tone": "success" },
+                    { "id": "active", "label": "In Progress", "value": 3, "tone": "progress" },
+                    { "id": "blocked", "label": "Blocked", "value": 1, "tone": "danger" }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "kind": "chart",
+            "id": "sec-chart",
+            "title": "Status Distribution",
+            "chart_type": "donut",
+            "unit": "issues",
+            "series": [
+              {
+                "id": "dist",
+                "label": "All Issues",
+                "points": [
+                  { "id": "pt-done", "label": "Done", "value": 8, "tone": "success" },
+                  { "id": "pt-prog", "label": "In Progress", "value": 3, "tone": "progress" },
+                  { "id": "pt-blk", "label": "Blocked", "value": 1, "tone": "danger" }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_javascript_href_in_table_cell",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "bad-link",
+        "title": "Bad Link",
+        "sections": [
+          {
+            "kind": "table",
+            "id": "t1",
+            "columns": [{ "id": "a", "label": "A" }],
+            "rows": [
+              {
+                "id": "r1",
+                "cells": {
+                  "a": { "kind": "link", "label": "Click", "href": "javascript:alert(1)" }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_non_ascii_whitespace_in_icon_url_authority",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "bad-icon",
+        "title": "Bad Icon",
+        "sections": [
+          {
+            "kind": "tree",
+            "id": "tr1",
+            "nodes": [
+              {
+                "id": "n1",
+                "label": "Node",
+                "icon_url": "https://ex\uFEFFample.org/icon.svg"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_mailto_in_href",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "bad-mailto",
+        "title": "Bad Mailto",
+        "sections": [
+          {
+            "kind": "tree",
+            "id": "tr1",
+            "nodes": [
+              {
+                "id": "n1",
+                "label": "Node",
+                "href": "mailto:test@example.org"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_unsafe_surface_id",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "__proto__",
+        "title": "Unsafe",
+        "sections": []
+      }
+    },
+    {
+      "name": "reject_negative_progress_done",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "neg-prog",
+        "title": "Negative",
+        "sections": [
+          {
+            "kind": "progress",
+            "id": "p1",
+            "items": [
+              {
+                "id": "i1",
+                "label": "Item",
+                "progress": { "done": -1, "total": 5 }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_invalid_chart_type",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "bad-chart",
+        "title": "Bad Chart",
+        "sections": [
+          {
+            "kind": "chart",
+            "id": "c1",
+            "chart_type": "pie3d",
+            "series": []
+          }
+        ]
+      }
+    },
+    {
+      "name": "reject_fractional_total_matching",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "bad-total",
+        "title": "Bad Total",
+        "query": { "total_matching": 3.5 },
+        "sections": []
+      }
+    }
+  ]
+}

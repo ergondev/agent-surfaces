@@ -3,4 +3,5 @@
 pub mod core;
 pub mod json;
 pub mod reference_reply;
+pub mod status_view;
 pub mod surface;

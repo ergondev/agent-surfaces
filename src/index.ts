@@ -72,3 +72,14 @@ export type {
   PdfRenderedPage,
   PdfTextRun,
 } from './web/document-preview.js';
+
+export {
+  createStatusViewRenderer,
+  getStatusViewCss,
+  renderStatusViewHtml,
+} from './web/status-view.js';
+export type {
+  StatusViewActionEvent,
+  StatusViewController,
+  StatusViewRendererOptions,
+} from './web/status-view.js';
