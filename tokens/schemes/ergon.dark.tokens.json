@@ -2,18 +2,7 @@
   "bg": {
     "surface": {
       "$type": "color",
-      "$value": {
-        "colorSpace": "srgb",
-        "components": [
-          0.039216,
-          0.047059,
-          0.062745
-        ],
-        "hex": "#0a0c10"
-      }
-    },
-    "elevated": {
-      "$type": "color",
+      "$description": "Ergon transcript panel background (CIRCUIT_DARK.surface, not outer window bg).",
       "$value": {
         "colorSpace": "srgb",
         "components": [
@@ -24,8 +13,9 @@
         "hex": "#10131a"
       }
     },
-    "subtle": {
+    "elevated": {
       "$type": "color",
+      "$description": "Ergon raised card/composer surface on top of transcript (CIRCUIT_DARK.bg_input).",
       "$value": {
         "colorSpace": "srgb",
         "components": [
@@ -34,6 +24,19 @@
           0.141176
         ],
         "hex": "#151924"
+      }
+    },
+    "subtle": {
+      "$type": "color",
+      "$description": "Ergon subtle recessed/hover surface inside transcript.",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.105882,
+          0.121569,
+          0.164706
+        ],
+        "hex": "#1b1f2a"
       }
     }
   },
@@ -115,15 +118,15 @@
     },
     "muted": {
       "$type": "color",
-      "$description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds.",
+      "$description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds (Ergon Explorer --text-muted).",
       "$value": {
         "colorSpace": "srgb",
         "components": [
-          0.615686,
-          0.643137,
-          0.698039
+          0.698039,
+          0.741176,
+          0.815686
         ],
-        "hex": "#9da4b2"
+        "hex": "#b2bdd0"
       }
     },
     "inverse": {
@@ -235,11 +238,11 @@
       "$value": {
         "colorSpace": "srgb",
         "components": [
-          0.082353,
-          0.098039,
-          0.141176
+          0.105882,
+          0.121569,
+          0.164706
         ],
-        "hex": "#151924"
+        "hex": "#1b1f2a"
       }
     }
   },
@@ -249,11 +252,11 @@
       "$value": {
         "colorSpace": "srgb",
         "components": [
-          0.615686,
-          0.643137,
-          0.698039
+          0.698039,
+          0.741176,
+          0.815686
         ],
-        "hex": "#9da4b2"
+        "hex": "#b2bdd0"
       }
     },
     "info": {
