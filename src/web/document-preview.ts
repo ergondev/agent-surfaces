@@ -1737,7 +1737,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         renderPinsMargin();
       }
       if (currentOptions.source.kind === 'pdf') {
-        if (pinsChanged) {
+        if (pinsChanged && pdfLastRendered !== null) {
           renderPdfPinOverlays();
         }
       } else if (currentOptions.source.kind === 'markdown' && safeUri) {

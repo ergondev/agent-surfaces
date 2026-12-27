@@ -282,6 +282,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
   let tool: VideoAnnotationTool = 'rect';
   let currentTimeMs = 0;
   let isPlaying = false;
+  let playAttemptCounter = 0;
   let isDictating = false;
   let dictationWallStartMs = 0;
   let dictationSessionCounter = 0;
@@ -921,6 +922,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
     if (destroyed) {
       return;
     }
+    const playAttemptId = ++playAttemptCounter;
     isPlaying = true;
     recordDictationClockSample();
     // CRITICAL: Do NOT clear active draft/highlight on play. If a shape is already drawn,
@@ -937,7 +939,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
       const maybePromise = video.play?.();
       if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
         (maybePromise as Promise<void>).catch(() => {
-          if (destroyed || !isPlaying) {
+          if (destroyed || !isPlaying || playAttemptId !== playAttemptCounter) {
             return;
           }
           isPlaying = false;
@@ -963,6 +965,7 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
     if (destroyed) {
       return;
     }
+    playAttemptCounter += 1;
     isPlaying = false;
     recordDictationClockSample();
     try {

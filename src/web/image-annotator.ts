@@ -1200,7 +1200,10 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     if (destroyed || state.readOnly || !resolvedUrl) {
       return;
     }
-    if (event.button !== 0 || activePointerId !== null) {
+    if (event.button !== 0) {
+      return;
+    }
+    if (activePointerId !== null && activePointerId !== event.pointerId) {
       return;
     }
     const target = event.target as Element | null;
