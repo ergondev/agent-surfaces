@@ -522,53 +522,111 @@ ${[...schemesMap.entries()]
   .map(([schemeId, { light, dark }]) => {
     const fullLight = mergeMaps(lightMap, light);
     const fullDark = mergeMaps(darkMap, dark);
-    const lightBlock = decls(fullLight, '  ', { useGlassOverride: true });
-    const lightMediaBlock = decls(fullLight, '    ', { useGlassOverride: true });
-    const darkBlock = decls(fullDark, '  ', { useGlassOverride: true });
-    const darkMediaBlock = decls(fullDark, '    ', { useGlassOverride: true });
+    const lightVars = [];
+    const darkVars = [];
+    for (const key of [...fullLight.keys()].sort(compareCodePoint)) {
+      const cssVar = `--as-${key.replace(/\./g, '-')}`;
+      const lVal =
+        key === 'glass.opacity'
+          ? `var(--as-glass-opacity-override, ${formatCssValue(fullLight.get(key))})`
+          : formatCssValue(fullLight.get(key));
+      const dVal =
+        key === 'glass.opacity'
+          ? `var(--as-glass-opacity-override, ${formatCssValue(fullDark.get(key))})`
+          : formatCssValue(fullDark.get(key));
+      lightVars.push(`  --as-sc-l-${key.replace(/\./g, '-')}: ${lVal};`);
+      darkVars.push(`  --as-sc-d-${key.replace(/\./g, '-')}: ${dVal};`);
+    }
     return `
-[data-as-scheme="${schemeId}"],
-[data-as-scheme="${schemeId}"] [data-as-theme="auto"]:not([data-as-scheme]) {
-  color-scheme: light;
-${lightBlock}
-}
-
-[data-as-theme="dark"] [data-as-scheme="${schemeId}"]:not([data-as-theme]) {
-  color-scheme: dark;
-${darkBlock}
-}
-
-[data-as-theme="light"] [data-as-scheme="${schemeId}"]:not([data-as-theme]) {
-  color-scheme: light;
-${lightBlock}
-}
-
-@media (prefers-color-scheme: dark) {
-  [data-as-scheme="${schemeId}"]:not([data-as-theme="light"]),
-  [data-as-scheme="${schemeId}"] [data-as-theme="auto"]:not([data-as-scheme]) {
-    color-scheme: dark;
-${darkMediaBlock}
-  }
-
-  [data-as-theme="light"] [data-as-scheme="${schemeId}"]:not([data-as-theme]) {
-    color-scheme: light;
-${lightMediaBlock}
-  }
-}
-
-[data-as-scheme="${schemeId}"][data-as-theme="dark"],
-[data-as-scheme="${schemeId}"] [data-as-theme="dark"]:not([data-as-scheme]) {
-  color-scheme: dark;
-${darkBlock}
-}
-
-[data-as-scheme="${schemeId}"][data-as-theme="light"],
-[data-as-scheme="${schemeId}"] [data-as-theme="light"]:not([data-as-scheme]) {
-  color-scheme: light;
-${lightBlock}
+[data-as-scheme="${schemeId}"] {
+${lightVars.join('\n')}
+${darkVars.join('\n')}
 }`;
   })
   .join('\n')}
+
+${(() => {
+  const keys = [...lightMap.keys()].sort(compareCodePoint);
+  const assignLight = keys
+    .map((key) => {
+      const n = key.replace(/\./g, '-');
+      return `  --as-${n}: var(--as-sc-l-${n});`;
+    })
+    .join('\n');
+  const assignDark = keys
+    .map((key) => {
+      const n = key.replace(/\./g, '-');
+      return `  --as-${n}: var(--as-sc-d-${n});`;
+    })
+    .join('\n');
+  const assignDarkMedia = keys
+    .map((key) => {
+      const n = key.replace(/\./g, '-');
+      return `    --as-${n}: var(--as-sc-d-${n});`;
+    })
+    .join('\n');
+  const assignLightMedia = keys
+    .map((key) => {
+      const n = key.replace(/\./g, '-');
+      return `    --as-${n}: var(--as-sc-l-${n});`;
+    })
+    .join('\n');
+  return `[data-as-scheme]:not([data-as-scheme="default"]),
+[data-as-scheme]:not([data-as-scheme="default"]) [data-as-theme="auto"]:not([data-as-scheme]) {
+  color-scheme: light;
+${assignLight}
+}
+
+[data-as-theme="dark"] [data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme]) {
+  color-scheme: dark;
+${assignDark}
+}
+
+[data-as-theme="light"] [data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme]) {
+  color-scheme: light;
+${assignLight}
+}
+
+[data-as-theme="light"] [data-as-theme="dark"] [data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme]) {
+  color-scheme: dark;
+${assignDark}
+}
+
+[data-as-theme="dark"] [data-as-theme="light"] [data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme]) {
+  color-scheme: light;
+${assignLight}
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme="light"]),
+  [data-as-scheme]:not([data-as-scheme="default"]) [data-as-theme="auto"]:not([data-as-scheme]) {
+    color-scheme: dark;
+${assignDarkMedia}
+  }
+
+  [data-as-theme="light"] [data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme]) {
+    color-scheme: light;
+${assignLightMedia}
+  }
+
+  [data-as-theme="light"] [data-as-theme="dark"] [data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme]) {
+    color-scheme: dark;
+${assignDarkMedia}
+  }
+}
+
+[data-as-scheme]:not([data-as-scheme="default"])[data-as-theme="dark"],
+[data-as-scheme]:not([data-as-scheme="default"]) [data-as-theme="dark"]:not([data-as-scheme]) {
+  color-scheme: dark;
+${assignDark}
+}
+
+[data-as-scheme]:not([data-as-scheme="default"])[data-as-theme="light"],
+[data-as-scheme]:not([data-as-scheme="default"]) [data-as-theme="light"]:not([data-as-scheme]) {
+  color-scheme: light;
+${assignLight}
+}`;
+})()}
 
 .as-surface {
   box-sizing: border-box;

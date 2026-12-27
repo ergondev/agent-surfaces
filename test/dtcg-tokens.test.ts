@@ -91,7 +91,7 @@ function parseCssRules(rawCss: string): CssRule[] {
 
 function compoundSpecificity(sel: string, el: MockElement): number {
   let sp = 0;
-  const re = /:not\(\[([\w-]+)(?:="([\w-]+)")?\]\)|\[([\w-]+)="([\w-]+)"\]|(:root)/g;
+  const re = /:not\(\[([\w-]+)(?:="([\w-]+)")?\]\)|\[([\w-]+)(?:="([\w-]+)")?\]|(:root)/g;
   const matches = [...sel.matchAll(re)];
   if (matches.map((m) => m[0]).join('') !== sel) return -1;
   for (const m of matches) {
@@ -103,7 +103,13 @@ function compoundSpecificity(sel: string, el: MockElement): number {
         return -1;
       }
     }
-    if (m[3] && el.a[m[3]] !== m[4]) return -1;
+    if (m[3]) {
+      if (m[4] !== undefined) {
+        if (el.a[m[3]] !== m[4]) return -1;
+      } else if (!(m[3] in el.a)) {
+        return -1;
+      }
+    }
     if (m[5] && !el.root) return -1;
   }
   return sp;
@@ -167,10 +173,10 @@ function resolveComputedProp(
   }
   const raw = resolveRawProp(rules, el, prop, env);
   if (!raw) return undefined;
-  const varMatch = raw.match(/^var\((--as-[\w-]+)\s*,\s*([^)]+)\)$/);
-  if (!varMatch || varMatch[1] === undefined || varMatch[2] === undefined) return raw;
+  const varMatch = raw.match(/^var\((--as-[\w-]+)(?:\s*,\s*([^)]+))?\)$/);
+  if (!varMatch || varMatch[1] === undefined) return raw;
   const referenced = resolveComputedProp(rules, el, varMatch[1], env, depth + 1);
-  return referenced ?? varMatch[2].trim();
+  return referenced ?? varMatch[2]?.trim();
 }
 
 describe('DTCG token source and deterministic multi-platform generator', () => {
@@ -506,15 +512,12 @@ describe('DTCG token source and deterministic multi-platform generator', () => {
       const darkKeys = Object.keys(AGNOSTIC_TOKENS.schemes[scheme].dark).sort();
       expect(darkKeys, `${scheme} scheme light/dark key parity`).toEqual(lightKeys);
 
-      const lightSel = `[data-as-scheme="${scheme}"]`;
-      const darkSel = `[data-as-scheme="${scheme}"][data-as-theme="dark"]`;
-      const autoSel = `[data-as-scheme="${scheme}"]:not([data-as-theme="light"])`;
-      const descAutoSel = `[data-as-scheme="${scheme}"] [data-as-theme="auto"]:not([data-as-scheme])`;
-      expect(css.indexOf(lightSel), `${scheme} light block after base`).toBeGreaterThan(baseDarkIdx);
-      expect(css.indexOf(darkSel), `${scheme} dark block after base`).toBeGreaterThan(baseDarkIdx);
-      expect(css.indexOf(autoSel), `${scheme} auto block after base`).toBeGreaterThan(baseDarkIdx);
-      expect(css.indexOf(descAutoSel), `${scheme} descendant auto block after base`).toBeGreaterThan(baseDarkIdx);
+      const schemeSel = `[data-as-scheme="${scheme}"]`;
+      expect(css.indexOf(schemeSel), `${scheme} palette block after base`).toBeGreaterThan(baseDarkIdx);
     }
+    expect(css.indexOf('[data-as-scheme]:not([data-as-scheme="default"])')).toBeGreaterThan(baseDarkIdx);
+    expect(css.indexOf('[data-as-scheme]:not([data-as-scheme="default"])[data-as-theme="dark"]')).toBeGreaterThan(baseDarkIdx);
+    expect(css.indexOf('[data-as-scheme]:not([data-as-scheme="default"]):not([data-as-theme="light"])')).toBeGreaterThan(baseDarkIdx);
   });
 
   it('resolves scheme overrides via CSS cascade while leaving default consumers unchanged', () => {
@@ -846,11 +849,30 @@ describe('Automated WCAG 2.1 contrast verification (agnostic skin)', () => {
     for (const innerId of ['demo', 't3'] as const) {
       const innerExplicit: MockElement = { a: { 'data-as-scheme': innerId, 'data-as-theme': 'dark' }, parent: ergonDarkHost };
       const innerInherited: MockElement = { a: { 'data-as-scheme': innerId }, parent: ergonDarkHost };
+      const innerChildDark: MockElement = { a: { 'data-as-theme': 'dark' }, parent: { a: { 'data-as-scheme': innerId }, parent: ergonDarkHost } };
       const expected = AGNOSTIC_TOKENS.schemes[innerId].dark;
       expect(resolveComputedProp(rules, innerExplicit, '--as-bg-surface', LT)).toBe(expected['bg.surface'].value);
       expect(resolveComputedProp(rules, innerExplicit, '--as-accent', LT)).toBe(expected['accent'].value);
       expect(resolveComputedProp(rules, innerInherited, '--as-bg-surface', LT)).toBe(expected['bg.surface'].value);
       expect(resolveComputedProp(rules, innerInherited, '--as-accent', LT)).toBe(expected['accent'].value);
+      expect(resolveComputedProp(rules, innerChildDark, '--as-bg-surface', LT)).toBe(expected['bg.surface'].value);
+      expect(resolveComputedProp(rules, innerChildDark, '--as-accent', LT)).toBe(expected['accent'].value);
+    }
+
+    // 5. Nested themes: theme=light > theme=dark > scheme=x renders dark, and theme=dark > theme=light > scheme=x renders light.
+    const lightOuter: MockElement = { root: true, a: { 'data-as-theme': 'light' } };
+    const darkMiddle: MockElement = { a: { 'data-as-theme': 'dark' }, parent: lightOuter };
+    const darkOuter: MockElement = { root: true, a: { 'data-as-theme': 'dark' } };
+    const lightMiddle: MockElement = { a: { 'data-as-theme': 'light' }, parent: darkOuter };
+    for (const schemeId of ['t3', 'ergon', 'demo'] as const) {
+      const underDark: MockElement = { a: { 'data-as-scheme': schemeId }, parent: darkMiddle };
+      const underLight: MockElement = { a: { 'data-as-scheme': schemeId }, parent: lightMiddle };
+      expect(resolveComputedProp(rules, underDark, '--as-bg-surface', LT)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].dark['bg.surface'].value);
+      expect(resolveComputedProp(rules, underDark, '--as-accent', LT)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].dark['accent'].value);
+      expect(resolveComputedProp(rules, underDark, '--as-bg-surface', DK)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].dark['bg.surface'].value);
+      expect(resolveComputedProp(rules, underLight, '--as-bg-surface', LT)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].light['bg.surface'].value);
+      expect(resolveComputedProp(rules, underLight, '--as-accent', LT)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].light['accent'].value);
+      expect(resolveComputedProp(rules, underLight, '--as-bg-surface', DK)).toBe(AGNOSTIC_TOKENS.schemes[schemeId].light['bg.surface'].value);
     }
   });
 
