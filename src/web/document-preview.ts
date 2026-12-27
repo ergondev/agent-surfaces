@@ -394,17 +394,39 @@ function readSelectionInElement(
   if (!anchorNode || !focusNode || !el.contains(anchorNode) || !el.contains(focusNode)) {
     return null;
   }
+  const fullText = el.textContent ?? '';
+  let drawnStart = -1;
+  let drawnEnd = -1;
+  try {
+    const range = sel.getRangeAt(0);
+    if (el.contains(range.startContainer) && el.contains(range.endContainer)) {
+      const prefixRange = doc.createRange();
+      prefixRange.setStart(el, 0);
+      prefixRange.setEnd(range.startContainer, range.startOffset);
+      const rawStart = prefixRange.toString().length;
+      const selectedRaw = range.toString();
+      const rawEnd = rawStart + selectedRaw.length;
+      const leadingWs = selectedRaw.length - selectedRaw.trimStart().length;
+      const trailingWs = selectedRaw.length - selectedRaw.trimEnd().length;
+      drawnStart = rawStart + leadingWs;
+      drawnEnd = rawEnd - trailingWs;
+    }
+  } catch {
+    // Fall back to string search if Range APIs are unavailable.
+  }
+
   const quote = sel.toString().trim();
   if (!quote) {
     return null;
   }
-  const fullText = el.textContent ?? '';
-  const idx = fullText.indexOf(quote);
-  if (idx === -1) {
-    return { quote, startOffset: 0, endOffset: quote.length };
+  if (drawnStart < 0 || drawnEnd <= drawnStart || drawnEnd > fullText.length) {
+    const idx = fullText.indexOf(quote);
+    if (idx === -1) {
+      return { quote, startOffset: 0, endOffset: quote.length };
+    }
+    drawnStart = idx;
+    drawnEnd = idx + quote.length;
   }
-  const drawnStart = idx;
-  const drawnEnd = idx + quote.length;
   if (rawText !== undefined && rawText !== fullText) {
     const mapped = findPlainRange(fullText, rawText, drawnStart, drawnEnd);
     const plainQuote = rawText.slice(mapped.start, mapped.end).trim() || quote;
@@ -477,6 +499,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
   let pdfRenderSeq = 0;
   let pdfAbort: AbortController | null = null;
   let pdfLastRendered: PdfRenderedPage | null = null;
+  let cancelPdfDrag: (() => void) | null = null;
 
   // DOCX state
   let docxLoadSeq = 0;
@@ -1030,6 +1053,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     const clampedPage = Math.min(maxPages, Math.max(1, Math.trunc(pageNumber)));
     pdfCurrentPage = clampedPage;
     pdfLastRendered = null;
+    cancelPdfDrag?.();
     if (pdfTextLayerRef) {
       clearChildren(pdfTextLayerRef);
     }
@@ -1235,6 +1259,11 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     draftBox.hidden = true;
 
     let dragStart: { x: number; y: number; pageNumber: number } | null = null;
+    const cancelDrag = (): void => {
+      dragStart = null;
+      draftBox.hidden = true;
+    };
+    cancelPdfDrag = cancelDrag;
     const toNormalized = (ev: PointerEvent): { x: number; y: number } => {
       const rect = stage.getBoundingClientRect();
       const width = rect.width > 0 ? rect.width : (pdfLastRendered?.width || 1);
@@ -1246,7 +1275,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     };
 
     stage.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) {
+      if (ev.button !== 0 || pdfLastRendered === null) {
         return;
       }
       const target = ev.target as Element | null;
@@ -1284,9 +1313,8 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       const start = dragStart;
       const end = toNormalized(ev);
       const shape = normalizeRectFromPoints(start.x, start.y, end.x, end.y);
-      dragStart = null;
-      draftBox.hidden = true;
-      if (!shape || !safeUri || start.pageNumber !== pdfCurrentPage) {
+      cancelDrag();
+      if (!shape || !safeUri || pdfLastRendered === null || start.pageNumber !== pdfCurrentPage) {
         return;
       }
       const loc: PdfDocumentLocationV1 = {
@@ -1298,10 +1326,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     };
 
     stage.addEventListener('pointerup', finishDrag);
-    stage.addEventListener('pointercancel', () => {
-      dragStart = null;
-      draftBox.hidden = true;
-    });
+    stage.addEventListener('pointercancel', cancelDrag);
 
     stage.append(pageContent, textLayer, overlayLayer, draftBox);
     viewport.appendChild(stage);

@@ -777,6 +777,123 @@ describe('Document preview surface (mo-t45db0)', () => {
       sel?.removeAllRanges();
       preview.destroy();
     });
+
+    it('uses DOM selection range so selecting text matching a bidi marker substring maps accurately in DOCX and PDF fallback (mo-lwaicn B3)', async () => {
+      const rawText = 'Price \u200F200';
+      // 1. DOCX paragraph
+      const docxPreview = createDocumentPreview({
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/price.docx',
+          title: 'Price Doc',
+          document: {
+            sections: [
+              {
+                id: 'sec-price',
+                blocks: [{ kind: 'paragraph', text: rawText }],
+              },
+            ],
+          },
+        },
+      });
+      document.body.appendChild(docxPreview.element);
+      const p = docxPreview.element.querySelector('.as-doc-docx-paragraph') as HTMLElement;
+      expect(p.textContent).toBe('Price [U+200F]200');
+      const docxTextNode = p.firstChild as Text;
+      const docxRange = document.createRange();
+      docxRange.setStart(docxTextNode, 'Price [U+200F]'.length);
+      docxRange.setEnd(docxTextNode, 'Price [U+200F]200'.length);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(docxRange);
+      p.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      const docxAnchor = docxPreview.getSelection();
+      expect(docxAnchor?.location).toEqual({
+        kind: 'docx',
+        sectionId: 'sec-price',
+        paragraphIndex: 0,
+        startOffset: 7,
+        endOffset: 10,
+      });
+      expect(docxAnchor?.quote).toBe('200');
+      sel?.removeAllRanges();
+      docxPreview.destroy();
+
+      // 2. PDF fallback text
+      const pdfPreview = createDocumentPreview({
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/price.pdf',
+          title: 'Price PDF',
+          adapter: {
+            pageCount: 1,
+            renderPage: () => ({
+              width: 800,
+              height: 1000,
+              textContent: rawText,
+            }),
+          },
+        },
+      });
+      document.body.appendChild(pdfPreview.element);
+      await Promise.resolve();
+      const fallback = pdfPreview.element.querySelector('.as-doc-pdf-text-fallback') as HTMLElement;
+      expect(fallback.textContent).toBe('Price [U+200F]200');
+      const pdfTextNode = fallback.firstChild as Text;
+      const pdfRange = document.createRange();
+      pdfRange.setStart(pdfTextNode, 'Price [U+200F]'.length);
+      pdfRange.setEnd(pdfTextNode, 'Price [U+200F]200'.length);
+      sel?.removeAllRanges();
+      sel?.addRange(pdfRange);
+      fallback.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      const pdfAnchor = pdfPreview.getSelection();
+      expect(pdfAnchor?.location).toEqual({
+        kind: 'pdf',
+        pageNumber: 1,
+        textSpan: { startOffset: 7, endOffset: 10 },
+      });
+      expect(pdfAnchor?.quote).toBe('200');
+      sel?.removeAllRanges();
+      pdfPreview.destroy();
+    });
+
+    it('blocks PDF region drag while page navigation is in flight (mo-lwaicn)', async () => {
+      let resolvePage2!: (page: { width: number; height: number; textContent: string }) => void;
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/nav-drag.pdf',
+          title: 'Nav Drag PDF',
+          adapter: {
+            pageCount: 2,
+            renderPage: (pageNumber) => {
+              if (pageNumber === 1) {
+                return { width: 800, height: 1000, textContent: 'Page 1' };
+              }
+              return new Promise((resolve) => {
+                resolvePage2 = resolve;
+              });
+            },
+          },
+        },
+      });
+      document.body.appendChild(preview.element);
+      await Promise.resolve();
+
+      const stage = preview.element.querySelector('.as-doc-pdf-stage') as HTMLElement;
+      stage.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 800, height: 1000, right: 800, bottom: 1000, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+      // Start navigation to page 2 without resolving yet.
+      const navPromise = preview.goToPage(2);
+      stage.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 80, clientY: 100, bubbles: true }));
+      stage.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 400, clientY: 500, bubbles: true }));
+      expect(preview.getSelection()).toBeNull();
+
+      resolvePage2({ width: 800, height: 1000, textContent: 'Page 2' });
+      await navPromise;
+      preview.destroy();
+    });
   });
 
   describe('React DocumentPreview adapter', () => {
