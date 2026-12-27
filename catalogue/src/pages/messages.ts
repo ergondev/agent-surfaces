@@ -16,13 +16,18 @@ import { mark, p } from '../preview/draw.js';
 import { Simulation, WORKING, preset, type Added } from '../simulation.js';
 import type { Control } from '../specs.js';
 import { mainStory } from '../story.js';
-import { MESSAGE_STATES, ThreadWindow, type WindowOptions } from '../thread.js';
+import { MESSAGE_STATES, ThreadWindow, type ViewMode, type WindowOptions } from '../thread.js';
+import { parseTranscript, validateFixtureIndex, type FixtureIndexEntry, type TranscriptFixture } from '../transcript-loader.js';
 import type { View } from '../view.js';
 
 const base = { area: 'live', group: 'Conversation', label: 'review' } as const;
 
 export const MEASURE_CONTROL: Control = { kind: 'choice', options: Object.keys(MEASURES) };
 export const measureOf = (view: View): MeasureName => (view.props['measure'] === 'standard' ? 'standard' : 'breakout');
+export const VIEW_MODES: Readonly<Record<ViewMode, string>> = { raw: 'Raw', rich: 'Rich', split: 'Split' };
+export const VIEW_MODE_CONTROL: Control = { kind: 'choice', options: Object.keys(VIEW_MODES) };
+export const viewModeOf = (view: View): ViewMode =>
+  view.props['mode'] === 'raw' || view.props['mode'] === 'split' ? view.props['mode'] : 'rich';
 
 const TITLE = 'Large files stop on a slow network';
 
@@ -90,6 +95,31 @@ export class ThreadDemo {
 
   private keyOf = (view: View): string => this.options.key?.(view) ?? view.state;
 
+  /** Sets the active display mode (raw | rich | split). */
+  setMode(mode: ViewMode): void {
+    this.window?.setMode(mode);
+  }
+
+  /** Loads a normalised TranscriptFixture into this demo thread, rolling back if rendering fails. */
+  loadFixture(fixture: TranscriptFixture | null): void {
+    const previous = this.activeFixture;
+    this.activeFixture = fixture;
+    if (!this.ctx) return;
+    try {
+      this.load(this.ctx.view);
+    } catch (error) {
+      this.activeFixture = previous;
+      try {
+        this.load(this.ctx.view);
+      } catch {
+        // Keep the page responsive even if rollback also fails.
+      }
+      throw error;
+    }
+  }
+
+  private activeFixture: TranscriptFixture | null = null;
+
   /** Starts the thread of this view. It stands still until something happens. */
   private load(view: View): void {
     this.held = this.keyOf(view);
@@ -98,8 +128,16 @@ export class ThreadDemo {
     this.sim = null;
     this.window?.restart();
     this.parts.reset();
+    const events = this.activeFixture
+      ? (() => {
+          for (const [id, doc] of Object.entries(this.activeFixture.parts)) {
+            this.parts.registerDynamicPart(id, doc);
+          }
+          return this.activeFixture.events;
+        })()
+      : this.opening(view);
     this.options.prepare?.(this.parts, view);
-    this.sim = new Simulation(this.update, this.opening(view));
+    this.sim = new Simulation(this.update, events);
     this.sim.way = way;
     this.update(null);
   }
@@ -356,13 +394,115 @@ const measureCss = (): string => {
 };
 
 export function transcriptPage(): Page {
-  const demo: ThreadDemo = new ThreadDemo('transcript', () => mainStory({ picture: true }), { title: () => TITLE, usePill: true });
+  let activeTitle = TITLE;
+  let fixtureId = 'demo';
+  let fixtureError = '';
+  let indexLoaded = false;
+  let fixtures: readonly FixtureIndexEntry[] = [];
+  const demo: ThreadDemo = new ThreadDemo('transcript', () => mainStory({ picture: true }), { title: () => activeTitle, usePill: true });
+
+  const fixtureBase = (): string => {
+    try {
+      const raw = typeof document !== 'undefined' ? document.getElementById('catalogue-boot')?.textContent : null;
+      const parsed = raw ? (JSON.parse(raw) as { base?: unknown }) : null;
+      return typeof parsed?.base === 'string' && parsed.base.length > 0 ? parsed.base : './';
+    } catch {
+      return './';
+    }
+  };
+
+  const ensureIndex = (ctx: Ctx): void => {
+    if (indexLoaded || typeof fetch !== 'function') return;
+    indexLoaded = true;
+    void fetch(`${fixtureBase()}fixtures/index.json`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((json: unknown) => {
+        fixtures = validateFixtureIndex(json);
+        ctx.redraw();
+      })
+      .catch(() => {
+        fixtures = [];
+      });
+  };
+
+  const selectFixture = async (id: string, ctx: Ctx): Promise<void> => {
+    fixtureError = '';
+    if (id === 'demo') {
+      fixtureId = 'demo';
+      activeTitle = TITLE;
+      demo.loadFixture(null);
+      ctx.redraw();
+      return;
+    }
+    const entry = fixtures.find((item) => item.id === id);
+    if (!entry) return;
+    const prevId = fixtureId;
+    const prevTitle = activeTitle;
+    try {
+      const res = await fetch(`${fixtureBase()}fixtures/${entry.file}`);
+      if (!res.ok) {
+        fixtureError = `Could not load fixture "${entry.title}" (HTTP ${res.status}).`;
+        ctx.redraw();
+        return;
+      }
+      const parsed = parseTranscript(await res.text(), { id: entry.id, title: entry.title });
+      if (!parsed.ok) {
+        fixtureError = parsed.error;
+        ctx.redraw();
+        return;
+      }
+      fixtureId = entry.id;
+      activeTitle = parsed.fixture.title;
+      demo.loadFixture(parsed.fixture);
+      ctx.redraw();
+    } catch {
+      fixtureId = prevId;
+      activeTitle = prevTitle;
+      demo.refresh();
+      fixtureError = `Failed to load fixture "${entry.title}".`;
+      ctx.redraw();
+    }
+  };
+
+  const handleUpload = async (file: File, ctx: Ctx): Promise<void> => {
+    fixtureError = '';
+    let text: string;
+    try {
+      text = await file.text();
+    } catch {
+      fixtureError = 'Could not read the selected file.';
+      ctx.redraw();
+      return;
+    }
+    const parsed = parseTranscript(text, { id: 'upload', title: file.name });
+    if (!parsed.ok) {
+      fixtureError = parsed.error;
+      ctx.redraw();
+      return;
+    }
+    const prevId = fixtureId;
+    const prevTitle = activeTitle;
+    fixtureId = 'upload';
+    activeTitle = parsed.fixture.title;
+    try {
+      demo.loadFixture(parsed.fixture);
+      ctx.redraw();
+    } catch {
+      fixtureId = prevId;
+      activeTitle = prevTitle;
+      demo.refresh();
+      fixtureError = 'Transcript contains a surface that could not be rendered.';
+      ctx.redraw();
+    }
+  };
+
   return {
     ...base,
     path: 'surfaces/thread',
     title: 'Thread transcript',
-    summary: 'One complete conversation, with every surface where the agent needs it.',
+    summary: 'One complete conversation, with every surface where the agent needs it. Load bundled real-pattern fixtures or a local JSONL transcript and compare Raw vs Rich.',
     ...history({
+      '0.5.0': 'Added live transcript fixture loader, local JSONL upload, and Raw / Rich / Split before-and-after view.',
       '0.3.0': 'The findings and the draft stand in the conversation too. The view holds still while a person uses a surface.',
       '0.2.0': 'Artefacts break out of the text column. A switch compares both measures.',
       '0.1.0': FIRST,
@@ -376,17 +516,65 @@ export function transcriptPage(): Page {
       'A surface keeps its height while a person writes, turns to another view or sends. Only a filter or an opened list changes it.',
       'The width follows the panel, never the browser. A narrow panel gives nearly all of its width to both.',
     ],
-    controls: { measure: MEASURE_CONTROL },
-    value: (_name, view) => measureOf(view),
-    tools: (ctx) => [
-      p(
-        'select',
-        { view: 'segments', options: Object.entries(MEASURES).map(([id, label]) => ({ id, label })), value: [measureOf(ctx.view)] },
-        { key: 'measure', scope: 'transcript', name: 'Measure', on: { change: (ids) => ctx.go({ props: { ...ctx.view.props, measure: (ids as string[])[0] ?? 'breakout' } }) } },
-      ),
-      demo.clock(),
-      demo.again(),
-    ],
+    controls: { measure: MEASURE_CONTROL, mode: VIEW_MODE_CONTROL },
+    value: (name, view) => (name === 'mode' ? viewModeOf(view) : measureOf(view)),
+    tools: (ctx) => {
+      ensureIndex(ctx);
+      const fileInput = h('input', {
+        type: 'file',
+        accept: '.jsonl,.json',
+        'data-k': 'fixture-file-input',
+        'aria-label': 'Load local JSONL or JSON transcript',
+        onchange: (event: Event) => {
+          const target = event.currentTarget as HTMLInputElement | null;
+          const picked = target?.files?.[0];
+          if (picked) void handleUpload(picked, ctx);
+          if (target) target.value = '';
+        },
+      }) as HTMLInputElement;
+      const fixtureOptions = [
+        { id: 'demo', label: 'Upload retry demo' },
+        ...fixtures.map((f) => ({ id: f.id, label: f.title })),
+        ...(fixtureId === 'upload' ? [{ id: 'upload', label: activeTitle }] : []),
+      ];
+      return [
+        p(
+          'select',
+          { view: 'segments', options: Object.entries(VIEW_MODES).map(([id, label]) => ({ id, label })), value: [viewModeOf(ctx.view)] },
+          { key: 'mode', scope: 'transcript', name: 'View mode', on: { change: (ids) => ctx.go({ props: { ...ctx.view.props, mode: (ids as string[])[0] ?? 'rich' } }) } },
+        ),
+        p(
+          'select',
+          { view: 'menu', label: 'Fixture', options: fixtureOptions, value: [fixtureId] },
+          { key: 'fixture', scope: 'transcript', name: 'Fixture', on: { change: (ids) => void selectFixture((ids as string[])[0] ?? 'demo', ctx) } },
+        ),
+        h(
+          'label',
+          { class: 'fixture-upload' },
+          fileInput,
+          p(
+            'button',
+            { label: 'Load JSONL', icon: 'upload' },
+            {
+              key: 'load-jsonl',
+              on: {
+                press: () => {
+                  const live = document.querySelector<HTMLInputElement>('input[data-k="fixture-file-input"]');
+                  (live ?? fileInput).click();
+                },
+              },
+            },
+          ),
+        ),
+        p(
+          'select',
+          { view: 'segments', options: Object.entries(MEASURES).map(([id, label]) => ({ id, label })), value: [measureOf(ctx.view)] },
+          { key: 'measure', scope: 'transcript', name: 'Measure', on: { change: (ids) => ctx.go({ props: { ...ctx.view.props, measure: (ids as string[])[0] ?? 'breakout' } }) } },
+        ),
+        demo.clock(),
+        demo.again(),
+      ];
+    },
     stage() {
       const { panel, prose, breakout } = demo.widths(),
         part = (width: number): string => `${width} px, ${Math.round((width / panel) * 100)}%`;
@@ -394,10 +582,14 @@ export function transcriptPage(): Page {
         'div',
         { class: 'shown' },
         h('p', { class: 'meter on-canvas' }, h('strong', null, 'Measured now'), h('span', null, panel ? `Panel ${panel} px. Text ${part(prose)}. Artefact ${part(breakout)}.` : 'The panel is not drawn yet.')),
+        fixtureError ? h('p', { class: 'fixture-error', role: 'alert' }, fixtureError) : null,
         demo.place(),
       );
     },
-    after: (stage, ctx) => demo.after(stage, ctx),
+    after: (stage, ctx) => {
+      demo.after(stage, ctx);
+      demo.setMode(viewModeOf(ctx.view));
+    },
     below: () => demo.parts.wire.draw(),
     snippets: () => [{ title: 'The two columns of the feed', language: 'css', text: measureCss() }],
     close: () => demo.close(),

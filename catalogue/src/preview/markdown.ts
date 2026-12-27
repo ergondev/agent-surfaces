@@ -25,9 +25,24 @@ export function inline(text: string): Child[] {
   return out;
 }
 
+const TABLE_SEP = /^\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/;
+const TASK_ITEM = /^[-*] \[([ xX])\]\s+(.*)$/;
+const MAX_TABLE_COLS = 32;
+const MAX_TABLE_ROWS = 200;
+const MAX_TABLE_CELLS = 2_000;
+
+function splitTableRow(line: string, limit = MAX_TABLE_COLS): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
+  return trimmed
+    .split('|')
+    .slice(0, limit)
+    .map((cell) => cell.trim());
+}
+
 export function markdown(text: string): Child[] {
   const lines = text.split('\n'),
     out: Child[] = [];
+  let remainingTableCells = MAX_TABLE_CELLS;
   for (let i = 0; i < lines.length; ) {
     const line = lines[i] ?? '';
     const take = (test: RegExp): string[] => {
@@ -44,6 +59,66 @@ export function markdown(text: string): Child[] {
       const level = line.indexOf(' ');
       out.push(h(`h${level + 1}`, null, inline(line.slice(level + 1))));
       i++;
+    } else if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1] ?? '')) {
+      const header = splitTableRow(line, MAX_TABLE_COLS);
+      const alignments = splitTableRow(lines[i + 1] ?? '', header.length).map((sep) =>
+        sep.startsWith(':') && sep.endsWith(':') ? 'center' : sep.endsWith(':') ? 'end' : 'start',
+      );
+      i += 2;
+      const bodyRows: string[][] = [];
+      if (remainingTableCells < header.length) {
+        while (i < lines.length && (lines[i] ?? '').trim().length > 0 && (lines[i] ?? '').includes('|')) i++;
+        out.push(h('p', { class: 'as-caption' }, 'Table omitted (message cell limit reached).'));
+        continue;
+      }
+      remainingTableCells -= header.length;
+      const maxRowsForCols = Math.min(MAX_TABLE_ROWS, Math.floor(remainingTableCells / Math.max(1, header.length)));
+      while (i < lines.length && (lines[i] ?? '').trim().length > 0 && (lines[i] ?? '').includes('|')) {
+        const rawLine = lines[i++] ?? '';
+        if (bodyRows.length < maxRowsForCols) {
+          bodyRows.push(splitTableRow(rawLine, header.length));
+        }
+      }
+      remainingTableCells -= bodyRows.length * header.length;
+      out.push(
+        h(
+          'div',
+          { class: 'md-table-wrap', role: 'region', tabindex: 0 },
+          h(
+            'table',
+            { class: 'md-table' },
+            h(
+              'thead',
+              null,
+              h('tr', null, header.map((cell, idx) => h('th', { scope: 'col', 'data-align': alignments[idx] ?? 'start' }, inline(cell)))),
+            ),
+            h(
+              'tbody',
+              null,
+              bodyRows.map((cells) =>
+                h('tr', null, header.map((_col, idx) => h('td', { 'data-align': alignments[idx] ?? 'start' }, inline(cells[idx] ?? '')))),
+              ),
+            ),
+          ),
+        ),
+      );
+    } else if (TASK_ITEM.test(line)) {
+      const items: Child[] = [];
+      while (i < lines.length) {
+        const match = TASK_ITEM.exec(lines[i] ?? '');
+        if (!match) break;
+        i++;
+        const checked = match[1]?.toLowerCase() === 'x';
+        items.push(
+          h(
+            'li',
+            { class: 'md-task-item', 'data-checked': checked },
+            h('input', { type: 'checkbox', checked, disabled: true, 'aria-label': checked ? 'Done' : 'Pending' }),
+            h('span', null, inline(match[2] ?? '')),
+          ),
+        );
+      }
+      out.push(h('ul', { class: 'md-task-list' }, items));
     } else if (/^[-*] /.test(line)) {
       out.push(h('ul', null, take(/^[-*] /).map((item) => h('li', null, inline(item)))));
     } else if (/^\d+\. /.test(line)) {
@@ -54,7 +129,15 @@ export function markdown(text: string): Child[] {
       i++;
     } else {
       const body = [line];
-      for (i++; i < lines.length && lines[i]?.trim() && !/^(#{1,3} |[-*] |\d+\. |> ?|```)/.test(lines[i] ?? ''); i++) body.push(lines[i] ?? '');
+      for (
+        i++;
+        i < lines.length &&
+        lines[i]?.trim() &&
+        !/^(#{1,3} |[-*] |\d+\. |> ?|```)/.test(lines[i] ?? '') &&
+        !((lines[i] ?? '').includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1] ?? ''));
+        i++
+      )
+        body.push(lines[i] ?? '');
       out.push(h('p', null, inline(body.join(' '))));
     }
   }

@@ -116,9 +116,13 @@ export interface Part {
   readonly wide?: boolean;
 }
 
+export type ViewMode = 'rich' | 'raw' | 'split';
+
 export interface WindowOptions {
   readonly title: () => string;
   readonly part?: (name: string) => Part;
+  /** Initial display mode: rich (default), raw text, or side-by-side split. */
+  readonly mode?: ViewMode;
   /** The part that waits for the person. The thread opens there, and one press goes to the live reply. */
   readonly start?: () => string | null;
   /** The approval that stands in the bottom pill sheet. */
@@ -164,12 +168,15 @@ export class ThreadWindow {
   /** The names of the files that go with the next message. */
   private files: readonly string[] = [];
   private readonly ended = new AbortController();
+  private mode: ViewMode;
 
   constructor(
     readonly root: HTMLElement,
     private readonly actions: ThreadActions,
     private readonly options: WindowOptions,
   ) {
+    this.mode = options.mode ?? 'rich';
+    root.dataset['mode'] = this.mode;
     this.scroller.append(this.list);
     root.append(this.head, this.scroller, this.dock);
     this.options.pill?.bindHost(this.dock);
@@ -225,6 +232,17 @@ export class ThreadWindow {
     this.root.dataset['measure'] = measure;
     for (const [name, value] of Object.entries(measureTokens(measure))) this.root.style.setProperty(name, value);
     this.arrive();
+  }
+
+  setMode(mode: ViewMode): void {
+    if (this.mode === mode) return;
+    this.mode = mode;
+    this.root.dataset['mode'] = mode;
+    this.stale.clear();
+    this.list.replaceChildren();
+    if (this.last) this.draw(this.last);
+    this.extend();
+    this.glide();
   }
 
   /** The widths on the screen now, in the pixels of the frame. */
@@ -367,18 +385,36 @@ export class ThreadWindow {
 
   /** Draws the surfaces in the feed that are new or that changed. */
   private fill(): void {
+    if (this.mode === 'raw') {
+      this.stale.clear();
+      return;
+    }
     for (const row of this.list.querySelectorAll<HTMLElement>(':scope > .part')) {
       const name = row.dataset['part'] ?? '';
-      if (row.childElementCount > 0 && !this.stale.has(name)) continue;
+      const target = this.mode === 'split' ? row.querySelector<HTMLElement>('.split-rich') ?? row : row;
+      if (target.childElementCount > 0 && !this.stale.has(name)) continue;
       const at = document.activeElement,
         chain: Element[] = [];
-      for (let el = at; el !== null && el !== row && row.contains(el); el = el.parentElement) chain.push(el);
+      for (let el = at; el !== null && el !== target && target.contains(el); el = el.parentElement) chain.push(el);
       const part = this.options.part?.(name);
-      if (part) render(row, part.draw());
+      if (part) {
+        try {
+          render(target, part.draw());
+        } catch {
+          render(
+            target,
+            h(
+              'div',
+              { class: 'as-surface-error', role: 'status', 'data-part-error': name },
+              h('p', { class: 'as-caption' }, `Surface "${name}" could not be rendered.`),
+            ),
+          );
+        }
+      }
       if (chain.length === 0 || chain[0]?.isConnected) continue;
       // The control that the person pressed is gone. The focus stays as near as possible, so the next key works there.
       const home = chain.filter((el) => el.isConnected),
-        next = home.find((el) => el.matches(STOPS)) ?? (home[0] ?? row).querySelector(STOPS);
+        next = home.find((el) => el.matches(STOPS)) ?? (home[0] ?? target).querySelector(STOPS);
       if (next instanceof HTMLElement) next.focus({ preventScroll: true });
     }
     this.stale.clear();
@@ -401,13 +437,44 @@ export class ThreadWindow {
           const message = thread.messages[row.message];
           return message ? bubble(message, this.actions) : null;
         }
-        // The row is empty here, and `fill` draws what is inside.
-        if (row.kind === 'part') return h('li', { class: 'part', 'data-k': row.id, 'data-own': true, 'data-part': row.part, 'data-zone': 'transcript', 'data-wide': this.options.part?.(row.part).wide });
-        return h(
-          'li',
-          { class: 'reply', 'data-k': row.id, 'data-zone': 'transcript', 'data-live': row.live },
-          row.text ? p('markdown', { text: row.text, streaming: row.live }) : row.live ? p('status', { kind: 'activity', value: 'working' }) : h('p', { class: 'as-caption' }, 'Stopped here, to read the next message.'),
-        );
+        // The row is empty in rich mode here, and `fill` draws what is inside.
+        if (row.kind === 'part') {
+          const rawLabel = row.raw ?? `[Structured surface: ${row.part}]`;
+          if (this.mode === 'raw') {
+            return h('li', { class: 'part part-raw', 'data-k': row.id, 'data-own': true, 'data-part': row.part, 'data-zone': 'transcript', 'data-wide': true }, h('pre', { class: 'raw-block', tabindex: 0 }, rawLabel));
+          }
+          if (this.mode === 'split') {
+            return h(
+              'li',
+              { class: 'part part-split', 'data-k': row.id, 'data-own': true, 'data-part': row.part, 'data-zone': 'transcript', 'data-wide': true },
+              h(
+                'div',
+                { class: 'split-view' },
+                h('div', { class: 'split-pane split-raw' }, h('span', { class: 'split-label' }, 'Raw before'), h('pre', { class: 'raw-block', tabindex: 0 }, rawLabel)),
+                h('div', { class: 'split-pane split-rich-wrap' }, h('span', { class: 'split-label' }, 'Rich after'), h('div', { class: 'split-rich' })),
+              ),
+            );
+          }
+          return h('li', { class: 'part', 'data-k': row.id, 'data-own': true, 'data-part': row.part, 'data-zone': 'transcript', 'data-wide': this.options.part?.(row.part)?.wide });
+        }
+        const rawText = row.raw ?? row.text;
+        const richBody = row.text ? p('markdown', { text: row.text, streaming: row.live }) : row.live ? p('status', { kind: 'activity', value: 'working' }) : h('p', { class: 'as-caption' }, 'Stopped here, to read the next message.');
+        if (this.mode === 'raw') {
+          return h('li', { class: 'reply reply-raw', 'data-k': row.id, 'data-zone': 'transcript', 'data-live': row.live, 'data-wide': true }, h('pre', { class: 'raw-block', tabindex: 0 }, rawText || (row.live ? '…' : '')));
+        }
+        if (this.mode === 'split') {
+          return h(
+            'li',
+            { class: 'reply reply-split', 'data-k': row.id, 'data-zone': 'transcript', 'data-live': row.live, 'data-wide': true },
+            h(
+              'div',
+              { class: 'split-view' },
+              h('div', { class: 'split-pane split-raw' }, h('span', { class: 'split-label' }, 'Raw before'), h('pre', { class: 'raw-block', tabindex: 0 }, rawText || (row.live ? '…' : ''))),
+              h('div', { class: 'split-pane split-rich-wrap' }, h('span', { class: 'split-label' }, 'Rich after'), richBody),
+            ),
+          );
+        }
+        return h('li', { class: 'reply', 'data-k': row.id, 'data-zone': 'transcript', 'data-live': row.live }, richBody);
       }),
       // The same list, directly below the live reply. These rows stay when they are read.
       pendingOf(thread, 'anchor').map((message) => bubble(message, this.actions)),

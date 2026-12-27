@@ -1,0 +1,72 @@
+{
+  "id": "eval-comparison",
+  "title": "Benchmark & eval comparison",
+  "summary": "Anonymised before/after latency and error-rate comparison with golden-set version.",
+  "source": "corpus-pattern-6",
+  "events": [
+    {
+      "type": "place",
+      "id": "u-1",
+      "text": "Compare the new request batcher against the baseline.",
+      "state": "committed"
+    },
+    {
+      "type": "say",
+      "text": "Measured against golden set `eval-v2.4` on 500 replayed requests. Lower is better for all three metrics.",
+      "raw": "Before: p50 latency 482 ms, p95 1,240 ms, error rate 2.1%\nAfter:  p50 latency 191 ms (-60%), p95 410 ms (-67%), error rate 0.3% (-1.8pp)"
+    },
+    {
+      "type": "part",
+      "part": "fixture-eval-comparison",
+      "raw": "| Metric | Before | After | Delta | Better |\n|---|---|---|---|---|\n| p50 latency | 482 ms | 191 ms | -60% | lower |\n| p95 latency | 1,240 ms | 410 ms | -67% | lower |\n| Error rate | 2.1% | 0.3% | -1.8 pp | lower |"
+    }
+  ],
+  "parts": {
+    "fixture-eval-comparison": {
+      "schema": "agent-surfaces.surface.v1",
+      "id": "fixture-eval-comparison",
+      "root": "root",
+      "nodes": {
+        "root": {
+          "type": "card",
+          "props": { "tone": "success" },
+          "children": ["layout"]
+        },
+        "layout": {
+          "type": "stack",
+          "props": { "direction": "column", "gap": "small" },
+          "children": ["head", "trend", "table"]
+        },
+        "head": {
+          "type": "stack",
+          "props": { "direction": "row", "gap": "small", "align": "center", "wrap": true },
+          "children": ["title", "golden", "verdict"]
+        },
+        "title": { "type": "text", "props": { "text": "Eval comparison · Request batcher", "role": "heading" } },
+        "golden": { "type": "badge", "props": { "value": "eval-v2.4", "tone": "neutral" } },
+        "verdict": { "type": "badge", "props": { "value": "Improved", "tone": "success" } },
+        "trend": {
+          "type": "sparkline",
+          "props": { "values": [482, 430, 390, 312, 248, 210, 191], "unit": "ms p50", "tone": "success" }
+        },
+        "table": {
+          "type": "table",
+          "props": {
+            "columns": [
+              { "id": "metric", "label": "Metric" },
+              { "id": "before", "label": "Baseline", "align": "end" },
+              { "id": "after", "label": "Candidate", "align": "end" },
+              { "id": "delta", "label": "Delta", "align": "end" },
+              { "id": "direction", "label": "Better" }
+            ],
+            "rows": [
+              { "id": "p50", "tone": "success", "cells": { "metric": "p50 latency", "before": "482 ms", "after": "191 ms", "delta": "-60%", "direction": "Lower" } },
+              { "id": "p95", "tone": "success", "cells": { "metric": "p95 latency", "before": "1,240 ms", "after": "410 ms", "delta": "-67%", "direction": "Lower" } },
+              { "id": "err", "tone": "success", "cells": { "metric": "Error rate", "before": "2.1%", "after": "0.3%", "delta": "-1.8 pp", "direction": "Lower" } }
+            ]
+          }
+        }
+      }
+    }
+  }
+}

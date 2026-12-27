@@ -1,0 +1,46 @@
+{
+  "fixtures": [
+    {
+      "id": "release-timeline",
+      "title": "Build & release timeline",
+      "pattern": "release-rail",
+      "summary": "Five-stage rollout from branch to verified live with dual ICT / UK timestamps.",
+      "file": "release-timeline.fixture.json"
+    },
+    {
+      "id": "eval-comparison",
+      "title": "Benchmark & eval comparison",
+      "pattern": "eval-comparison",
+      "summary": "Before/after latency and error-rate deltas with explicit better-direction guidance.",
+      "file": "eval-comparison.fixture.json"
+    },
+    {
+      "id": "delegation-tree",
+      "title": "Multi-agent delegation tree",
+      "pattern": "delegation-tree",
+      "summary": "Orchestrator and worker hierarchy showing model, node, state, and heartbeat age.",
+      "file": "delegation-tree.fixture.json"
+    },
+    {
+      "id": "cost-quota",
+      "title": "Cost & quota breakdown",
+      "pattern": "resource-indicator",
+      "summary": "Session spend, API/tool duration, cache-hit token bar, and quota reset clock.",
+      "file": "cost-quota.fixture.json"
+    },
+    {
+      "id": "error-diagnostics",
+      "title": "Structured error diagnostics",
+      "pattern": "fault-report",
+      "summary": "Root-cause ENOENT header separating the first app frame from folded runtime frames.",
+      "file": "error-diagnostics.fixture.json"
+    },
+    {
+      "id": "decision-triage",
+      "title": "Standing rule & review triage",
+      "pattern": "rule-card",
+      "summary": "Pinned standing constraint with scope plus multi-reviewer PR findings table.",
+      "file": "decision-triage.fixture.json"
+    }
+  ]
+}

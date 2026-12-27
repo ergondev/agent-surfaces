@@ -1,0 +1,74 @@
+{
+  "id": "delegation-tree",
+  "title": "Multi-agent delegation tree",
+  "summary": "Anonymised orchestrator and worker tree showing role, model, node, and live state.",
+  "source": "corpus-pattern-8",
+  "events": [
+    {
+      "type": "place",
+      "id": "u-1",
+      "text": "Who is running on this task and what is waiting?",
+      "state": "committed"
+    },
+    {
+      "type": "say",
+      "text": "One orchestrator owns the run with three child workers. `worker-2` waits on `worker-1`.",
+      "raw": "Orchestrator: surface-batch (running)\n  - worker-1 [research]: corpus scan (running, 12m)\n  - worker-2 [code]: loader implementation (waiting on worker-1)\n  - worker-3 [review]: security check PR #27 (done, 3 findings)"
+    },
+    {
+      "type": "part",
+      "part": "fixture-delegation-tree",
+      "raw": "root: surface-batch (orchestrator, running, node-a)\n  |- worker-1 (research, running, 12m)\n  |- worker-2 (code, waiting, waits on worker-1)\n  `- worker-3 (review, done, 3 findings)"
+    }
+  ],
+  "parts": {
+    "fixture-delegation-tree": {
+      "schema": "agent-surfaces.surface.v1",
+      "id": "fixture-delegation-tree",
+      "root": "root",
+      "nodes": {
+        "root": {
+          "type": "card",
+          "props": { "tone": "neutral" },
+          "children": ["layout"]
+        },
+        "layout": {
+          "type": "stack",
+          "props": { "direction": "column", "gap": "small" },
+          "children": ["head", "table", "note"]
+        },
+        "head": {
+          "type": "stack",
+          "props": { "direction": "row", "gap": "small", "align": "center", "wrap": true },
+          "children": ["icon", "title", "claim", "attention"]
+        },
+        "icon": { "type": "icon", "props": { "icon": "agent", "tone": "progress" } },
+        "title": { "type": "text", "props": { "text": "Delegation tree · surface-batch", "role": "heading" } },
+        "claim": { "type": "badge", "props": { "value": "1 coordinator", "tone": "success" } },
+        "attention": { "type": "badge", "props": { "value": "3 findings", "tone": "warning" } },
+        "table": {
+          "type": "table",
+          "props": {
+            "columns": [
+              { "id": "agent", "label": "Agent" },
+              { "id": "role", "label": "Role" },
+              { "id": "node", "label": "Node" },
+              { "id": "state", "label": "State" },
+              { "id": "age", "label": "Heartbeat" }
+            ],
+            "rows": [
+              { "id": "n0", "tone": "progress", "cells": { "agent": "surface-batch", "role": "Orchestrator", "node": "node-a", "state": "Running", "age": "8 s ago" } },
+              { "id": "n1", "tone": "progress", "cells": { "agent": "  └─ worker-1", "role": "Research", "node": "node-a", "state": "Running", "age": "14 s ago" } },
+              { "id": "n2", "tone": "warning", "cells": { "agent": "  └─ worker-2", "role": "Code", "node": "node-b", "state": "Waiting (worker-1)", "age": "2 m ago" } },
+              { "id": "n3", "tone": "success", "cells": { "agent": "  └─ worker-3", "role": "Review", "node": "node-b", "state": "Done (3 findings)", "age": "6 m ago" } }
+            ]
+          }
+        },
+        "note": {
+          "type": "text",
+          "props": { "text": "No duplicate coordinators detected on this task.", "role": "caption", "tone": "muted" }
+        }
+      }
+    }
+  }
+}
