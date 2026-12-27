@@ -89,4 +89,37 @@ describe('workspace shell controls', () => {
     select.dispatchEvent(new Event('change'));
     expect(choose).toHaveBeenCalledWith('Swift · High');
   });
+
+  it('clears unsent composer draft text when switching threads or starting a new thread', () => {
+    const page = workspacePage();
+    const root = document.createElement('div');
+    let view: Ctx['view'] = {
+      path: 'workspace', layout: 'studio', look: 'tonal', panes: 'auto', skin: 'demo', mode: 'dark',
+      frame: 'desktop', width: 1280, zoom: 'fit', tweaks: NO_TWEAKS,
+      state: 'normal', props: {},
+    };
+    const redraw = () => {
+      render(root, page.stage(ctx));
+      page.after?.(root, ctx);
+    };
+    const ctx: Ctx = {
+      get view() { return view; },
+      tokens: {}, skin: DEMO,
+      go: (patch) => {
+        view = { ...view, ...patch, props: patch.props ? { ...patch.props } : view.props };
+        redraw();
+      },
+      href: () => '#', redraw, copy: () => undefined,
+    };
+    redraw();
+    const box = () => root.querySelector<HTMLTextAreaElement>('[data-composer="main"] textarea');
+    const field = box();
+    if (!field) throw new Error('Missing main composer textarea');
+    field.value = 'Draft for uploads thread';
+    field.dispatchEvent(new Event('input'));
+    expect(box()?.value).toBe('Draft for uploads thread');
+    root.querySelector<HTMLButtonElement>('[aria-label="New thread"]')?.click();
+    expect(box()?.value).toBe('');
+    page.close?.();
+  });
 });

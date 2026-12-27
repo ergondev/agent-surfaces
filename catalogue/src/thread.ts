@@ -314,6 +314,11 @@ export class ThreadWindow {
     this.fresh = this.follow = true;
     this.opened = this.used = this.last = null;
     this.files = [];
+    const box = this.box();
+    if (box) {
+      box.value = '';
+      box.style.height = '';
+    }
     this.list.replaceChildren();
     this.list.style.minHeight = '';
     this.arrive();
