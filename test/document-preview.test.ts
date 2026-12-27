@@ -701,6 +701,82 @@ describe('Document preview surface (mo-t45db0)', () => {
 
       preview.destroy();
     });
+
+    it('cancels a PDF region drag if the page changes before pointerup (mo-lwaicn N2)', async () => {
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/drag.pdf',
+          title: 'Drag PDF',
+          adapter: {
+            pageCount: 2,
+            renderPage: (pageNumber) => ({
+              width: 800,
+              height: 1000,
+              textContent: `Page ${pageNumber}`,
+            }),
+          },
+        },
+      });
+      document.body.appendChild(preview.element);
+      await Promise.resolve();
+
+      const stage = preview.element.querySelector('.as-doc-pdf-stage') as HTMLElement;
+      stage.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 800, height: 1000, right: 800, bottom: 1000, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+      stage.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 80, clientY: 100, bubbles: true }));
+      await preview.goToPage(2);
+      stage.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 400, clientY: 500, bubbles: true }));
+
+      expect(preview.getSelection()).toBeNull();
+      preview.destroy();
+    });
+
+    it('maps DOCX text selection offsets back to raw text when bidi controls are revealed (mo-lwaicn N3)', () => {
+      const rawText = `Hello \u200Fworld`;
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/bidi.docx',
+          title: 'Bidi Doc',
+          document: {
+            sections: [
+              {
+                id: 'sec-1',
+                blocks: [{ kind: 'paragraph', text: rawText }],
+              },
+            ],
+          },
+        },
+      });
+      document.body.appendChild(preview.element);
+
+      const p = preview.element.querySelector('.as-doc-docx-paragraph') as HTMLElement;
+      expect(p.textContent).toBe('Hello [U+200F]world');
+
+      const textNode = p.firstChild as Text;
+      const range = document.createRange();
+      range.setStart(textNode, 'Hello [U+200F]'.length);
+      range.setEnd(textNode, 'Hello [U+200F]world'.length);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+
+      p.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      const anchor = preview.getSelection();
+      expect(anchor?.location).toEqual({
+        kind: 'docx',
+        sectionId: 'sec-1',
+        paragraphIndex: 0,
+        startOffset: 7,
+        endOffset: 12,
+      });
+      expect(anchor?.quote).toBe('world');
+
+      sel?.removeAllRanges();
+      preview.destroy();
+    });
   });
 
   describe('React DocumentPreview adapter', () => {

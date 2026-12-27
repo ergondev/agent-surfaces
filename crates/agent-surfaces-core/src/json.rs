@@ -92,7 +92,9 @@ pub fn is_safe_surface_url(url: &str) -> bool {
             };
             let host_end = after_slashes.find(['/', '?', '#']).unwrap_or(after_slashes.len());
             let authority = &after_slashes[..host_end];
-            if authority.is_empty() || authority.bytes().any(|b| b.is_ascii_whitespace()) {
+            if authority.is_empty()
+                || authority.chars().any(|c| c.is_ascii_whitespace() || is_non_ascii_whitespace(c))
+            {
                 return false;
             }
             parsed.has_host() && parsed.host_str().is_some_and(|h| !h.is_empty())

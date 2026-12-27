@@ -8,6 +8,7 @@ import {
   type PdfDocumentLocationV1,
   type RectShapeV1,
 } from '../contracts/reference-reply.v1.js';
+import { findPlainRange } from './bidi.js';
 import { clearChildren } from './dom.js';
 import { renderSafeMarkdown, type MarkdownRenderOptions } from './markdown.js';
 import { resolveSafeLinkUrl, revealBidiControls, setAttrIfChanged } from './security.js';
@@ -376,7 +377,11 @@ function normalizeRectFromPoints(x1: number, y1: number, x2: number, y2: number)
   };
 }
 
-function readSelectionInElement(el: HTMLElement, doc: Document): {
+function readSelectionInElement(
+  el: HTMLElement,
+  doc: Document,
+  rawText?: string,
+): {
   quote: string;
   startOffset: number;
   endOffset: number;
@@ -398,7 +403,14 @@ function readSelectionInElement(el: HTMLElement, doc: Document): {
   if (idx === -1) {
     return { quote, startOffset: 0, endOffset: quote.length };
   }
-  return { quote, startOffset: idx, endOffset: idx + quote.length };
+  const drawnStart = idx;
+  const drawnEnd = idx + quote.length;
+  if (rawText !== undefined && rawText !== fullText) {
+    const mapped = findPlainRange(fullText, rawText, drawnStart, drawnEnd);
+    const plainQuote = rawText.slice(mapped.start, mapped.end).trim() || quote;
+    return { quote: plainQuote, startOffset: mapped.start, endOffset: mapped.end };
+  }
+  return { quote, startOffset: drawnStart, endOffset: drawnEnd };
 }
 
 function buildDocumentAnchor(
@@ -1105,14 +1117,15 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             pdfTextLayerRef.appendChild(spanBtn);
           }
         } else if (rendered.textContent) {
+          const rawFallbackText = rendered.textContent;
           const fallback = doc.createElement('p');
           fallback.className = 'as-doc-pdf-text-fallback';
-          fallback.textContent = revealBidiControls(rendered.textContent);
+          fallback.textContent = revealBidiControls(rawFallbackText);
           fallback.addEventListener('mouseup', () => {
             if (!safeUri) {
               return;
             }
-            const sel = readSelectionInElement(fallback, doc);
+            const sel = readSelectionInElement(fallback, doc, rawFallbackText);
             if (!sel) {
               return;
             }
@@ -1221,7 +1234,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     draftBox.className = 'as-doc-pdf-draft-rect';
     draftBox.hidden = true;
 
-    let dragStart: { x: number; y: number } | null = null;
+    let dragStart: { x: number; y: number; pageNumber: number } | null = null;
     const toNormalized = (ev: PointerEvent): { x: number; y: number } => {
       const rect = stage.getBoundingClientRect();
       const width = rect.width > 0 ? rect.width : (pdfLastRendered?.width || 1);
@@ -1240,7 +1253,8 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       if (target?.closest('.as-doc-pdf-marker') || target?.closest('.as-doc-pdf-text-run')) {
         return;
       }
-      dragStart = toNormalized(ev);
+      const pt = toNormalized(ev);
+      dragStart = { x: pt.x, y: pt.y, pageNumber: pdfCurrentPage };
       draftBox.hidden = false;
       draftBox.style.left = `${dragStart.x * 100}%`;
       draftBox.style.top = `${dragStart.y * 100}%`;
@@ -1267,16 +1281,17 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       if (!dragStart) {
         return;
       }
+      const start = dragStart;
       const end = toNormalized(ev);
-      const shape = normalizeRectFromPoints(dragStart.x, dragStart.y, end.x, end.y);
+      const shape = normalizeRectFromPoints(start.x, start.y, end.x, end.y);
       dragStart = null;
       draftBox.hidden = true;
-      if (!shape || !safeUri) {
+      if (!shape || !safeUri || start.pageNumber !== pdfCurrentPage) {
         return;
       }
       const loc: PdfDocumentLocationV1 = {
         kind: 'pdf',
-        pageNumber: pdfCurrentPage,
+        pageNumber: start.pageNumber,
         shape,
       };
       setSelection(buildDocumentAnchor('pdf', safeUri, loc, source.title));
@@ -1439,7 +1454,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
           if (!safeUri) {
             return;
           }
-          const textSel = readSelectionInElement(p, doc);
+          const textSel = readSelectionInElement(p, doc, block.text);
           const loc: {
             kind: 'docx';
             sectionId: string;

@@ -650,6 +650,37 @@ describe('createVideoAnnotator', () => {
     annotator.destroy();
   });
 
+  it('does not stop a newer dictation session on the same adapter when an older start resolves late (mo-lwaicn N1)', async () => {
+    let resolveFirst!: () => void;
+    let callCount = 0;
+    const adapter = {
+      start: vi.fn(() => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise<void>((resolve) => { resolveFirst = resolve; });
+        }
+        return Promise.resolve();
+      }),
+      stop: vi.fn(),
+    };
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-stale-same-adapter',
+      durationMs: 10000,
+      voiceAdapter: adapter,
+    });
+
+    const firstStart = annotator.startVoiceDictation();
+    await annotator.stopVoiceDictation();
+    expect(adapter.stop).toHaveBeenCalledTimes(1);
+
+    await annotator.startVoiceDictation();
+    resolveFirst();
+    await firstStart;
+    // The stale first start must not call adapter.stop() and kill the active second session.
+    expect(adapter.stop).toHaveBeenCalledTimes(1);
+    annotator.destroy();
+  });
+
   it('re-clamps voice segments to durationMs at commit time (mo-lwaicn)', () => {
     const annotator = createVideoAnnotator({
       mediaId: 'vid-clamp',

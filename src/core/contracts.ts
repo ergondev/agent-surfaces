@@ -112,6 +112,18 @@ function parseRuntimeUrl(input: string): ParsedUrlLike | null {
   }
 }
 
+function trimAsciiSpaces(input: string): string {
+  let start = 0;
+  let end = input.length;
+  while (start < end && input.charCodeAt(start) === 0x20) {
+    start += 1;
+  }
+  while (end > start && input.charCodeAt(end - 1) === 0x20) {
+    end -= 1;
+  }
+  return start === 0 && end === input.length ? input : input.slice(start, end);
+}
+
 function parseSafeHttpUrl(url: string): ParsedUrlLike | null {
   if (typeof url !== 'string') {
     return null;
@@ -119,7 +131,7 @@ function parseSafeHttpUrl(url: string): ParsedUrlLike | null {
   if (/[\u0000-\u001f\u007f]/.test(url) || url.includes('\\')) {
     return null;
   }
-  const trimmed = url.replace(/^ +| +$/g, '');
+  const trimmed = trimAsciiSpaces(url);
   if (!trimmed || EDGE_NON_ASCII_WS_RE.test(trimmed) || !WEB_URL_WITH_HOST_RE.test(trimmed)) {
     return null;
   }
@@ -143,7 +155,7 @@ function parseSafeHttpUrl(url: string): ParsedUrlLike | null {
 }
 
 const EDGE_NON_ASCII_WS_RE = /^[\s\u0085\uFEFF]|[\s\u0085\uFEFF]$/;
-const AUTHORITY_WS_RE = /\s/;
+const AUTHORITY_WS_RE = /[\s\u0085\uFEFF]/;
 
 export function isSafeSurfaceUrl(url: string): boolean {
   if (typeof url !== 'string') {
@@ -154,7 +166,7 @@ export function isSafeSurfaceUrl(url: string): boolean {
     return false;
   }
 
-  const trimmed = url.replace(/^ +| +$/g, '');
+  const trimmed = trimAsciiSpaces(url);
   if (!trimmed || EDGE_NON_ASCII_WS_RE.test(trimmed)) {
     return false;
   }

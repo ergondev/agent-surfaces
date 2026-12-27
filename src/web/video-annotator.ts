@@ -1102,15 +1102,17 @@ export function createVideoAnnotator(options: VideoAnnotatorOptions): VideoAnnot
         },
       });
       if (destroyed || activeDictationSessionId !== sessionId) {
-        try {
-          const maybePromise = adapter.stop();
-          if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
-            void (maybePromise as Promise<void>).catch(() => {
-              // Ignore async errors when stopping a stale dictation session.
-            });
+        if (destroyed || activeVoiceAdapter !== adapter) {
+          try {
+            const maybePromise = adapter.stop();
+            if (maybePromise && typeof (maybePromise as Promise<void>).catch === 'function') {
+              void (maybePromise as Promise<void>).catch(() => {
+                // Ignore async errors when stopping a stale dictation session.
+              });
+            }
+          } catch {
+            // Ignore sync errors when stopping a stale dictation session.
           }
-        } catch {
-          // Ignore sync errors when stopping a stale dictation session.
         }
       }
     } catch (error) {
