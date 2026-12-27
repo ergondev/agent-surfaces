@@ -50,27 +50,45 @@ describe('catalogue floating bottom pill DOM regressions', () => {
 
     const liveShell = host.querySelector<HTMLElement>('.as-pill-shell');
     expect(liveShell).not.toBeNull();
-    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+    // Simulate a CSS-scaled canvas (scale 0.62): getBoundingClientRect() returns scaled px,
+    // while offsetWidth/offsetHeight return the true unscaled layout dimensions.
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) {
       if (this.classList.contains('as-pill-shell')) {
-        const open = this.classList.contains('is-open');
-        return { width: open ? 460 : 210, height: open ? 320 : 34, top: 0, left: 0, bottom: 0, right: 0, x: 0, y: 0, toJSON: () => ({}) };
+        return this.classList.contains('is-open') ? 460 : 210;
       }
       if (this.classList.contains('as-pill-panel')) {
-        const panel = this.dataset['panel'];
-        return { width: 460, height: panel === 'needs' ? 280 : 180, top: 0, left: 0, bottom: 0, right: 0, x: 0, y: 0, toJSON: () => ({}) };
+        return 460;
       }
-      return { width: 100, height: 40, top: 0, left: 0, bottom: 0, right: 0, x: 0, y: 0, toJSON: () => ({}) };
+      return 100;
+    });
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('as-pill-shell')) {
+        return this.classList.contains('is-open') ? 418 : 34;
+      }
+      if (this.classList.contains('as-pill-panel')) {
+        return this.dataset['panel'] === 'needs' ? 280 : 180;
+      }
+      return 40;
+    });
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const w = this.offsetWidth * 0.62;
+      const h = this.offsetHeight * 0.62;
+      return { width: w, height: h, top: 0, left: 0, bottom: h, right: w, x: 0, y: 0, toJSON: () => ({}) };
     });
 
     // Trigger an unrelated morph redraw BEFORE opening the pill (B3 regression).
     redraw();
     pill.toggle('needs');
     expect(liveShell?.classList.contains('is-moving')).toBe(true);
+    expect(liveShell?.style.width).toBe('460px');
+    expect(liveShell?.style.height).toBe('418px');
     expect(host.querySelector('.as-pill-panel')?.classList.contains('is-swap')).toBe(true);
 
-    // Tab switch while open animates the live panel across morph redraws.
+    // Tab switch while open animates the live panel using unscaled height across morph redraws.
     pill.toggle('active');
-    expect(host.querySelector('.as-pill-panel')?.classList.contains('is-swap')).toBe(true);
+    const activePanel = host.querySelector<HTMLElement>('.as-pill-panel');
+    expect(activePanel?.classList.contains('is-swap')).toBe(true);
+    expect(activePanel?.style.height).toBe('180px');
 
     // Ctrl+Backspace in the custom answer box must NOT reject the pending approval (B2 regression).
     pill.toggle('needs');

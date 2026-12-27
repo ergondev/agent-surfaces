@@ -103,6 +103,15 @@ export class BottomPill {
     tab?.focus({ preventScroll: true });
   }
 
+  /** Measures unscaled layout dimensions so FLIP sizing stays exact inside CSS-scaled canvases. */
+  private unscaledSize(el: HTMLElement): { width: number; height: number } {
+    if (el.offsetWidth > 0 || el.offsetHeight > 0) {
+      return { width: el.offsetWidth, height: el.offsetHeight };
+    }
+    const rect = el.getBoundingClientRect();
+    return { width: rect.width, height: rect.height };
+  }
+
   /** Animates the pill with a FLIP width/height morph (open/close) or panel height + row stagger (tab switch). */
   private transitionTo(next: PillPanel): void {
     const prev = this.panel;
@@ -121,17 +130,17 @@ export class BottomPill {
 
     // Tab-to-tab swap while already open: smooth panel height transition + staggered row entrance.
     if (wasOpen && willOpen && panelEl) {
-      const fromH = panelEl.getBoundingClientRect().height;
+      const fromH = this.unscaledSize(panelEl).height;
       clearTimeout(this.swapTimer);
       panelEl.style.height = '';
       panelEl.classList.remove('is-swap');
       this.panel = next;
       this.hooks.changed();
       const currentPanel = this.livePanel() ?? panelEl;
-      const toH = currentPanel.getBoundingClientRect().height;
+      const toH = this.unscaledSize(currentPanel).height;
       if (fromH > 0 && toH > 0) {
         currentPanel.style.height = `${fromH}px`;
-        void currentPanel.getBoundingClientRect();
+        void currentPanel.offsetHeight;
         currentPanel.classList.add('is-swap');
         currentPanel.style.height = `${toH}px`;
         this.swapTimer = window.setTimeout(() => {
@@ -143,7 +152,7 @@ export class BottomPill {
     }
 
     // Open or close: FLIP morph the shell's width and height anchored to bottom-center so the tabs never move.
-    const from = shell.getBoundingClientRect();
+    const from = this.unscaledSize(shell);
     clearTimeout(this.morphTimer);
     shell.style.width = '';
     shell.style.height = '';
@@ -151,13 +160,13 @@ export class BottomPill {
     this.hooks.changed();
 
     const target = this.liveShell() ?? shell;
-    const to = target.getBoundingClientRect();
+    const to = this.unscaledSize(target);
     if (from.width <= 0 || to.width <= 0) return;
 
     target.style.width = `${from.width}px`;
     target.style.height = `${from.height}px`;
     target.classList.add('is-moving');
-    void target.getBoundingClientRect();
+    void target.offsetWidth;
     target.style.width = `${to.width}px`;
     target.style.height = `${to.height}px`;
     const activePanel = this.livePanel();
@@ -496,7 +505,7 @@ export class BottomPill {
         'div',
         { class: 'pill-sheet-actions' },
         h('button', { type: 'button', class: 'as-button', 'data-kind': 'primary', onclick: () => this.insertVoice() }, 'Insert into composer'),
-        h('button', { type: 'button', class: 'as-button', 'data-kind': 'quiet', onclick: () => this.open('collapsed') }, 'Dismiss'),
+        h('button', { type: 'button', class: 'as-button', 'data-kind': 'quiet', onclick: () => this.collapseAndFocusTab('voice') }, 'Dismiss'),
       ),
     );
   }

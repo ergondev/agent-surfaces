@@ -525,8 +525,7 @@
   .as-pill-shell,
   .as-pill-panel,
   .as-pill-panel.is-swap .as-pill-row,
-  .as-pill-panel.is-swap .as-pill-needs-card,
-  .pill-voice[data-listening] .pill-wave > i {
+  .as-pill-panel.is-swap .as-pill-needs-card {
     transition: none;
     animation: none;
   }
@@ -779,6 +778,11 @@
 @keyframes as-voice-bar {
   0%, 100% { transform: scaleY(0.4); }
   50% { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-voice[data-listening] .pill-wave > i {
+    animation: none;
+  }
 }
 
 /* ---------------------------------------------------------------- the approval, inside the bottom pill sheet */
