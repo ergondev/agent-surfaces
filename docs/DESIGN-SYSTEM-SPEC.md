@@ -152,7 +152,8 @@ Motion in `agent-surfaces` is structural and communicative, never decorative.
 | `--as-motion-tool-group-fold` | Existing (`extra.tokens.json`) | `450ms` | `0ms` | Collapsible tool-group fold/unfold |
 | `--as-motion-stagger-delay` | Existing (`extra.tokens.json`) | `20ms` | `0ms` | List/card entrance stagger interval |
 | `--as-motion-stagger-offset` | Existing (`extra.tokens.json`) | `6px` | `0px` | Stagger translation offset |
-| `--as-ease-standard` | Planned (`cubicBezier` DTCG ext.) | `cubic-bezier(0.2, 0, 0, 1)` | `linear` | Default enter/exit and layout morph |
+| `--as-ease-standard` | Existing (`extra.tokens.json`) | `cubic-bezier(0.2, 0, 0, 1)` | Unchanged (durations are `0ms`) | Default enter/exit and layout morph |
+| `--as-ease-out-expo` | Existing (`extra.tokens.json`) | `cubic-bezier(0.22, 1, 0.36, 1)` | Unchanged (durations are `0ms`) | Disclosure folds, label roll and checkmark draw |
 | `--as-ease-decel` | Planned (`cubicBezier` DTCG ext.) | `cubic-bezier(0, 0, 0.2, 1)` | `linear` | Popovers and drawers entering |
 | `--as-ease-accel` | Planned (`cubicBezier` DTCG ext.) | `cubic-bezier(0.4, 0, 1, 1)` | `linear` | Dismissals and collapsing panels |
 

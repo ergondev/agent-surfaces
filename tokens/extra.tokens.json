@@ -93,6 +93,18 @@
       }
     }
   },
+  "ease": {
+    "standard": {
+      "$type": "cubicBezier",
+      "$description": "Routine state changes. It ends with no overshoot.",
+      "$value": [0.2, 0, 0, 1]
+    },
+    "out-expo": {
+      "$type": "cubicBezier",
+      "$description": "Reveals and folds: a quick start and a long, soft landing.",
+      "$value": [0.22, 1, 0.36, 1]
+    }
+  },
   "$extensions": {
     "org.ergondev.agent-surfaces": {
       "innerCornerRule": "outer - padding - border"

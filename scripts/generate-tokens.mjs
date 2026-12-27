@@ -147,6 +147,20 @@ function validateAndNormalizeToken(tokenPath, token) {
     return token;
   }
 
+  if (type === 'cubicBezier') {
+    if (!Array.isArray(value) || value.length !== 4) {
+      throw new Error(`cubicBezier token "${tokenPath}" must be an array of four numbers`);
+    }
+    value.forEach((part, idx) => {
+      assertFiniteNumber(part, `${tokenPath}[${idx}]`);
+      // The curve runs forward in time, so both x values stay between 0 and 1.
+      if (idx % 2 === 0 && (part < 0 || part > 1)) {
+        throw new Error(`cubicBezier "${tokenPath}" x value[${idx}] out of [0,1] range: ${part}`);
+      }
+    });
+    return token;
+  }
+
   throw new Error(`Unsupported DTCG token type "${String(type)}" for token "${tokenPath}"`);
 }
 
@@ -243,6 +257,9 @@ function formatCssValue(token) {
   }
   if (type === 'fontWeight' || type === 'number') {
     return String(value);
+  }
+  if (type === 'cubicBezier') {
+    return `cubic-bezier(${value.join(', ')})`;
   }
   throw new Error(`Unsupported DTCG token type: ${String(type)}`);
 }
@@ -525,15 +542,10 @@ ${[...schemesMap.entries()]
     const lightVars = [];
     const darkVars = [];
     for (const key of [...fullLight.keys()].sort(compareCodePoint)) {
-      const cssVar = `--as-${key.replace(/\./g, '-')}`;
-      const lVal =
-        key === 'glass.opacity'
-          ? `var(--as-glass-opacity-override, ${formatCssValue(fullLight.get(key))})`
-          : formatCssValue(fullLight.get(key));
-      const dVal =
-        key === 'glass.opacity'
-          ? `var(--as-glass-opacity-override, ${formatCssValue(fullDark.get(key))})`
-          : formatCssValue(fullDark.get(key));
+      // The palette holds the plain value. A `var()` in it would resolve at the element with the scheme,
+      // so an element inside that asks for less transparency would lose its override.
+      const lVal = formatCssValue(fullLight.get(key));
+      const dVal = formatCssValue(fullDark.get(key));
       lightVars.push(`  --as-sc-l-${key.replace(/\./g, '-')}: ${lVal};`);
       darkVars.push(`  --as-sc-d-${key.replace(/\./g, '-')}: ${dVal};`);
     }
@@ -547,30 +559,19 @@ ${darkVars.join('\n')}
 
 ${(() => {
   const keys = [...lightMap.keys()].sort(compareCodePoint);
-  const assignLight = keys
-    .map((key) => {
-      const n = key.replace(/\./g, '-');
-      return `  --as-${n}: var(--as-sc-l-${n});`;
-    })
-    .join('\n');
-  const assignDark = keys
-    .map((key) => {
-      const n = key.replace(/\./g, '-');
-      return `  --as-${n}: var(--as-sc-d-${n});`;
-    })
-    .join('\n');
-  const assignDarkMedia = keys
-    .map((key) => {
-      const n = key.replace(/\./g, '-');
-      return `    --as-${n}: var(--as-sc-d-${n});`;
-    })
-    .join('\n');
-  const assignLightMedia = keys
-    .map((key) => {
-      const n = key.replace(/\./g, '-');
-      return `    --as-${n}: var(--as-sc-l-${n});`;
-    })
-    .join('\n');
+  const assign = (side, indent) =>
+    keys
+      .map((key) => {
+        const n = key.replace(/\./g, '-');
+        const scheme = `var(--as-sc-${side}-${n})`;
+        const value = key === 'glass.opacity' ? `var(--as-glass-opacity-override, ${scheme})` : scheme;
+        return `${indent}--as-${n}: ${value};`;
+      })
+      .join('\n');
+  const assignLight = assign('l', '  ');
+  const assignDark = assign('d', '  ');
+  const assignLightMedia = assign('l', '    ');
+  const assignDarkMedia = assign('d', '    ');
   return `[data-as-scheme]:not([data-as-scheme="default"]),
 [data-as-scheme]:not([data-as-scheme="default"]) [data-as-theme="auto"]:not([data-as-scheme]) {
   color-scheme: light;
@@ -762,6 +763,10 @@ function buildRust(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap,
       assertUniqueName(baseSeen, name, 'rust::base');
       baseSeen.set(name, path);
       lines.push(`    pub const ${name}: &str = ${JSON.stringify(formatCssValue(token))};`);
+    } else if (token.$type === 'cubicBezier') {
+      assertUniqueName(baseSeen, name, 'rust::base');
+      baseSeen.set(name, path);
+      lines.push(`    pub const ${name}: [f32; 4] = [${token.$value.map((part) => `${formatFloat(part)}f32`).join(', ')}];`);
     }
   }
   lines.push('}', '');
@@ -878,6 +883,10 @@ function buildKotlin(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMa
         throw new Error(`Unsafe "$" character in Kotlin string literal for "${path}"`);
       }
       lines.push(`        const val ${name}: String = ${JSON.stringify(rendered)}`);
+    } else if (token.$type === 'cubicBezier') {
+      assertUniqueName(baseSeen, name, 'kotlin::Base');
+      baseSeen.set(name, path);
+      lines.push(`        val ${name}: FloatArray = floatArrayOf(${token.$value.map((part) => `${formatFloat(part)}f`).join(', ')})`);
     }
   }
   lines.push('    }', '');
@@ -966,6 +975,10 @@ function buildSwift(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap
       assertUniqueName(baseSeen, name, 'swift::Base');
       baseSeen.set(name, path);
       lines.push(`        public static let ${name}: String = ${JSON.stringify(formatCssValue(token))}`);
+    } else if (token.$type === 'cubicBezier') {
+      assertUniqueName(baseSeen, name, 'swift::Base');
+      baseSeen.set(name, path);
+      lines.push(`        public static let ${name}: [Double] = [${token.$value.map(formatFloat).join(', ')}]`);
     }
   }
   lines.push('    }', '');

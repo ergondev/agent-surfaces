@@ -173,10 +173,26 @@ function resolveComputedProp(
   }
   const raw = resolveRawProp(rules, el, prop, env);
   if (!raw) return undefined;
-  const varMatch = raw.match(/^var\((--as-[\w-]+)(?:\s*,\s*([^)]+))?\)$/);
+  // A custom property resolves at the element that declares it, and its children inherit the result.
+  let owner = el;
+  while (owner.parent && !hasOwnProp(rules, owner, prop, env)) owner = owner.parent;
+  return resolveValue(rules, owner, raw, env, depth);
+}
+
+function hasOwnProp(rules: CssRule[], el: MockElement, prop: string, env: readonly string[]): boolean {
+  return rules.some(
+    (r) =>
+      prop in r.decl &&
+      (!r.media || env.some((e) => r.media!.includes(e))) &&
+      r.sel.split(',').some((s) => selectorSpecificity(s.trim(), el) >= 0),
+  );
+}
+
+function resolveValue(rules: CssRule[], el: MockElement, raw: string, env: readonly string[], depth: number): string | undefined {
+  const varMatch = raw.match(/^var\((--as-[\w-]+)(?:\s*,\s*(.+))?\)$/);
   if (!varMatch || varMatch[1] === undefined) return raw;
   const referenced = resolveComputedProp(rules, el, varMatch[1], env, depth + 1);
-  return referenced ?? varMatch[2]?.trim();
+  return referenced ?? (varMatch[2] === undefined ? undefined : resolveValue(rules, el, varMatch[2].trim(), env, depth + 1));
 }
 
 describe('DTCG token source and deterministic multi-platform generator', () => {
@@ -544,6 +560,38 @@ describe('DTCG token source and deterministic multi-platform generator', () => {
     expect(resolveAccent({ 'data-as-scheme': 't3' }, [])).toBe('#2563eb');
     expect(resolveAccent({ 'data-as-scheme': 't3', 'data-as-theme': 'dark' }, [])).toBe('#60a5fa');
     expect(resolveAccent({ 'data-as-scheme': 't3' }, [DK])).toBe('#60a5fa');
+  });
+
+  it('keeps reduced transparency on a nested wrapper inside a scheme, also below a nested theme', () => {
+    const css = getAgnosticTokensCss();
+    const rules = parseCssRules(css);
+    // The palette holds plain values. The override joins where a theme gives the value to an element.
+    expect(css).toContain('--as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-d-glass-opacity));');
+    expect(css).toContain('--as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-l-glass-opacity));');
+    expect(css).not.toMatch(/--as-sc-[ld]-glass-opacity: var\(/);
+
+    for (const scheme of ['t3', 'ergon', 'demo'] as const) {
+      for (const theme of ['light', 'dark'] as const) {
+        const other = theme === 'light' ? 'dark' : 'light';
+        const root: MockElement = { root: true, a: { 'data-as-scheme': scheme, 'data-as-theme': theme } };
+        const wrapper: MockElement = { a: { 'data-as-transparency': 'reduced' }, parent: root };
+        const glass = (el: MockElement) => resolveComputedProp(rules, el, '--as-glass-opacity', []);
+        for (const nestedTheme of [theme, other]) {
+          expect(glass({ a: { 'data-as-theme': nestedTheme }, parent: wrapper }), `${scheme} ${theme} > reduced > ${nestedTheme}`).toBe('1');
+        }
+        // Nothing changes outside of the wrapper.
+        expect(glass(root)).toBe(String(AGNOSTIC_TOKENS.schemes[scheme][theme]['glass.opacity' as never]?.['value'] ?? AGNOSTIC_TOKENS.modes[theme]['glass.opacity'].value));
+      }
+    }
+  });
+
+  it('emits the easing curves for each platform', () => {
+    expect(getAgnosticTokensCss()).toContain('--as-ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);');
+    expect(getAgnosticTokensCss()).toContain('--as-ease-standard: cubic-bezier(0.2, 0, 0, 1);');
+    const generated = (name: string) => readFileSync(resolve(repoRoot, 'generated', name), 'utf8');
+    expect(generated('tokens.rs')).toContain('pub const EASE_OUT_EXPO: [f32; 4] = [0.22f32, 1.0f32, 0.36f32, 1.0f32];');
+    expect(generated('AgentSurfacesTokens.kt')).toContain('val easeOutExpo: FloatArray = floatArrayOf(0.22f, 1.0f, 0.36f, 1.0f)');
+    expect(generated('AgentSurfacesTokens.swift')).toContain('easeOutExpo: [Double] = [0.22, 1.0, 0.36, 1.0]');
   });
 });
 
