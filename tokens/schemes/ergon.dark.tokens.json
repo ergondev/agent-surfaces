@@ -2,7 +2,7 @@
   "bg": {
     "surface": {
       "$type": "color",
-      "$description": "Ergon transcript panel background (CIRCUIT_DARK.surface, not outer window bg).",
+      "$description": "Transcript panel canvas background (distinct from outer window shell).",
       "$value": {
         "colorSpace": "srgb",
         "components": [
@@ -15,7 +15,7 @@
     },
     "elevated": {
       "$type": "color",
-      "$description": "Ergon raised card/composer surface on top of transcript (CIRCUIT_DARK.bg_input).",
+      "$description": "Raised card and composer surface on top of the transcript panel.",
       "$value": {
         "colorSpace": "srgb",
         "components": [
@@ -118,7 +118,7 @@
     },
     "muted": {
       "$type": "color",
-      "$description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds (Ergon Explorer --text-muted).",
+      "$description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds.",
       "$value": {
         "colorSpace": "srgb",
         "components": [

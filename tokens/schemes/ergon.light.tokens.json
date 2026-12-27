@@ -2,7 +2,7 @@
   "bg": {
     "surface": {
       "$type": "color",
-      "$description": "Ergon transcript panel background (CIRCUIT_LIGHT.surface, not outer window bg).",
+      "$description": "Transcript panel canvas background (distinct from outer window shell).",
       "$value": {
         "colorSpace": "srgb",
         "components": [
@@ -28,7 +28,7 @@
     },
     "subtle": {
       "$type": "color",
-      "$description": "Ergon subtle recessed/input surface inside light transcript (CIRCUIT_LIGHT.bg_input).",
+      "$description": "Subtle recessed and input surface inside the light transcript panel.",
       "$value": {
         "colorSpace": "srgb",
         "components": [

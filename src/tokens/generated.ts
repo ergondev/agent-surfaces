@@ -1356,13 +1356,13 @@ export const AGNOSTIC_TOKENS = {
           "type": "color",
           "value": "#e7e9ee",
           "cssVar": "--as-bg-subtle",
-          "description": "Ergon subtle recessed/input surface inside light transcript (CIRCUIT_LIGHT.bg_input)."
+          "description": "Subtle recessed and input surface inside the light transcript panel."
         },
         "bg.surface": {
           "type": "color",
           "value": "#ffffff",
           "cssVar": "--as-bg-surface",
-          "description": "Ergon transcript panel background (CIRCUIT_LIGHT.surface, not outer window bg)."
+          "description": "Transcript panel canvas background (distinct from outer window shell)."
         },
         "border.control": {
           "type": "color",
@@ -1484,7 +1484,7 @@ export const AGNOSTIC_TOKENS = {
           "type": "color",
           "value": "#151924",
           "cssVar": "--as-bg-elevated",
-          "description": "Ergon raised card/composer surface on top of transcript (CIRCUIT_DARK.bg_input)."
+          "description": "Raised card and composer surface on top of the transcript panel."
         },
         "bg.subtle": {
           "type": "color",
@@ -1496,7 +1496,7 @@ export const AGNOSTIC_TOKENS = {
           "type": "color",
           "value": "#10131a",
           "cssVar": "--as-bg-surface",
-          "description": "Ergon transcript panel background (CIRCUIT_DARK.surface, not outer window bg)."
+          "description": "Transcript panel canvas background (distinct from outer window shell)."
         },
         "border.control": {
           "type": "color",
@@ -1534,7 +1534,7 @@ export const AGNOSTIC_TOKENS = {
           "type": "color",
           "value": "#b2bdd0",
           "cssVar": "--as-text-muted",
-          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds (Ergon Explorer --text-muted)."
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
         },
         "text.primary": {
           "type": "color",
