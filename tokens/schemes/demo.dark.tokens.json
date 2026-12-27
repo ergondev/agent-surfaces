@@ -1,0 +1,320 @@
+{
+  "bg": {
+    "surface": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.05098,
+          0.082353,
+          0.14902
+        ],
+        "hex": "#0d1526"
+      }
+    },
+    "elevated": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.101961,
+          0.145098,
+          0.25098
+        ],
+        "hex": "#1a2540"
+      }
+    },
+    "subtle": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.07451,
+          0.113725,
+          0.192157
+        ],
+        "hex": "#131d31"
+      }
+    }
+  },
+  "border": {
+    "hairline": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.14902,
+          0.196078,
+          0.290196
+        ],
+        "hex": "#26324a"
+      }
+    },
+    "strong": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.227451,
+          0.282353,
+          0.396078
+        ],
+        "hex": "#3a4865"
+      }
+    },
+    "control": {
+      "$type": "color",
+      "$description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11).",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.458824,
+          0.517647,
+          0.631373
+        ],
+        "hex": "#7584a1"
+      }
+    },
+    "focus": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.494118,
+          0.635294,
+          1
+        ],
+        "hex": "#7ea2ff"
+      }
+    }
+  },
+  "text": {
+    "primary": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.945098,
+          0.956863,
+          0.980392
+        ],
+        "hex": "#f1f4fa"
+      }
+    },
+    "secondary": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.803922,
+          0.835294,
+          0.890196
+        ],
+        "hex": "#cdd5e3"
+      }
+    },
+    "muted": {
+      "$type": "color",
+      "$description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds.",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.678431,
+          0.721569,
+          0.796078
+        ],
+        "hex": "#adb8cb"
+      }
+    },
+    "inverse": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.05098,
+          0.082353,
+          0.14902
+        ],
+        "hex": "#0d1526"
+      }
+    }
+  },
+  "accent": {
+    "$root": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.309804,
+          0.513725,
+          1
+        ],
+        "hex": "#4f83ff"
+      }
+    },
+    "hover": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.494118,
+          0.635294,
+          1
+        ],
+        "hex": "#7ea2ff"
+      }
+    },
+    "subtle": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.105882,
+          0.184314,
+          0.368627
+        ],
+        "hex": "#1b2f5e"
+      }
+    },
+    "contrast": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.019608,
+          0.043137,
+          0.101961
+        ],
+        "hex": "#050b1a"
+      }
+    }
+  },
+  "action": {
+    "$root": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.603922,
+          0.705882,
+          1
+        ],
+        "hex": "#9ab4ff"
+      }
+    },
+    "hover": {
+      "$type": "color",
+      "$description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast.",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.705882,
+          0.780392,
+          1
+        ],
+        "hex": "#b4c7ff"
+      }
+    },
+    "contrast": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.043137,
+          0.070588,
+          0.14902
+        ],
+        "hex": "#0b1226"
+      }
+    }
+  },
+  "skeleton": {
+    "fill": {
+      "$type": "color",
+      "$description": "Loading skeleton fill surface (non-text).",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.113725,
+          0.160784,
+          0.266667
+        ],
+        "hex": "#1d2944"
+      }
+    }
+  },
+  "tone": {
+    "neutral": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.580392,
+          0.631373,
+          0.721569
+        ],
+        "hex": "#94a1b8"
+      }
+    },
+    "info": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.498039,
+          0.65098,
+          1
+        ],
+        "hex": "#7fa6ff"
+      }
+    },
+    "progress": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.662745,
+          0.607843,
+          0.960784
+        ],
+        "hex": "#a99bf5"
+      }
+    },
+    "success": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.356863,
+          0.784314,
+          0.560784
+        ],
+        "hex": "#5bc88f"
+      }
+    },
+    "warning": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.890196,
+          0.690196,
+          0.294118
+        ],
+        "hex": "#e3b04b"
+      }
+    },
+    "danger": {
+      "$type": "color",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.941176,
+          0.52549,
+          0.541176
+        ],
+        "hex": "#f0868a"
+      }
+    }
+  }
+}

@@ -341,7 +341,47 @@ function validateRolesAgainstTokens(roles, lightTokenMap, darkTokenMap) {
   }
 }
 
-function buildResolvedJson(resolver, baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap, roles) {
+function diffMap(overlayMap, baseMap) {
+  const diff = new Map();
+  for (const [k, v] of overlayMap.entries()) {
+    const baseToken = baseMap.get(k);
+    if (!baseToken || formatCssValue(baseToken) !== formatCssValue(v)) {
+      diff.set(k, v);
+    }
+  }
+  return diff;
+}
+
+function loadSchemes(resolver) {
+  const schemeMod = resolver.modifiers?.scheme;
+  if (!schemeMod || !schemeMod.contexts) {
+    return new Map();
+  }
+  const schemes = new Map();
+  for (const [schemeId, sources] of Object.entries(schemeMod.contexts)) {
+    if (schemeId === 'agnostic' || !Array.isArray(sources) || sources.length === 0) {
+      continue;
+    }
+    const lightSources = sources.filter(
+      (entry) => typeof entry?.$ref === 'string' && entry.$ref.endsWith('.light.tokens.json'),
+    );
+    const darkSources = sources.filter(
+      (entry) => typeof entry?.$ref === 'string' && entry.$ref.endsWith('.dark.tokens.json'),
+    );
+    if (lightSources.length === 0 || darkSources.length === 0) {
+      throw new Error(
+        `Scheme "${schemeId}" must reference both .light.tokens.json and .dark.tokens.json files`,
+      );
+    }
+    schemes.set(schemeId, {
+      light: loadSourceList(lightSources),
+      dark: loadSourceList(darkSources),
+    });
+  }
+  return schemes;
+}
+
+function buildResolvedJson(resolver, baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap, schemesMap, roles) {
   const toRecord = (map) => {
     const rec = {};
     for (const [k, v] of sortedEntries(annotatePaths(map))) {
@@ -349,6 +389,14 @@ function buildResolvedJson(resolver, baseMap, lightMap, darkMap, stillMap, reduc
     }
     return rec;
   };
+
+  const schemes = {};
+  for (const [schemeId, { light, dark }] of [...schemesMap.entries()].sort(([a], [b]) => compareCodePoint(a, b))) {
+    schemes[schemeId] = {
+      light: toRecord(light),
+      dark: toRecord(dark),
+    };
+  }
 
   return {
     name: resolver.name,
@@ -364,6 +412,7 @@ function buildResolvedJson(resolver, baseMap, lightMap, darkMap, stillMap, reduc
       transparencyReduced: toRecord(reducedTransparencyMap),
       deviceTv: toRecord(tvMap),
     },
+    schemes,
     roles,
   };
 }
@@ -383,8 +432,12 @@ function validateCssNameCollisions(maps) {
   }
 }
 
-function buildCss(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap) {
-  validateCssNameCollisions([baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap]);
+function buildCss(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap, schemesMap) {
+  const collisionMaps = [baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap];
+  for (const { light, dark } of schemesMap.values()) {
+    collisionMaps.push(light, dark);
+  }
+  validateCssNameCollisions(collisionMaps);
 
   const decls = (map, indent, opts = {}) =>
     sortedEntries(map)
@@ -459,6 +512,34 @@ ${reducedTransparencyDecls('    ')}
 [data-as-device="tv"] {
 ${decls(tvMap, '  ')}
 }
+${[...schemesMap.entries()]
+  .sort(([a], [b]) => compareCodePoint(a, b))
+  .map(([schemeId, { light, dark }]) => {
+    const lightDiff = diffMap(light, lightMap);
+    const darkDiff = diffMap(dark, darkMap);
+    const lightBlock = decls(lightDiff, '  ', { useGlassOverride: true });
+    const darkBlock = decls(darkDiff, '  ', { useGlassOverride: true });
+    const darkMediaBlock = decls(darkDiff, '    ', { useGlassOverride: true });
+    return `
+[data-as-scheme="${schemeId}"],
+[data-as-scheme="${schemeId}"][data-as-theme="light"],
+[data-as-scheme="${schemeId}"] [data-as-theme="light"] {
+  color-scheme: light;${lightBlock ? `\n${lightBlock}` : ''}
+}
+
+[data-as-scheme="${schemeId}"][data-as-theme="dark"],
+[data-as-scheme="${schemeId}"] [data-as-theme="dark"] {
+  color-scheme: dark;${darkBlock ? `\n${darkBlock}` : ''}
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-as-scheme="${schemeId}"]:not([data-as-theme="light"]),
+  [data-as-scheme="${schemeId}"][data-as-theme="auto"] {
+    color-scheme: dark;${darkMediaBlock ? `\n${darkMediaBlock}` : ''}
+  }
+}`;
+  })
+  .join('\n')}
 
 .as-surface {
   box-sizing: border-box;
@@ -854,13 +935,19 @@ function main() {
   const stillMap = loadSourceList(resolver.modifiers.motion.contexts.reduced);
   const reducedTransparencyMap = loadSourceList(resolver.modifiers.transparency.contexts.reduced);
   const tvMap = loadSourceList(resolver.modifiers.device.contexts.tv);
+  const schemesMap = loadSchemes(resolver);
 
-  // Enforce strict no-silent-gap validation across modes, modifiers, and role table.
+  // Enforce strict no-silent-gap validation across modes, modifiers, schemes, and role table.
   validateModeKeyParity(lightMap, darkMap);
   const validKeys = new Set([...baseMap.keys(), ...lightMap.keys(), ...darkMap.keys()]);
   validateModifierKeys('motion.reduced', stillMap, validKeys);
   validateModifierKeys('transparency.reduced', reducedTransparencyMap, validKeys);
   validateModifierKeys('device.tv', tvMap, validKeys);
+  for (const [schemeId, { light, dark }] of schemesMap.entries()) {
+    validateModeKeyParity(light, dark);
+    validateModifierKeys(`scheme.${schemeId}.light`, light, validKeys);
+    validateModifierKeys(`scheme.${schemeId}.dark`, dark, validKeys);
+  }
   validateRolesAgainstTokens(roles, mergeMaps(baseMap, lightMap), mergeMaps(baseMap, darkMap));
 
   const resolvedJson = buildResolvedJson(
@@ -871,9 +958,10 @@ function main() {
     stillMap,
     reducedTransparencyMap,
     tvMap,
+    schemesMap,
     roles,
   );
-  const agnosticCss = buildCss(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap);
+  const agnosticCss = buildCss(baseMap, lightMap, darkMap, stillMap, reducedTransparencyMap, tvMap, schemesMap);
   const generatedTs = `// Generated by scripts/generate-tokens.mjs from tokens/*.tokens.json. Do not edit manually.
 // @ergondev/agent-surfaces agnostic skin tokens (DTCG 2025.10)
 

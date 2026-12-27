@@ -1043,6 +1043,800 @@ export const AGNOSTIC_TOKENS = {
       }
     }
   },
+  "schemes": {
+    "demo": {
+      "light": {
+        "accent": {
+          "type": "color",
+          "value": "#2456e6",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#1d47c4",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#dde7ff",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#1a3fb0",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#163591",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#f7f9fd",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#f1f4fa",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#76849c",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#1f4fd8",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#dfe5f0",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#c5cfe0",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#e8ecf4",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#434f69",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#0d1526",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#33405a",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#b3262e",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#1f4fd8",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#56637c",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#6243c7",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#17794a",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#97600a",
+          "cssVar": "--as-tone-warning"
+        }
+      },
+      "dark": {
+        "accent": {
+          "type": "color",
+          "value": "#4f83ff",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#050b1a",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#7ea2ff",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#1b2f5e",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#9ab4ff",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#0b1226",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#b4c7ff",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#1a2540",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#131d31",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#0d1526",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#7584a1",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#7ea2ff",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#26324a",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#3a4865",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#1d2944",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#0d1526",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#adb8cb",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#f1f4fa",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#cdd5e3",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#f0868a",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#7fa6ff",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#94a1b8",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#a99bf5",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#5bc88f",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#e3b04b",
+          "cssVar": "--as-tone-warning"
+        }
+      }
+    },
+    "ergon": {
+      "light": {
+        "accent": {
+          "type": "color",
+          "value": "#0a4f4a",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#f7f7f6",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#084840",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#d7f3ee",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#0a4f4a",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#f7f7f6",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#084840",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#e7e9ee",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#f4f5f7",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#7d818b",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#0a4f4a",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#c5c8d0",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#8d929c",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#e7e9ee",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#f7f7f6",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#4e4c4b",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#16181d",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#33353b",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#7a1212",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#1d4ed8",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#4e4c4b",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#4c2f96",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#086b5f",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#6a4400",
+          "cssVar": "--as-tone-warning"
+        }
+      },
+      "dark": {
+        "accent": {
+          "type": "color",
+          "value": "#3fd3bd",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#052720",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#3ec0a9",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#1c3f3a",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#3fd3bd",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#052720",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#3ec0a9",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#10131a",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#151924",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#0a0c10",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#6e7684",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#3fd3bd",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#1f2530",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#2c3442",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#151924",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#0a0c10",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#9da4b2",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#eceef3",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#c5c8d0",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#ee8689",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#9da4b2",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#a897f5",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#3fd3bd",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#e0a43c",
+          "cssVar": "--as-tone-warning"
+        }
+      }
+    },
+    "t3": {
+      "light": {
+        "accent": {
+          "type": "color",
+          "value": "#2563eb",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#1d4ed8",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#dbeafe",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#1e40af",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#1e3a8a",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#f4f4f5",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#71717a",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#2563eb",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#e4e4e7",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#d4d4d8",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#f4f4f5",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#ffffff",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#4b4b54",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#18181b",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#3f3f46",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#dc2626",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#2563eb",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#71717a",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#2563eb",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#15803d",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#b45309",
+          "cssVar": "--as-tone-warning"
+        }
+      },
+      "dark": {
+        "accent": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-accent"
+        },
+        "accent.contrast": {
+          "type": "color",
+          "value": "#0a0a0a",
+          "cssVar": "--as-accent-contrast"
+        },
+        "accent.hover": {
+          "type": "color",
+          "value": "#93c5fd",
+          "cssVar": "--as-accent-hover"
+        },
+        "accent.subtle": {
+          "type": "color",
+          "value": "#1e3a5f",
+          "cssVar": "--as-accent-subtle"
+        },
+        "action": {
+          "type": "color",
+          "value": "#93c5fd",
+          "cssVar": "--as-action"
+        },
+        "action.contrast": {
+          "type": "color",
+          "value": "#0a0a0a",
+          "cssVar": "--as-action-contrast"
+        },
+        "action.hover": {
+          "type": "color",
+          "value": "#bfdbfe",
+          "cssVar": "--as-action-hover",
+          "description": "Primary action hover fill achieving >= 7:1 contrast with action.contrast."
+        },
+        "bg.elevated": {
+          "type": "color",
+          "value": "#18181b",
+          "cssVar": "--as-bg-elevated"
+        },
+        "bg.subtle": {
+          "type": "color",
+          "value": "#1f1f23",
+          "cssVar": "--as-bg-subtle"
+        },
+        "bg.surface": {
+          "type": "color",
+          "value": "#111113",
+          "cssVar": "--as-bg-surface"
+        },
+        "border.control": {
+          "type": "color",
+          "value": "#71717a",
+          "cssVar": "--as-border-control",
+          "description": "Non-text control border achieving >= 3:1 contrast on surface, elevated, and subtle backgrounds (WCAG 1.4.11)."
+        },
+        "border.focus": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-border-focus"
+        },
+        "border.hairline": {
+          "type": "color",
+          "value": "#27272a",
+          "cssVar": "--as-border-hairline"
+        },
+        "border.strong": {
+          "type": "color",
+          "value": "#3f3f46",
+          "cssVar": "--as-border-strong"
+        },
+        "skeleton.fill": {
+          "type": "color",
+          "value": "#1f1f23",
+          "cssVar": "--as-skeleton-fill",
+          "description": "Loading skeleton fill surface (non-text)."
+        },
+        "text.inverse": {
+          "type": "color",
+          "value": "#0a0a0a",
+          "cssVar": "--as-text-inverse"
+        },
+        "text.muted": {
+          "type": "color",
+          "value": "#b0b0b8",
+          "cssVar": "--as-text-muted",
+          "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
+        },
+        "text.primary": {
+          "type": "color",
+          "value": "#f4f4f5",
+          "cssVar": "--as-text-primary"
+        },
+        "text.secondary": {
+          "type": "color",
+          "value": "#d4d4d8",
+          "cssVar": "--as-text-secondary"
+        },
+        "tone.danger": {
+          "type": "color",
+          "value": "#f87171",
+          "cssVar": "--as-tone-danger"
+        },
+        "tone.info": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-tone-info"
+        },
+        "tone.neutral": {
+          "type": "color",
+          "value": "#a1a1aa",
+          "cssVar": "--as-tone-neutral"
+        },
+        "tone.progress": {
+          "type": "color",
+          "value": "#60a5fa",
+          "cssVar": "--as-tone-progress"
+        },
+        "tone.success": {
+          "type": "color",
+          "value": "#4ade80",
+          "cssVar": "--as-tone-success"
+        },
+        "tone.warning": {
+          "type": "color",
+          "value": "#fbbf24",
+          "cssVar": "--as-tone-warning"
+        }
+      }
+    }
+  },
   "roles": {
     "schemaVersion": "1.0.0",
     "rules": {
@@ -1535,4 +2329,4 @@ export const AGNOSTIC_TOKENS = {
   }
 } as const;
 
-export const AGNOSTIC_TOKENS_CSS: string = "/* Generated by scripts/generate-tokens.mjs from tokens/*.tokens.json. Do not edit manually. */\n/* @ergondev/agent-surfaces agnostic skin (DTCG 2025.10) */\n\n:root {\n  --as-focus-distance: 2px;\n  --as-focus-width: 3px;\n  --as-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\n  --as-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  --as-font-size-lg: 1.125rem;\n  --as-font-size-md: 1rem;\n  --as-font-size-sm: 0.875rem;\n  --as-font-size-xs: 0.75rem;\n  --as-font-weight-medium: 500;\n  --as-font-weight-regular: 400;\n  --as-font-weight-semibold: 600;\n  --as-line-height-normal: 1.5;\n  --as-line-height-tight: 1.3;\n  --as-motion-fast: 120ms;\n  --as-motion-normal: 200ms;\n  --as-motion-skeleton-delay: 150ms;\n  --as-motion-slow: 320ms;\n  --as-motion-stagger-delay: 20ms;\n  --as-motion-stagger-offset: 6px;\n  --as-motion-tool-group-fold: 450ms;\n  --as-radius-lg: 14px;\n  --as-radius-md: 10px;\n  --as-radius-pill: 9999px;\n  --as-radius-sm: 6px;\n  --as-radius-xs: 4px;\n  --as-size-control: 36px;\n  --as-size-icon: 16px;\n  --as-size-target: 44px;\n  --as-space-1: 4px;\n  --as-space-10: 40px;\n  --as-space-12: 48px;\n  --as-space-16: 64px;\n  --as-space-2: 8px;\n  --as-space-3: 12px;\n  --as-space-4: 16px;\n  --as-space-5: 20px;\n  --as-space-6: 24px;\n  --as-space-8: 32px;\n}\n\n:root,\n[data-as-theme=\"light\"] {\n  color-scheme: light;\n  --as-accent: #2563eb;\n  --as-accent-contrast: #ffffff;\n  --as-accent-hover: #1d4ed8;\n  --as-accent-subtle: #dbeafe;\n  --as-action: #1e40af;\n  --as-action-contrast: #ffffff;\n  --as-action-hover: #1e3a8a;\n  --as-bg-elevated: #f8fafc;\n  --as-bg-subtle: #f1f5f9;\n  --as-bg-surface: #ffffff;\n  --as-border-control: #7b8a9d;\n  --as-border-focus: #2563eb;\n  --as-border-hairline: #e2e8f0;\n  --as-border-strong: #cbd5e1;\n  --as-glass-opacity: var(--as-glass-opacity-override, 0.84);\n  --as-participant-1: #2f5fae;\n  --as-participant-2: #5e6426;\n  --as-participant-3: #9c3f7c;\n  --as-participant-4: #1f6f6b;\n  --as-participant-5: #6a4fb0;\n  --as-participant-6: #2b6782;\n  --as-participant-7: #475569;\n  --as-participant-8: #7a5230;\n  --as-severity-critical: #b91c1c;\n  --as-severity-critical-bg: #fee2e2;\n  --as-severity-high: #c2410c;\n  --as-severity-high-bg: #ffedd5;\n  --as-severity-info: #475569;\n  --as-severity-info-bg: #f1f5f9;\n  --as-severity-low: #1d4ed8;\n  --as-severity-low-bg: #dbeafe;\n  --as-severity-medium: #a16207;\n  --as-severity-medium-bg: #fef9c3;\n  --as-skeleton-fill: #ebebeb;\n  --as-status-auto-fixed: #0f766e;\n  --as-status-auto-fixed-bg: #ccfbf1;\n  --as-status-deferred: #64748b;\n  --as-status-deferred-bg: #f1f5f9;\n  --as-status-fixed: #15803d;\n  --as-status-fixed-bg: #dcfce7;\n  --as-status-in-progress: #6d28d9;\n  --as-status-in-progress-bg: #ede9fe;\n  --as-status-needs-decision: #b45309;\n  --as-status-needs-decision-bg: #fef3c7;\n  --as-status-open: #1d4ed8;\n  --as-status-open-bg: #dbeafe;\n  --as-status-parked: #475569;\n  --as-status-parked-bg: #e2e8f0;\n  --as-text-inverse: #ffffff;\n  --as-text-muted: #485465;\n  --as-text-primary: #0f172a;\n  --as-text-secondary: #334155;\n  --as-tone-danger: #b91c1c;\n  --as-tone-info: #1d4ed8;\n  --as-tone-neutral: #475569;\n  --as-tone-progress: #6d28d9;\n  --as-tone-success: #15803d;\n  --as-tone-warning: #b45309;\n}\n\n[data-as-theme=\"dark\"] {\n  color-scheme: dark;\n  --as-accent: #60a5fa;\n  --as-accent-contrast: #0f172a;\n  --as-accent-hover: #93c5fd;\n  --as-accent-subtle: #1e3a5f;\n  --as-action: #93c5fd;\n  --as-action-contrast: #0f172a;\n  --as-action-hover: #bfdbfe;\n  --as-bg-elevated: #1e293b;\n  --as-bg-subtle: #162033;\n  --as-bg-surface: #0f172a;\n  --as-border-control: #64748b;\n  --as-border-focus: #60a5fa;\n  --as-border-hairline: #334155;\n  --as-border-strong: #475569;\n  --as-glass-opacity: var(--as-glass-opacity-override, 0.86);\n  --as-participant-1: #8fb4e6;\n  --as-participant-2: #bfc58a;\n  --as-participant-3: #dd9cc4;\n  --as-participant-4: #7fc4bd;\n  --as-participant-5: #b5a3e6;\n  --as-participant-6: #8fc3da;\n  --as-participant-7: #9fb0c5;\n  --as-participant-8: #d0aa86;\n  --as-severity-critical: #f87171;\n  --as-severity-critical-bg: #450a0a;\n  --as-severity-high: #fb923c;\n  --as-severity-high-bg: #431407;\n  --as-severity-info: #94a3b8;\n  --as-severity-info-bg: #1e293b;\n  --as-severity-low: #60a5fa;\n  --as-severity-low-bg: #172554;\n  --as-severity-medium: #facc15;\n  --as-severity-medium-bg: #422006;\n  --as-skeleton-fill: #1d2537;\n  --as-status-auto-fixed: #2dd4bf;\n  --as-status-auto-fixed-bg: #134e4a;\n  --as-status-deferred: #94a3b8;\n  --as-status-deferred-bg: #1e293b;\n  --as-status-fixed: #4ade80;\n  --as-status-fixed-bg: #14532d;\n  --as-status-in-progress: #c084fc;\n  --as-status-in-progress-bg: #3b0764;\n  --as-status-needs-decision: #fbbf24;\n  --as-status-needs-decision-bg: #451a03;\n  --as-status-open: #60a5fa;\n  --as-status-open-bg: #1e3a8a;\n  --as-status-parked: #cbd5e1;\n  --as-status-parked-bg: #334155;\n  --as-text-inverse: #0f172a;\n  --as-text-muted: #a8b5c6;\n  --as-text-primary: #f8fafc;\n  --as-text-secondary: #cbd5e1;\n  --as-tone-danger: #f87171;\n  --as-tone-info: #60a5fa;\n  --as-tone-neutral: #94a3b8;\n  --as-tone-progress: #c084fc;\n  --as-tone-success: #4ade80;\n  --as-tone-warning: #fbbf24;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root:not([data-as-theme=\"light\"]),\n  [data-as-theme=\"auto\"] {\n    color-scheme: dark;\n    --as-accent: #60a5fa;\n    --as-accent-contrast: #0f172a;\n    --as-accent-hover: #93c5fd;\n    --as-accent-subtle: #1e3a5f;\n    --as-action: #93c5fd;\n    --as-action-contrast: #0f172a;\n    --as-action-hover: #bfdbfe;\n    --as-bg-elevated: #1e293b;\n    --as-bg-subtle: #162033;\n    --as-bg-surface: #0f172a;\n    --as-border-control: #64748b;\n    --as-border-focus: #60a5fa;\n    --as-border-hairline: #334155;\n    --as-border-strong: #475569;\n    --as-glass-opacity: var(--as-glass-opacity-override, 0.86);\n    --as-participant-1: #8fb4e6;\n    --as-participant-2: #bfc58a;\n    --as-participant-3: #dd9cc4;\n    --as-participant-4: #7fc4bd;\n    --as-participant-5: #b5a3e6;\n    --as-participant-6: #8fc3da;\n    --as-participant-7: #9fb0c5;\n    --as-participant-8: #d0aa86;\n    --as-severity-critical: #f87171;\n    --as-severity-critical-bg: #450a0a;\n    --as-severity-high: #fb923c;\n    --as-severity-high-bg: #431407;\n    --as-severity-info: #94a3b8;\n    --as-severity-info-bg: #1e293b;\n    --as-severity-low: #60a5fa;\n    --as-severity-low-bg: #172554;\n    --as-severity-medium: #facc15;\n    --as-severity-medium-bg: #422006;\n    --as-skeleton-fill: #1d2537;\n    --as-status-auto-fixed: #2dd4bf;\n    --as-status-auto-fixed-bg: #134e4a;\n    --as-status-deferred: #94a3b8;\n    --as-status-deferred-bg: #1e293b;\n    --as-status-fixed: #4ade80;\n    --as-status-fixed-bg: #14532d;\n    --as-status-in-progress: #c084fc;\n    --as-status-in-progress-bg: #3b0764;\n    --as-status-needs-decision: #fbbf24;\n    --as-status-needs-decision-bg: #451a03;\n    --as-status-open: #60a5fa;\n    --as-status-open-bg: #1e3a8a;\n    --as-status-parked: #cbd5e1;\n    --as-status-parked-bg: #334155;\n    --as-text-inverse: #0f172a;\n    --as-text-muted: #a8b5c6;\n    --as-text-primary: #f8fafc;\n    --as-text-secondary: #cbd5e1;\n    --as-tone-danger: #f87171;\n    --as-tone-info: #60a5fa;\n    --as-tone-neutral: #94a3b8;\n    --as-tone-progress: #c084fc;\n    --as-tone-success: #4ade80;\n    --as-tone-warning: #fbbf24;\n  }\n}\n\n[data-as-motion=\"reduced\"] {\n  --as-motion-fast: 0ms;\n  --as-motion-normal: 0ms;\n  --as-motion-skeleton-delay: 0ms;\n  --as-motion-slow: 0ms;\n  --as-motion-stagger-delay: 0ms;\n  --as-motion-stagger-offset: 0px;\n  --as-motion-tool-group-fold: 0ms;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  :root:not([data-as-motion=\"normal\"]) {\n    --as-motion-fast: 0ms;\n    --as-motion-normal: 0ms;\n    --as-motion-skeleton-delay: 0ms;\n    --as-motion-slow: 0ms;\n    --as-motion-stagger-delay: 0ms;\n    --as-motion-stagger-offset: 0px;\n    --as-motion-tool-group-fold: 0ms;\n  }\n}\n\n[data-as-transparency=\"reduced\"] {\n  --as-glass-opacity-override: 1;\n  --as-glass-opacity: 1;\n}\n\n@media (prefers-reduced-transparency: reduce) {\n  :root:not([data-as-transparency=\"normal\"]) {\n    --as-glass-opacity-override: 1;\n    --as-glass-opacity: 1;\n  }\n}\n\n[data-as-device=\"tv\"] {\n  --as-focus-width: 6px;\n  --as-font-size-lg: 2.25rem;\n  --as-font-size-md: 1.8125rem;\n  --as-font-size-sm: 1.625rem;\n  --as-font-size-xs: 1.5rem;\n  --as-size-target: 64px;\n}\n\n.as-surface {\n  box-sizing: border-box;\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n  word-break: break-word;\n  background-color: var(--as-bg-surface);\n  color: var(--as-text-primary);\n  border: 1px solid var(--as-border-hairline);\n  border-radius: var(--as-radius-md);\n  padding: var(--as-space-4);\n  font-family: var(--as-font-sans);\n  font-size: var(--as-font-size-sm);\n  line-height: var(--as-line-height-normal);\n}\n\n.as-surface *,\n.as-surface *::before,\n.as-surface *::after {\n  box-sizing: border-box;\n  min-width: 0;\n}\n\n.as-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: var(--as-space-2);\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n}\n\n.as-divider {\n  display: block;\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  height: 1px;\n  border: 0;\n  margin: var(--as-space-3) 0;\n  background-color: var(--as-border-hairline);\n  flex-shrink: 0;\n}\n\n.as-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: var(--as-space-1);\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n  white-space: normal;\n  padding: calc(var(--as-space-1) * 0.5) var(--as-space-2);\n  border-radius: var(--as-radius-pill);\n  border: 1px solid var(--as-border-hairline);\n  background-color: var(--as-bg-elevated);\n  color: var(--as-text-secondary);\n  font-size: var(--as-font-size-xs);\n  font-weight: var(--as-font-weight-medium);\n  line-height: var(--as-line-height-tight);\n}\n\n@media (max-width: 480px) {\n  .as-surface {\n    padding: var(--as-space-3);\n  }\n\n  .as-row {\n    gap: var(--as-space-2);\n  }\n}\n";
+export const AGNOSTIC_TOKENS_CSS: string = "/* Generated by scripts/generate-tokens.mjs from tokens/*.tokens.json. Do not edit manually. */\n/* @ergondev/agent-surfaces agnostic skin (DTCG 2025.10) */\n\n:root {\n  --as-focus-distance: 2px;\n  --as-focus-width: 3px;\n  --as-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace;\n  --as-font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, \"Helvetica Neue\", Arial, sans-serif;\n  --as-font-size-lg: 1.125rem;\n  --as-font-size-md: 1rem;\n  --as-font-size-sm: 0.875rem;\n  --as-font-size-xs: 0.75rem;\n  --as-font-weight-medium: 500;\n  --as-font-weight-regular: 400;\n  --as-font-weight-semibold: 600;\n  --as-line-height-normal: 1.5;\n  --as-line-height-tight: 1.3;\n  --as-motion-fast: 120ms;\n  --as-motion-normal: 200ms;\n  --as-motion-skeleton-delay: 150ms;\n  --as-motion-slow: 320ms;\n  --as-motion-stagger-delay: 20ms;\n  --as-motion-stagger-offset: 6px;\n  --as-motion-tool-group-fold: 450ms;\n  --as-radius-lg: 14px;\n  --as-radius-md: 10px;\n  --as-radius-pill: 9999px;\n  --as-radius-sm: 6px;\n  --as-radius-xs: 4px;\n  --as-size-control: 36px;\n  --as-size-icon: 16px;\n  --as-size-target: 44px;\n  --as-space-1: 4px;\n  --as-space-10: 40px;\n  --as-space-12: 48px;\n  --as-space-16: 64px;\n  --as-space-2: 8px;\n  --as-space-3: 12px;\n  --as-space-4: 16px;\n  --as-space-5: 20px;\n  --as-space-6: 24px;\n  --as-space-8: 32px;\n}\n\n:root,\n[data-as-theme=\"light\"] {\n  color-scheme: light;\n  --as-accent: #2563eb;\n  --as-accent-contrast: #ffffff;\n  --as-accent-hover: #1d4ed8;\n  --as-accent-subtle: #dbeafe;\n  --as-action: #1e40af;\n  --as-action-contrast: #ffffff;\n  --as-action-hover: #1e3a8a;\n  --as-bg-elevated: #f8fafc;\n  --as-bg-subtle: #f1f5f9;\n  --as-bg-surface: #ffffff;\n  --as-border-control: #7b8a9d;\n  --as-border-focus: #2563eb;\n  --as-border-hairline: #e2e8f0;\n  --as-border-strong: #cbd5e1;\n  --as-glass-opacity: var(--as-glass-opacity-override, 0.84);\n  --as-participant-1: #2f5fae;\n  --as-participant-2: #5e6426;\n  --as-participant-3: #9c3f7c;\n  --as-participant-4: #1f6f6b;\n  --as-participant-5: #6a4fb0;\n  --as-participant-6: #2b6782;\n  --as-participant-7: #475569;\n  --as-participant-8: #7a5230;\n  --as-severity-critical: #b91c1c;\n  --as-severity-critical-bg: #fee2e2;\n  --as-severity-high: #c2410c;\n  --as-severity-high-bg: #ffedd5;\n  --as-severity-info: #475569;\n  --as-severity-info-bg: #f1f5f9;\n  --as-severity-low: #1d4ed8;\n  --as-severity-low-bg: #dbeafe;\n  --as-severity-medium: #a16207;\n  --as-severity-medium-bg: #fef9c3;\n  --as-skeleton-fill: #ebebeb;\n  --as-status-auto-fixed: #0f766e;\n  --as-status-auto-fixed-bg: #ccfbf1;\n  --as-status-deferred: #64748b;\n  --as-status-deferred-bg: #f1f5f9;\n  --as-status-fixed: #15803d;\n  --as-status-fixed-bg: #dcfce7;\n  --as-status-in-progress: #6d28d9;\n  --as-status-in-progress-bg: #ede9fe;\n  --as-status-needs-decision: #b45309;\n  --as-status-needs-decision-bg: #fef3c7;\n  --as-status-open: #1d4ed8;\n  --as-status-open-bg: #dbeafe;\n  --as-status-parked: #475569;\n  --as-status-parked-bg: #e2e8f0;\n  --as-text-inverse: #ffffff;\n  --as-text-muted: #485465;\n  --as-text-primary: #0f172a;\n  --as-text-secondary: #334155;\n  --as-tone-danger: #b91c1c;\n  --as-tone-info: #1d4ed8;\n  --as-tone-neutral: #475569;\n  --as-tone-progress: #6d28d9;\n  --as-tone-success: #15803d;\n  --as-tone-warning: #b45309;\n}\n\n[data-as-theme=\"dark\"] {\n  color-scheme: dark;\n  --as-accent: #60a5fa;\n  --as-accent-contrast: #0f172a;\n  --as-accent-hover: #93c5fd;\n  --as-accent-subtle: #1e3a5f;\n  --as-action: #93c5fd;\n  --as-action-contrast: #0f172a;\n  --as-action-hover: #bfdbfe;\n  --as-bg-elevated: #1e293b;\n  --as-bg-subtle: #162033;\n  --as-bg-surface: #0f172a;\n  --as-border-control: #64748b;\n  --as-border-focus: #60a5fa;\n  --as-border-hairline: #334155;\n  --as-border-strong: #475569;\n  --as-glass-opacity: var(--as-glass-opacity-override, 0.86);\n  --as-participant-1: #8fb4e6;\n  --as-participant-2: #bfc58a;\n  --as-participant-3: #dd9cc4;\n  --as-participant-4: #7fc4bd;\n  --as-participant-5: #b5a3e6;\n  --as-participant-6: #8fc3da;\n  --as-participant-7: #9fb0c5;\n  --as-participant-8: #d0aa86;\n  --as-severity-critical: #f87171;\n  --as-severity-critical-bg: #450a0a;\n  --as-severity-high: #fb923c;\n  --as-severity-high-bg: #431407;\n  --as-severity-info: #94a3b8;\n  --as-severity-info-bg: #1e293b;\n  --as-severity-low: #60a5fa;\n  --as-severity-low-bg: #172554;\n  --as-severity-medium: #facc15;\n  --as-severity-medium-bg: #422006;\n  --as-skeleton-fill: #1d2537;\n  --as-status-auto-fixed: #2dd4bf;\n  --as-status-auto-fixed-bg: #134e4a;\n  --as-status-deferred: #94a3b8;\n  --as-status-deferred-bg: #1e293b;\n  --as-status-fixed: #4ade80;\n  --as-status-fixed-bg: #14532d;\n  --as-status-in-progress: #c084fc;\n  --as-status-in-progress-bg: #3b0764;\n  --as-status-needs-decision: #fbbf24;\n  --as-status-needs-decision-bg: #451a03;\n  --as-status-open: #60a5fa;\n  --as-status-open-bg: #1e3a8a;\n  --as-status-parked: #cbd5e1;\n  --as-status-parked-bg: #334155;\n  --as-text-inverse: #0f172a;\n  --as-text-muted: #a8b5c6;\n  --as-text-primary: #f8fafc;\n  --as-text-secondary: #cbd5e1;\n  --as-tone-danger: #f87171;\n  --as-tone-info: #60a5fa;\n  --as-tone-neutral: #94a3b8;\n  --as-tone-progress: #c084fc;\n  --as-tone-success: #4ade80;\n  --as-tone-warning: #fbbf24;\n}\n\n@media (prefers-color-scheme: dark) {\n  :root:not([data-as-theme=\"light\"]),\n  [data-as-theme=\"auto\"] {\n    color-scheme: dark;\n    --as-accent: #60a5fa;\n    --as-accent-contrast: #0f172a;\n    --as-accent-hover: #93c5fd;\n    --as-accent-subtle: #1e3a5f;\n    --as-action: #93c5fd;\n    --as-action-contrast: #0f172a;\n    --as-action-hover: #bfdbfe;\n    --as-bg-elevated: #1e293b;\n    --as-bg-subtle: #162033;\n    --as-bg-surface: #0f172a;\n    --as-border-control: #64748b;\n    --as-border-focus: #60a5fa;\n    --as-border-hairline: #334155;\n    --as-border-strong: #475569;\n    --as-glass-opacity: var(--as-glass-opacity-override, 0.86);\n    --as-participant-1: #8fb4e6;\n    --as-participant-2: #bfc58a;\n    --as-participant-3: #dd9cc4;\n    --as-participant-4: #7fc4bd;\n    --as-participant-5: #b5a3e6;\n    --as-participant-6: #8fc3da;\n    --as-participant-7: #9fb0c5;\n    --as-participant-8: #d0aa86;\n    --as-severity-critical: #f87171;\n    --as-severity-critical-bg: #450a0a;\n    --as-severity-high: #fb923c;\n    --as-severity-high-bg: #431407;\n    --as-severity-info: #94a3b8;\n    --as-severity-info-bg: #1e293b;\n    --as-severity-low: #60a5fa;\n    --as-severity-low-bg: #172554;\n    --as-severity-medium: #facc15;\n    --as-severity-medium-bg: #422006;\n    --as-skeleton-fill: #1d2537;\n    --as-status-auto-fixed: #2dd4bf;\n    --as-status-auto-fixed-bg: #134e4a;\n    --as-status-deferred: #94a3b8;\n    --as-status-deferred-bg: #1e293b;\n    --as-status-fixed: #4ade80;\n    --as-status-fixed-bg: #14532d;\n    --as-status-in-progress: #c084fc;\n    --as-status-in-progress-bg: #3b0764;\n    --as-status-needs-decision: #fbbf24;\n    --as-status-needs-decision-bg: #451a03;\n    --as-status-open: #60a5fa;\n    --as-status-open-bg: #1e3a8a;\n    --as-status-parked: #cbd5e1;\n    --as-status-parked-bg: #334155;\n    --as-text-inverse: #0f172a;\n    --as-text-muted: #a8b5c6;\n    --as-text-primary: #f8fafc;\n    --as-text-secondary: #cbd5e1;\n    --as-tone-danger: #f87171;\n    --as-tone-info: #60a5fa;\n    --as-tone-neutral: #94a3b8;\n    --as-tone-progress: #c084fc;\n    --as-tone-success: #4ade80;\n    --as-tone-warning: #fbbf24;\n  }\n}\n\n[data-as-motion=\"reduced\"] {\n  --as-motion-fast: 0ms;\n  --as-motion-normal: 0ms;\n  --as-motion-skeleton-delay: 0ms;\n  --as-motion-slow: 0ms;\n  --as-motion-stagger-delay: 0ms;\n  --as-motion-stagger-offset: 0px;\n  --as-motion-tool-group-fold: 0ms;\n}\n\n@media (prefers-reduced-motion: reduce) {\n  :root:not([data-as-motion=\"normal\"]) {\n    --as-motion-fast: 0ms;\n    --as-motion-normal: 0ms;\n    --as-motion-skeleton-delay: 0ms;\n    --as-motion-slow: 0ms;\n    --as-motion-stagger-delay: 0ms;\n    --as-motion-stagger-offset: 0px;\n    --as-motion-tool-group-fold: 0ms;\n  }\n}\n\n[data-as-transparency=\"reduced\"] {\n  --as-glass-opacity-override: 1;\n  --as-glass-opacity: 1;\n}\n\n@media (prefers-reduced-transparency: reduce) {\n  :root:not([data-as-transparency=\"normal\"]) {\n    --as-glass-opacity-override: 1;\n    --as-glass-opacity: 1;\n  }\n}\n\n[data-as-device=\"tv\"] {\n  --as-focus-width: 6px;\n  --as-font-size-lg: 2.25rem;\n  --as-font-size-md: 1.8125rem;\n  --as-font-size-sm: 1.625rem;\n  --as-font-size-xs: 1.5rem;\n  --as-size-target: 64px;\n}\n\n[data-as-scheme=\"demo\"],\n[data-as-scheme=\"demo\"][data-as-theme=\"light\"],\n[data-as-scheme=\"demo\"] [data-as-theme=\"light\"] {\n  color-scheme: light;\n  --as-accent: #2456e6;\n  --as-accent-hover: #1d47c4;\n  --as-accent-subtle: #dde7ff;\n  --as-action: #1a3fb0;\n  --as-action-hover: #163591;\n  --as-bg-elevated: #f7f9fd;\n  --as-bg-subtle: #f1f4fa;\n  --as-border-control: #76849c;\n  --as-border-focus: #1f4fd8;\n  --as-border-hairline: #dfe5f0;\n  --as-border-strong: #c5cfe0;\n  --as-skeleton-fill: #e8ecf4;\n  --as-text-muted: #434f69;\n  --as-text-primary: #0d1526;\n  --as-text-secondary: #33405a;\n  --as-tone-danger: #b3262e;\n  --as-tone-info: #1f4fd8;\n  --as-tone-neutral: #56637c;\n  --as-tone-progress: #6243c7;\n  --as-tone-success: #17794a;\n  --as-tone-warning: #97600a;\n}\n\n[data-as-scheme=\"demo\"][data-as-theme=\"dark\"],\n[data-as-scheme=\"demo\"] [data-as-theme=\"dark\"] {\n  color-scheme: dark;\n  --as-accent: #4f83ff;\n  --as-accent-contrast: #050b1a;\n  --as-accent-hover: #7ea2ff;\n  --as-accent-subtle: #1b2f5e;\n  --as-action: #9ab4ff;\n  --as-action-contrast: #0b1226;\n  --as-action-hover: #b4c7ff;\n  --as-bg-elevated: #1a2540;\n  --as-bg-subtle: #131d31;\n  --as-bg-surface: #0d1526;\n  --as-border-control: #7584a1;\n  --as-border-focus: #7ea2ff;\n  --as-border-hairline: #26324a;\n  --as-border-strong: #3a4865;\n  --as-skeleton-fill: #1d2944;\n  --as-text-inverse: #0d1526;\n  --as-text-muted: #adb8cb;\n  --as-text-primary: #f1f4fa;\n  --as-text-secondary: #cdd5e3;\n  --as-tone-danger: #f0868a;\n  --as-tone-info: #7fa6ff;\n  --as-tone-neutral: #94a1b8;\n  --as-tone-progress: #a99bf5;\n  --as-tone-success: #5bc88f;\n  --as-tone-warning: #e3b04b;\n}\n\n@media (prefers-color-scheme: dark) {\n  [data-as-scheme=\"demo\"]:not([data-as-theme=\"light\"]),\n  [data-as-scheme=\"demo\"][data-as-theme=\"auto\"] {\n    color-scheme: dark;\n    --as-accent: #4f83ff;\n    --as-accent-contrast: #050b1a;\n    --as-accent-hover: #7ea2ff;\n    --as-accent-subtle: #1b2f5e;\n    --as-action: #9ab4ff;\n    --as-action-contrast: #0b1226;\n    --as-action-hover: #b4c7ff;\n    --as-bg-elevated: #1a2540;\n    --as-bg-subtle: #131d31;\n    --as-bg-surface: #0d1526;\n    --as-border-control: #7584a1;\n    --as-border-focus: #7ea2ff;\n    --as-border-hairline: #26324a;\n    --as-border-strong: #3a4865;\n    --as-skeleton-fill: #1d2944;\n    --as-text-inverse: #0d1526;\n    --as-text-muted: #adb8cb;\n    --as-text-primary: #f1f4fa;\n    --as-text-secondary: #cdd5e3;\n    --as-tone-danger: #f0868a;\n    --as-tone-info: #7fa6ff;\n    --as-tone-neutral: #94a1b8;\n    --as-tone-progress: #a99bf5;\n    --as-tone-success: #5bc88f;\n    --as-tone-warning: #e3b04b;\n  }\n}\n\n[data-as-scheme=\"ergon\"],\n[data-as-scheme=\"ergon\"][data-as-theme=\"light\"],\n[data-as-scheme=\"ergon\"] [data-as-theme=\"light\"] {\n  color-scheme: light;\n  --as-accent: #0a4f4a;\n  --as-accent-contrast: #f7f7f6;\n  --as-accent-hover: #084840;\n  --as-accent-subtle: #d7f3ee;\n  --as-action: #0a4f4a;\n  --as-action-contrast: #f7f7f6;\n  --as-action-hover: #084840;\n  --as-bg-elevated: #ffffff;\n  --as-bg-subtle: #e7e9ee;\n  --as-bg-surface: #f4f5f7;\n  --as-border-control: #7d818b;\n  --as-border-focus: #0a4f4a;\n  --as-border-hairline: #c5c8d0;\n  --as-border-strong: #8d929c;\n  --as-skeleton-fill: #e7e9ee;\n  --as-text-inverse: #f7f7f6;\n  --as-text-muted: #4e4c4b;\n  --as-text-primary: #16181d;\n  --as-text-secondary: #33353b;\n  --as-tone-danger: #7a1212;\n  --as-tone-neutral: #4e4c4b;\n  --as-tone-progress: #4c2f96;\n  --as-tone-success: #086b5f;\n  --as-tone-warning: #6a4400;\n}\n\n[data-as-scheme=\"ergon\"][data-as-theme=\"dark\"],\n[data-as-scheme=\"ergon\"] [data-as-theme=\"dark\"] {\n  color-scheme: dark;\n  --as-accent: #3fd3bd;\n  --as-accent-contrast: #052720;\n  --as-accent-hover: #3ec0a9;\n  --as-accent-subtle: #1c3f3a;\n  --as-action: #3fd3bd;\n  --as-action-contrast: #052720;\n  --as-action-hover: #3ec0a9;\n  --as-bg-elevated: #10131a;\n  --as-bg-subtle: #151924;\n  --as-bg-surface: #0a0c10;\n  --as-border-control: #6e7684;\n  --as-border-focus: #3fd3bd;\n  --as-border-hairline: #1f2530;\n  --as-border-strong: #2c3442;\n  --as-skeleton-fill: #151924;\n  --as-text-inverse: #0a0c10;\n  --as-text-muted: #9da4b2;\n  --as-text-primary: #eceef3;\n  --as-text-secondary: #c5c8d0;\n  --as-tone-danger: #ee8689;\n  --as-tone-neutral: #9da4b2;\n  --as-tone-progress: #a897f5;\n  --as-tone-success: #3fd3bd;\n  --as-tone-warning: #e0a43c;\n}\n\n@media (prefers-color-scheme: dark) {\n  [data-as-scheme=\"ergon\"]:not([data-as-theme=\"light\"]),\n  [data-as-scheme=\"ergon\"][data-as-theme=\"auto\"] {\n    color-scheme: dark;\n    --as-accent: #3fd3bd;\n    --as-accent-contrast: #052720;\n    --as-accent-hover: #3ec0a9;\n    --as-accent-subtle: #1c3f3a;\n    --as-action: #3fd3bd;\n    --as-action-contrast: #052720;\n    --as-action-hover: #3ec0a9;\n    --as-bg-elevated: #10131a;\n    --as-bg-subtle: #151924;\n    --as-bg-surface: #0a0c10;\n    --as-border-control: #6e7684;\n    --as-border-focus: #3fd3bd;\n    --as-border-hairline: #1f2530;\n    --as-border-strong: #2c3442;\n    --as-skeleton-fill: #151924;\n    --as-text-inverse: #0a0c10;\n    --as-text-muted: #9da4b2;\n    --as-text-primary: #eceef3;\n    --as-text-secondary: #c5c8d0;\n    --as-tone-danger: #ee8689;\n    --as-tone-neutral: #9da4b2;\n    --as-tone-progress: #a897f5;\n    --as-tone-success: #3fd3bd;\n    --as-tone-warning: #e0a43c;\n  }\n}\n\n[data-as-scheme=\"t3\"],\n[data-as-scheme=\"t3\"][data-as-theme=\"light\"],\n[data-as-scheme=\"t3\"] [data-as-theme=\"light\"] {\n  color-scheme: light;\n  --as-bg-elevated: #ffffff;\n  --as-bg-subtle: #f4f4f5;\n  --as-border-control: #71717a;\n  --as-border-hairline: #e4e4e7;\n  --as-border-strong: #d4d4d8;\n  --as-skeleton-fill: #f4f4f5;\n  --as-text-muted: #4b4b54;\n  --as-text-primary: #18181b;\n  --as-text-secondary: #3f3f46;\n  --as-tone-danger: #dc2626;\n  --as-tone-info: #2563eb;\n  --as-tone-neutral: #71717a;\n  --as-tone-progress: #2563eb;\n}\n\n[data-as-scheme=\"t3\"][data-as-theme=\"dark\"],\n[data-as-scheme=\"t3\"] [data-as-theme=\"dark\"] {\n  color-scheme: dark;\n  --as-accent-contrast: #0a0a0a;\n  --as-action-contrast: #0a0a0a;\n  --as-bg-elevated: #18181b;\n  --as-bg-subtle: #1f1f23;\n  --as-bg-surface: #111113;\n  --as-border-control: #71717a;\n  --as-border-hairline: #27272a;\n  --as-border-strong: #3f3f46;\n  --as-skeleton-fill: #1f1f23;\n  --as-text-inverse: #0a0a0a;\n  --as-text-muted: #b0b0b8;\n  --as-text-primary: #f4f4f5;\n  --as-text-secondary: #d4d4d8;\n  --as-tone-neutral: #a1a1aa;\n  --as-tone-progress: #60a5fa;\n}\n\n@media (prefers-color-scheme: dark) {\n  [data-as-scheme=\"t3\"]:not([data-as-theme=\"light\"]),\n  [data-as-scheme=\"t3\"][data-as-theme=\"auto\"] {\n    color-scheme: dark;\n    --as-accent-contrast: #0a0a0a;\n    --as-action-contrast: #0a0a0a;\n    --as-bg-elevated: #18181b;\n    --as-bg-subtle: #1f1f23;\n    --as-bg-surface: #111113;\n    --as-border-control: #71717a;\n    --as-border-hairline: #27272a;\n    --as-border-strong: #3f3f46;\n    --as-skeleton-fill: #1f1f23;\n    --as-text-inverse: #0a0a0a;\n    --as-text-muted: #b0b0b8;\n    --as-text-primary: #f4f4f5;\n    --as-text-secondary: #d4d4d8;\n    --as-tone-neutral: #a1a1aa;\n    --as-tone-progress: #60a5fa;\n  }\n}\n\n.as-surface {\n  box-sizing: border-box;\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n  word-break: break-word;\n  background-color: var(--as-bg-surface);\n  color: var(--as-text-primary);\n  border: 1px solid var(--as-border-hairline);\n  border-radius: var(--as-radius-md);\n  padding: var(--as-space-4);\n  font-family: var(--as-font-sans);\n  font-size: var(--as-font-size-sm);\n  line-height: var(--as-line-height-normal);\n}\n\n.as-surface *,\n.as-surface *::before,\n.as-surface *::after {\n  box-sizing: border-box;\n  min-width: 0;\n}\n\n.as-row {\n  display: flex;\n  flex-wrap: wrap;\n  align-items: center;\n  gap: var(--as-space-2);\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n}\n\n.as-divider {\n  display: block;\n  width: 100%;\n  max-width: 100%;\n  min-width: 0;\n  height: 1px;\n  border: 0;\n  margin: var(--as-space-3) 0;\n  background-color: var(--as-border-hairline);\n  flex-shrink: 0;\n}\n\n.as-chip {\n  display: inline-flex;\n  align-items: center;\n  gap: var(--as-space-1);\n  max-width: 100%;\n  min-width: 0;\n  overflow-x: clip;\n  overflow-wrap: anywhere;\n  white-space: normal;\n  padding: calc(var(--as-space-1) * 0.5) var(--as-space-2);\n  border-radius: var(--as-radius-pill);\n  border: 1px solid var(--as-border-hairline);\n  background-color: var(--as-bg-elevated);\n  color: var(--as-text-secondary);\n  font-size: var(--as-font-size-xs);\n  font-weight: var(--as-font-weight-medium);\n  line-height: var(--as-line-height-tight);\n}\n\n@media (max-width: 480px) {\n  .as-surface {\n    padding: var(--as-space-3);\n  }\n\n  .as-row {\n    gap: var(--as-space-2);\n  }\n}\n";

@@ -14,6 +14,7 @@ import {
   PARTICIPANT_COLOURS,
   PARTICIPANT_NAMES,
   SEMANTIC_ROLE_TABLE,
+  SURFACE_SCHEMES,
   compositeOver,
   computeInnerRadius,
   contrastRatio,
@@ -463,6 +464,121 @@ describe('DTCG token source and deterministic multi-platform generator', () => {
       }
     }
   });
+
+  it('emits multi-scheme CSS blocks after base :root/[data-as-theme] rules with key parity', () => {
+    expect(SURFACE_SCHEMES).toEqual(['default', 't3', 'ergon', 'demo']);
+    const css = getAgnosticTokensCss();
+    const baseDarkIdx = css.indexOf('[data-as-theme="dark"]');
+    expect(baseDarkIdx).toBeGreaterThan(-1);
+
+    for (const scheme of ['t3', 'ergon', 'demo'] as const) {
+      const lightKeys = Object.keys(AGNOSTIC_TOKENS.schemes[scheme].light).sort();
+      const darkKeys = Object.keys(AGNOSTIC_TOKENS.schemes[scheme].dark).sort();
+      expect(darkKeys, `${scheme} scheme light/dark key parity`).toEqual(lightKeys);
+
+      const lightSel = `[data-as-scheme="${scheme}"]`;
+      const darkSel = `[data-as-scheme="${scheme}"][data-as-theme="dark"]`;
+      const autoSel = `[data-as-scheme="${scheme}"][data-as-theme="auto"]`;
+      expect(css.indexOf(lightSel), `${scheme} light block after base`).toBeGreaterThan(baseDarkIdx);
+      expect(css.indexOf(darkSel), `${scheme} dark block after base`).toBeGreaterThan(baseDarkIdx);
+      expect(css.indexOf(autoSel), `${scheme} auto block after base`).toBeGreaterThan(baseDarkIdx);
+    }
+  });
+
+  it('resolves scheme overrides via CSS cascade while leaving default consumers unchanged', () => {
+    const rules = parseCssRules(getAgnosticTokensCss());
+    const DK = 'prefers-color-scheme: dark';
+
+    const resolveAccent = (attrs: Record<string, string>, env: string[]) =>
+      resolveComputedProp(rules, { root: true, a: attrs }, '--as-accent', env);
+
+    // Default consumers (no data-as-scheme) match agnostic baseline.
+    expect(resolveAccent({}, [])).toBe('#2563eb');
+    expect(resolveAccent({ 'data-as-theme': 'dark' }, [])).toBe('#60a5fa');
+    expect(resolveAccent({}, [DK])).toBe('#60a5fa');
+
+    // Explicit schemes resolve in light, dark, and OS dark.
+    expect(resolveAccent({ 'data-as-scheme': 'ergon' }, [])).toBe('#0a4f4a');
+    expect(resolveAccent({ 'data-as-scheme': 'ergon', 'data-as-theme': 'dark' }, [])).toBe('#3fd3bd');
+    expect(resolveAccent({ 'data-as-scheme': 'ergon' }, [DK])).toBe('#3fd3bd');
+
+    expect(resolveAccent({ 'data-as-scheme': 'demo' }, [])).toBe('#2456e6');
+    expect(resolveAccent({ 'data-as-scheme': 'demo', 'data-as-theme': 'dark' }, [])).toBe('#4f83ff');
+    expect(resolveAccent({ 'data-as-scheme': 'demo' }, [DK])).toBe('#4f83ff');
+
+    expect(resolveAccent({ 'data-as-scheme': 't3' }, [])).toBe('#2563eb');
+    expect(resolveAccent({ 'data-as-scheme': 't3', 'data-as-theme': 'dark' }, [])).toBe('#60a5fa');
+    expect(resolveAccent({ 'data-as-scheme': 't3' }, [DK])).toBe('#60a5fa');
+  });
+});
+
+describe('Automated WCAG 2.1 contrast verification (multi-scheme overlays)', () => {
+  const schemeIds = ['t3', 'ergon', 'demo'] as const;
+  const modes = ['light', 'dark'] as const;
+  const surfaceKeys = ['bg.surface', 'bg.elevated', 'bg.subtle'] as const;
+  const textKeys = ['text.primary', 'text.secondary', 'text.muted', 'action'] as const;
+  const markKeys = [
+    'accent',
+    'border.focus',
+    'border.control',
+    'tone.neutral',
+    'tone.info',
+    'tone.progress',
+    'tone.success',
+    'tone.warning',
+    'tone.danger',
+  ] as const;
+
+  for (const schemeId of schemeIds) {
+    for (const mode of modes) {
+      it(`${schemeId} (${mode}) passes AAA text (>= 7:1) and non-text (>= 3:1) contrast`, () => {
+        const merged = {
+          ...(AGNOSTIC_TOKENS.modes[mode] as Record<string, { readonly value: string | number }>),
+          ...(AGNOSTIC_TOKENS.schemes[schemeId][mode] as Record<string, { readonly value: string | number }>),
+        };
+        const color = (key: string): string => {
+          const val = merged[key]?.value;
+          if (typeof val !== 'string') {
+            throw new Error(`Expected hex string token for ${schemeId}.${mode}.${key}`);
+          }
+          return val;
+        };
+
+        for (const fgKey of textKeys) {
+          for (const bgKey of surfaceKeys) {
+            const ratio = contrastRatio(color(fgKey), color(bgKey));
+            expect(
+              ratio,
+              `${schemeId}.${mode}: ${fgKey} (${color(fgKey)}) on ${bgKey} (${color(bgKey)}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(7.0);
+          }
+        }
+
+        for (const [fgKey, bgKey] of [
+          ['action.contrast', 'action'],
+          ['action.contrast', 'action.hover'],
+          ['text.inverse', 'text.primary'],
+          ['text.primary', 'accent.subtle'],
+        ] as const) {
+          const ratio = contrastRatio(color(fgKey), color(bgKey));
+          expect(
+            ratio,
+            `${schemeId}.${mode}: ${fgKey} on ${bgKey} = ${ratio.toFixed(2)}:1`,
+          ).toBeGreaterThanOrEqual(7.0);
+        }
+
+        for (const markKey of markKeys) {
+          for (const bgKey of surfaceKeys) {
+            const ratio = contrastRatio(color(markKey), color(bgKey));
+            expect(
+              ratio,
+              `${schemeId}.${mode}: mark ${markKey} (${color(markKey)}) on ${bgKey} (${color(bgKey)}) = ${ratio.toFixed(2)}:1`,
+            ).toBeGreaterThanOrEqual(3.0);
+          }
+        }
+      });
+    }
+  }
 });
 
 describe('Automated WCAG 2.1 contrast verification (agnostic skin)', () => {

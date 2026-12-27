@@ -13,6 +13,8 @@ export type {
   WebRendererOptions,
 } from './renderer.js';
 
+export type { SurfaceScheme } from '../tokens/index.js';
+
 export {
   resolveSafeLinkUrl,
   resolveSafeMediaUrl,

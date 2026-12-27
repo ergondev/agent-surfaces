@@ -10,6 +10,15 @@ export const SEMANTIC_ROLE_TABLE = AGNOSTIC_TOKENS.roles;
 
 export type SurfaceThemeMode = 'light' | 'dark';
 
+export type SurfaceScheme = 'default' | 't3' | 'ergon' | 'demo';
+
+export const SURFACE_SCHEMES: readonly SurfaceScheme[] = [
+  'default',
+  't3',
+  'ergon',
+  'demo',
+] as const;
+
 export type ParticipantName =
   | 'blue'
   | 'olive'
