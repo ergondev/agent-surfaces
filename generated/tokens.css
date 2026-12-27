@@ -2,6 +2,8 @@
 /* @ergondev/agent-surfaces agnostic skin (DTCG 2025.10) */
 
 :root {
+  --as-ease-out-expo: cubic-bezier(0.22, 1, 0.36, 1);
+  --as-ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --as-focus-distance: 2px;
   --as-focus-width: 3px;
   --as-font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
@@ -290,7 +292,7 @@
   --as-sc-l-border-focus: #1f4fd8;
   --as-sc-l-border-hairline: #dfe5f0;
   --as-sc-l-border-strong: #c5cfe0;
-  --as-sc-l-glass-opacity: var(--as-glass-opacity-override, 0.84);
+  --as-sc-l-glass-opacity: 0.84;
   --as-sc-l-participant-1: #2f5fae;
   --as-sc-l-participant-2: #5e6426;
   --as-sc-l-participant-3: #9c3f7c;
@@ -348,7 +350,7 @@
   --as-sc-d-border-focus: #7ea2ff;
   --as-sc-d-border-hairline: #26324a;
   --as-sc-d-border-strong: #3a4865;
-  --as-sc-d-glass-opacity: var(--as-glass-opacity-override, 0.86);
+  --as-sc-d-glass-opacity: 0.86;
   --as-sc-d-participant-1: #8fb4e6;
   --as-sc-d-participant-2: #bfc58a;
   --as-sc-d-participant-3: #dd9cc4;
@@ -409,7 +411,7 @@
   --as-sc-l-border-focus: #0a4f4a;
   --as-sc-l-border-hairline: #c5c8d0;
   --as-sc-l-border-strong: #8d929c;
-  --as-sc-l-glass-opacity: var(--as-glass-opacity-override, 0.84);
+  --as-sc-l-glass-opacity: 0.84;
   --as-sc-l-participant-1: #2f5fae;
   --as-sc-l-participant-2: #5e6426;
   --as-sc-l-participant-3: #9c3f7c;
@@ -467,7 +469,7 @@
   --as-sc-d-border-focus: #3fd3bd;
   --as-sc-d-border-hairline: #1f2530;
   --as-sc-d-border-strong: #2c3442;
-  --as-sc-d-glass-opacity: var(--as-glass-opacity-override, 0.86);
+  --as-sc-d-glass-opacity: 0.86;
   --as-sc-d-participant-1: #8fb4e6;
   --as-sc-d-participant-2: #bfc58a;
   --as-sc-d-participant-3: #dd9cc4;
@@ -528,7 +530,7 @@
   --as-sc-l-border-focus: #2563eb;
   --as-sc-l-border-hairline: #e4e4e7;
   --as-sc-l-border-strong: #d4d4d8;
-  --as-sc-l-glass-opacity: var(--as-glass-opacity-override, 0.84);
+  --as-sc-l-glass-opacity: 0.84;
   --as-sc-l-participant-1: #2f5fae;
   --as-sc-l-participant-2: #5e6426;
   --as-sc-l-participant-3: #9c3f7c;
@@ -586,7 +588,7 @@
   --as-sc-d-border-focus: #60a5fa;
   --as-sc-d-border-hairline: #27272a;
   --as-sc-d-border-strong: #3f3f46;
-  --as-sc-d-glass-opacity: var(--as-glass-opacity-override, 0.86);
+  --as-sc-d-glass-opacity: 0.86;
   --as-sc-d-participant-1: #8fb4e6;
   --as-sc-d-participant-2: #bfc58a;
   --as-sc-d-participant-3: #dd9cc4;
@@ -649,7 +651,7 @@
   --as-border-focus: var(--as-sc-l-border-focus);
   --as-border-hairline: var(--as-sc-l-border-hairline);
   --as-border-strong: var(--as-sc-l-border-strong);
-  --as-glass-opacity: var(--as-sc-l-glass-opacity);
+  --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-l-glass-opacity));
   --as-participant-1: var(--as-sc-l-participant-1);
   --as-participant-2: var(--as-sc-l-participant-2);
   --as-participant-3: var(--as-sc-l-participant-3);
@@ -711,7 +713,7 @@
   --as-border-focus: var(--as-sc-d-border-focus);
   --as-border-hairline: var(--as-sc-d-border-hairline);
   --as-border-strong: var(--as-sc-d-border-strong);
-  --as-glass-opacity: var(--as-sc-d-glass-opacity);
+  --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-d-glass-opacity));
   --as-participant-1: var(--as-sc-d-participant-1);
   --as-participant-2: var(--as-sc-d-participant-2);
   --as-participant-3: var(--as-sc-d-participant-3);
@@ -773,7 +775,7 @@
   --as-border-focus: var(--as-sc-l-border-focus);
   --as-border-hairline: var(--as-sc-l-border-hairline);
   --as-border-strong: var(--as-sc-l-border-strong);
-  --as-glass-opacity: var(--as-sc-l-glass-opacity);
+  --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-l-glass-opacity));
   --as-participant-1: var(--as-sc-l-participant-1);
   --as-participant-2: var(--as-sc-l-participant-2);
   --as-participant-3: var(--as-sc-l-participant-3);
@@ -835,7 +837,7 @@
   --as-border-focus: var(--as-sc-d-border-focus);
   --as-border-hairline: var(--as-sc-d-border-hairline);
   --as-border-strong: var(--as-sc-d-border-strong);
-  --as-glass-opacity: var(--as-sc-d-glass-opacity);
+  --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-d-glass-opacity));
   --as-participant-1: var(--as-sc-d-participant-1);
   --as-participant-2: var(--as-sc-d-participant-2);
   --as-participant-3: var(--as-sc-d-participant-3);
@@ -897,7 +899,7 @@
   --as-border-focus: var(--as-sc-l-border-focus);
   --as-border-hairline: var(--as-sc-l-border-hairline);
   --as-border-strong: var(--as-sc-l-border-strong);
-  --as-glass-opacity: var(--as-sc-l-glass-opacity);
+  --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-l-glass-opacity));
   --as-participant-1: var(--as-sc-l-participant-1);
   --as-participant-2: var(--as-sc-l-participant-2);
   --as-participant-3: var(--as-sc-l-participant-3);
@@ -961,7 +963,7 @@
     --as-border-focus: var(--as-sc-d-border-focus);
     --as-border-hairline: var(--as-sc-d-border-hairline);
     --as-border-strong: var(--as-sc-d-border-strong);
-    --as-glass-opacity: var(--as-sc-d-glass-opacity);
+    --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-d-glass-opacity));
     --as-participant-1: var(--as-sc-d-participant-1);
     --as-participant-2: var(--as-sc-d-participant-2);
     --as-participant-3: var(--as-sc-d-participant-3);
@@ -1023,7 +1025,7 @@
     --as-border-focus: var(--as-sc-l-border-focus);
     --as-border-hairline: var(--as-sc-l-border-hairline);
     --as-border-strong: var(--as-sc-l-border-strong);
-    --as-glass-opacity: var(--as-sc-l-glass-opacity);
+    --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-l-glass-opacity));
     --as-participant-1: var(--as-sc-l-participant-1);
     --as-participant-2: var(--as-sc-l-participant-2);
     --as-participant-3: var(--as-sc-l-participant-3);
@@ -1085,7 +1087,7 @@
     --as-border-focus: var(--as-sc-d-border-focus);
     --as-border-hairline: var(--as-sc-d-border-hairline);
     --as-border-strong: var(--as-sc-d-border-strong);
-    --as-glass-opacity: var(--as-sc-d-glass-opacity);
+    --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-d-glass-opacity));
     --as-participant-1: var(--as-sc-d-participant-1);
     --as-participant-2: var(--as-sc-d-participant-2);
     --as-participant-3: var(--as-sc-d-participant-3);
@@ -1149,7 +1151,7 @@
   --as-border-focus: var(--as-sc-d-border-focus);
   --as-border-hairline: var(--as-sc-d-border-hairline);
   --as-border-strong: var(--as-sc-d-border-strong);
-  --as-glass-opacity: var(--as-sc-d-glass-opacity);
+  --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-d-glass-opacity));
   --as-participant-1: var(--as-sc-d-participant-1);
   --as-participant-2: var(--as-sc-d-participant-2);
   --as-participant-3: var(--as-sc-d-participant-3);
@@ -1212,7 +1214,7 @@
   --as-border-focus: var(--as-sc-l-border-focus);
   --as-border-hairline: var(--as-sc-l-border-hairline);
   --as-border-strong: var(--as-sc-l-border-strong);
-  --as-glass-opacity: var(--as-sc-l-glass-opacity);
+  --as-glass-opacity: var(--as-glass-opacity-override, var(--as-sc-l-glass-opacity));
   --as-participant-1: var(--as-sc-l-participant-1);
   --as-participant-2: var(--as-sc-l-participant-2);
   --as-participant-3: var(--as-sc-l-participant-3);

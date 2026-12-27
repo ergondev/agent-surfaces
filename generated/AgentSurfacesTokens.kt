@@ -18,6 +18,8 @@ object AgentSurfacesTokens {
     }
 
     object Base {
+        val easeOutExpo: FloatArray = floatArrayOf(0.22f, 1.0f, 0.36f, 1.0f)
+        val easeStandard: FloatArray = floatArrayOf(0.2f, 0.0f, 0.0f, 1.0f)
         val focusDistance: Dp = 2.0.dp
         val focusWidth: Dp = 3.0.dp
         const val fontMono: String = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace"

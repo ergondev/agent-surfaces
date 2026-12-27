@@ -11,6 +11,8 @@ public enum AgentSurfacesTokens {
     }
 
     public enum Base {
+        public static let easeOutExpo: [Double] = [0.22, 1.0, 0.36, 1.0]
+        public static let easeStandard: [Double] = [0.2, 0.0, 0.0, 1.0]
         public static let focusDistance: CGFloat = 2.0
         public static let focusWidth: CGFloat = 3.0
         public static let fontMono: String = "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, \"Liberation Mono\", \"Courier New\", monospace"
