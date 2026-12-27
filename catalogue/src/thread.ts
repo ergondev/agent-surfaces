@@ -202,7 +202,7 @@ export class ThreadWindow {
       ) {
         return;
       }
-      const name = askKey(event, box !== null && box.value !== '');
+      const name = askKey(event, (box !== null && box.value !== '') || this.files.length > 0);
       const button = name && this.dock.querySelector<HTMLElement>(`[data-ask="${name}"]`);
       if (!button) return;
       event.preventDefault();
@@ -451,8 +451,8 @@ export class ThreadWindow {
           this.box()?.focus({ preventScroll: true });
         },
         send: this.send,
-        // An empty field leaves Ctrl and Enter to the approval.
-        leaves: (e, text) => (e.ctrlKey || e.metaKey) && !text.trim(),
+        // An empty field with no attached files leaves Ctrl and Enter to the approval.
+        leaves: (e, text) => (e.ctrlKey || e.metaKey) && !text.trim() && this.files.length === 0,
         extra: busy
           ? h(
               'button',

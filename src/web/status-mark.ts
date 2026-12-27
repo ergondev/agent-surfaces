@@ -4,22 +4,16 @@ import type { StatusShape } from './statuses.js';
 /** These marks have a detail inside, so they need two pixels more than a plain shape. */
 const DETAILED: ReadonlySet<StatusShape> = new Set(['ring', 'warning', 'question']);
 
-/** The mark of a state. Its shape carries the meaning without the colour. */
-export function createStatusMarkSvg(doc: Document, shape: StatusShape): SVGSVGElement {
-  const svg = doc.createElementNS(SVG_NS, 'svg');
-  svg.setAttribute('viewBox', '0 0 12 12');
-  const size = DETAILED.has(shape) ? '14' : '12';
-  svg.setAttribute('width', size);
-  svg.setAttribute('height', size);
-  svg.setAttribute('aria-hidden', 'true');
-  svg.setAttribute('class', 'as-status-mark-svg');
+interface StatusMarkChild {
+  readonly tag: string;
+  readonly attrs: Readonly<Record<string, string>>;
+}
 
+function statusMarkParts(shape: StatusShape): { readonly size: string; readonly children: readonly StatusMarkChild[] } {
+  const size = DETAILED.has(shape) ? '14' : '12';
+  const children: StatusMarkChild[] = [];
   const add = (tag: string, attrs: Record<string, string>) => {
-    const child = doc.createElementNS(SVG_NS, tag);
-    for (const [k, v] of Object.entries(attrs)) {
-      child.setAttribute(k, v);
-    }
-    svg.appendChild(child);
+    children.push({ tag, attrs });
   };
 
   const line = { fill: 'none', stroke: 'currentColor', 'stroke-width': '1.2', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
@@ -69,5 +63,40 @@ export function createStatusMarkSvg(doc: Document, shape: StatusShape): SVGSVGEl
       break;
   }
 
+  return { size, children };
+}
+
+/** The mark of a state. Its shape carries the meaning without the colour. */
+export function createStatusMarkSvg(doc: Document, shape: StatusShape): SVGSVGElement {
+  const { size, children } = statusMarkParts(shape);
+  const svg = doc.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 12 12');
+  svg.setAttribute('width', size);
+  svg.setAttribute('height', size);
+  svg.setAttribute('aria-hidden', 'true');
+  svg.setAttribute('class', 'as-status-mark-svg');
+
+  for (const { tag, attrs } of children) {
+    const child = doc.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) {
+      child.setAttribute(k, v);
+    }
+    svg.appendChild(child);
+  }
+
   return svg;
+}
+
+/** Pure HTML string of the same mark, for fallback string renderers without a DOM. */
+export function renderStatusMarkSvgHtml(shape: StatusShape): string {
+  const { size, children } = statusMarkParts(shape);
+  const inner = children
+    .map(({ tag, attrs }) => {
+      const serialized = Object.entries(attrs)
+        .map(([k, v]) => `${k}="${v}"`)
+        .join(' ');
+      return `<${tag} ${serialized} />`;
+    })
+    .join('');
+  return `<svg viewBox="0 0 12 12" width="${size}" height="${size}" aria-hidden="true" class="as-status-mark-svg">${inner}</svg>`;
 }

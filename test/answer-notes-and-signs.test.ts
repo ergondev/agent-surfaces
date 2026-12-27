@@ -15,7 +15,7 @@ import {
   type ChoiceSurfaceSpecV1,
 } from '../src/choice/index.js';
 import { createMemoryStateStore } from '../src/core/index.js';
-import { createStatusMarkSvg, createStatusViewRenderer, getStatusViewCss, resolveStatusMeta, shapeOfState } from '../src/web/index.js';
+import { createStatusMarkSvg, createStatusViewRenderer, getStatusViewCss, renderStatusViewHtml, resolveStatusMeta, shapeOfState } from '../src/web/index.js';
 
 const spec = (selection_mode: 'single' | 'multiple'): ChoiceSurfaceSpecV1 => ({
   schema: 'agent-surfaces.choice.v1',
@@ -147,16 +147,23 @@ describe('the sign of a state', () => {
     }
   });
 
-  it('shows the same signs in a status table', () => {
+  it('shows the same signs in a status table (DOM and OpenUI HTML)', () => {
     const view = createStatusViewRenderer();
     const row = (id: string, value: string) => ({ id, cells: { name: { kind: 'link', label: id, href: 'https://example.org/' }, state: { kind: 'status', value, tone: 'progress' } } });
-    view.update({
+    const statusSpec = {
       schema: 'agent-surfaces.status-view.v1',
       surface_id: 'signs',
       title: 'Signs',
       sections: [{ kind: 'table', id: 't', columns: [{ id: 'name', label: 'Name' }, { id: 'state', label: 'State' }], rows: [row('r1', 'active'), row('r2', 'pending'), row('r3', 'done')] }],
-    } as never);
+    } as never;
+    view.update(statusSpec);
     expect([...view.element.querySelectorAll('.as-sv-status')].map((el) => (el.firstElementChild as HTMLElement).dataset['shape'] ?? 'dot')).toEqual(['ring', 'warning', 'dot']);
     view.destroy();
+
+    const htmlRoot = document.createElement('div');
+    htmlRoot.innerHTML = renderStatusViewHtml(statusSpec);
+    expect([...htmlRoot.querySelectorAll('.as-sv-status')].map((el) => (el.firstElementChild as HTMLElement).dataset['shape'] ?? 'dot')).toEqual(['ring', 'warning', 'dot']);
+    expect(htmlRoot.querySelectorAll('.as-sv-status-mark svg.as-status-mark-svg')).toHaveLength(2);
+    expect(htmlRoot.querySelectorAll('.as-sv-status-dot')).toHaveLength(1);
   });
 });

@@ -299,4 +299,16 @@ describe('catalogue pill lists, composers and notes', () => {
     pill.togglePause();
     expect(shapes('[data-tab="active"]')).toEqual(['hollow']);
   });
+
+  it('sends attached files on Ctrl+Enter without approving an open approval', () => {
+    pill.panel = 'approvals';
+    pill.openItem('approval');
+    (win as unknown as { files: string[] }).files = ['report.pdf'];
+    win.refresh();
+    const box = one<HTMLTextAreaElement>('[data-composer="main"] textarea');
+    expect(one('[data-composer="main"] .send').classList.contains('is-ready')).toBe(true);
+    key(box, 'Enter', { ctrlKey: true });
+    expect(approval.state).toBe('pending');
+    expect(sent).toEqual(['Attached: report.pdf']);
+  });
 });
