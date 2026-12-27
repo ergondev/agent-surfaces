@@ -224,7 +224,13 @@
   box-shadow: inset 1px 0 0 var(--as-border-hairline);
   transition: transform var(--as-pane-slide);
 }
-.workspace-drawer[inert] { transform: translateX(100%); }
+.workspace-drawer[inert] { transform: translateX(100%); display: none; }
+@supports (transition-behavior: allow-discrete) {
+  .workspace-drawer { transition: transform var(--as-pane-slide), display var(--as-pane-slide) allow-discrete; }
+  @starting-style {
+    .workspace-drawer { transform: translateX(100%); }
+  }
+}
 .workspace-panel[data-overlay] > .workspace-drawer { width: 100%; box-shadow: none; }
 .workspace-drawer > :is(div, section), .workspace .board { height: 100%; }
 .workspace .workspace-close { position: absolute; z-index: 3; inset: 7px 7px auto auto; }
@@ -297,7 +303,7 @@
 .side-groups section { margin-block-start: 6px; }
 .side .side-group, .side .side-hosts button { width: 100%; padding-inline: 8px; font-size: var(--as-font-size-xs); }
 .side .side-group { height: 32px; }
-.side-group > span:nth-child(2), .side-hosts .as-mark { margin-inline-end: auto; }
+.side-group > span:nth-child(2) { margin-inline-end: auto; }
 .side .side-row {
   grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
@@ -325,7 +331,7 @@
 @media (prefers-reduced-motion: reduce) {
   .workspace-conversation, .workspace-drawer { transition: none; }
 }
-.side-list { display: grid; gap: 1px; }
+.side-list:not([hidden]) { display: grid; gap: 1px; }
 .side-row {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
@@ -422,6 +428,7 @@ h3.block-text { font-size: calc(var(--as-font-size-lg) * 1.2); font-weight: var(
   .plan-metric { display: grid; align-content: start; gap: 0; }
 }
 @container as-surface (max-width: 599.98px) {
+  .workspace .triage { --out: min(8px, var(--as-space-3)); }
   /* The answers get a line of their own below the words. */
   .finding { grid-template-columns: var(--as-size-target) minmax(0, 1fr); }
   .finding-acts { grid-column: 2; grid-template-columns: 6em minmax(0, 1fr) var(--as-size-target); min-height: var(--as-size-target); margin-inline-start: 0; }
@@ -432,9 +439,6 @@ h3.block-text { font-size: calc(var(--as-font-size-lg) * 1.2); font-weight: var(
   /* The panes stand below each other here. The state of the draft has a line of its own, so a new button never adds one. */
   .editable { --body: 27em; }
   .editable .as-stack > .as-status { flex-basis: 100%; }
-}
-@media (max-width: 700px) {
-  .workspace { --window: clamp(38rem, 100dvh - 8.5rem, 52rem); }
 }
 @media (prefers-reduced-motion: reduce) {
   .typing > i { animation: none; }

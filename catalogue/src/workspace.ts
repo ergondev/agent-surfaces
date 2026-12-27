@@ -102,15 +102,20 @@ export const workspaceButton = (label: string, glyph: string, press: () => void,
 export class ThreadList {
   private query = '';
   private attention = false;
-  private collapsed = new Set<Group>(['Snoozed', 'Settled']);
+  private readonly collapsed = new Set<Group>(['Snoozed', 'Settled']);
+  private readonly searchCollapsed = new Set<Group>();
   private visits: string[] = [];
   private at = -1;
   environment = 'local';
 
   constructor(private readonly redraw: () => void, private readonly pick: (id: string) => void) {}
 
+  private get closed(): Set<Group> {
+    return this.query.trim() ? this.searchCollapsed : this.collapsed;
+  }
+
   private toggle(group: Group): void {
-    if (!this.collapsed.delete(group)) this.collapsed.add(group);
+    if (!this.closed.delete(group)) this.closed.add(group);
     this.redraw();
   }
 
@@ -150,6 +155,7 @@ export class ThreadList {
         h('input', { type: 'search', value: this.query, placeholder: 'Search', 'aria-label': 'Search threads',
           oninput: (event: Event) => {
             this.query = (event.currentTarget as HTMLInputElement).value;
+            this.searchCollapsed.clear();
             this.redraw();
           },
         }),
@@ -170,7 +176,7 @@ export class ThreadList {
         (Object.keys(GROUPS) as Group[]).map((name) => {
           const threads = found.filter((thread) => thread.group === name);
           if (!threads.length) return null;
-          const expanded = !this.collapsed.has(name);
+          const expanded = !this.closed.has(name);
           const id = `threads-${name}`;
           return h('section', { 'data-k': name },
             h('button', { type: 'button', class: 'side-group', 'aria-controls': id, 'aria-expanded': expanded, onclick: () => this.toggle(name) },
@@ -187,8 +193,11 @@ export class ThreadList {
         }, icon('terminal'), host, this.environment === host ? mark('check', 'success') : null)),
       ),
       h('div', { class: 'side-tools' },
-        workspaceButton('Expand all groups', 'chevron-down', () => { this.collapsed.clear(); this.redraw(); }),
-        workspaceButton('Collapse all groups', 'chevron-right', () => { this.collapsed = new Set(Object.keys(GROUPS) as Group[]); this.redraw(); }),
+        workspaceButton('Expand all groups', 'chevron-down', () => { this.closed.clear(); this.redraw(); }),
+        workspaceButton('Collapse all groups', 'chevron-right', () => {
+          for (const group of Object.keys(GROUPS) as Group[]) this.closed.add(group);
+          this.redraw();
+        }),
         workspaceButton('Show settled threads', 'archive', () => {
           this.query = '';
           this.attention = false;

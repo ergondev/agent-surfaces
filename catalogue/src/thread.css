@@ -427,7 +427,7 @@
 .send {
   width: 30px;
   border-radius: 50%;
-  margin: 0 2px;
+  margin: 0 3px;
   background: var(--look-hover);
   color: var(--as-text-muted);
 }
