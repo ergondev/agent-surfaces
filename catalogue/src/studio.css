@@ -606,6 +606,18 @@ body {
 
 /* A phone: the canvas uses the full width of the screen, and a long row of buttons scrolls to the side. */
 @media (max-width: 700px) {
+  .bar .opener { padding-inline: var(--as-space-2); }
+  .bar .opener > span:not(.as-icon), .brand .as-badge, .bar-end .as-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .bar-end { flex: none; }
+  .viewport-bar { gap: var(--as-space-1); }
+  .viewport-presets { gap: 0; }
+  .vp-btn { padding-inline: var(--as-space-1); }
   .page { padding-inline: 0; }
   .page > :not(.canvas, .play, .bench) { margin-inline: var(--as-space-4); }
   .play > :not(.canvas, .bench) { margin-inline: var(--as-space-4); }
@@ -628,6 +640,26 @@ body {
   /* The switch has a line of its own, and the buttons stand together below it. */
   .toolbar > .as-select[data-view='segments']:not(:only-child) { flex-basis: 100%; }
   .toolbar > .as-select[data-view='segments']:only-child { padding-inline: var(--as-space-2); scroll-padding-inline: var(--as-space-4); }
+}
+
+/* The preview and the toolbar share the space below the header on a phone. */
+@media (width < 1180px) {
+  #app:has(.page-studio [data-room="workspace"]:not([data-explicit])) {
+    height: 100dvh;
+    display: grid;
+    grid-template: "bar" auto "main" minmax(0, 1fr) / minmax(0, 1fr);
+  }
+  .page-studio[data-page="workspace"]:has(.room:not([data-explicit])) {
+    height: 100%;
+    grid-template-rows: minmax(0, 1fr);
+    padding-block: var(--as-space-2);
+  }
+  .page-studio > .canvas:has([data-room="workspace"]:not([data-explicit])) {
+    grid-template-rows: auto minmax(0, 1fr);
+    padding-block: var(--as-space-2);
+    gap: var(--as-space-2);
+  }
+  .page-studio [data-room="workspace"]:not([data-explicit]) :is(.stage, .workspace) { height: 100%; }
 }
 
 /* ---------------------------------------------------------------- three panes */

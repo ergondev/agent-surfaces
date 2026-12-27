@@ -4,13 +4,12 @@ import { approvalDocument } from '../approval.js';
 import { PILL_PANELS, type PillPanel } from '../bottom-pill.js';
 import { h } from '../dom.js';
 import { FIRST, history, type Ctx, type Page } from '../page.js';
-import { p } from '../preview/draw.js';
+import { icon, p } from '../preview/draw.js';
 import type { View } from '../view.js';
-import { Board, PRESENCES, THREADS, faces, hereNow, peopleIn, sidePanel, type PresenceName } from '../workspace.js';
+import { Board, PRESENCES, THREADS, ThreadList, faces, hereNow, noteOf, peopleIn, workspaceButton, type PresenceName } from '../workspace.js';
 import { MEASURE_CONTROL, ThreadDemo, measureOf, press } from './messages.js';
 
-const PARTS = { threads: 'Threads', feed: 'Thread', page: 'Help page' } as const;
-type PartName = keyof typeof PARTS;
+type Pane = 'surface' | 'inspector';
 
 const presenceOf = (view: View): PresenceName => (Object.hasOwn(PRESENCES, view.props['presence'] ?? '') ? (view.props['presence'] as PresenceName) : 'co-viewing');
 const threadOf = (view: View): (typeof THREADS)[number] => THREADS.find((thread) => thread.id === view.props['thread']) ?? (THREADS[0] as (typeof THREADS)[number]);
@@ -30,11 +29,15 @@ const free = (block: string, others: Presence[]) =>
 export function workspacePage(): Page {
   let ctx: Ctx | null = null,
     board: Board | null = null,
-    query = '',
-    shown: PartName = 'feed',
+    observed: HTMLElement | null = null,
+    resize: ResizeObserver | null = null,
+    compact = false,
+    sidebar = true,
+    overlay = false,
+    pane: Pane | null = 'surface',
+    focus: string | null = null,
     presence: PresenceName = 'co-viewing',
     thread = THREADS[0] as (typeof THREADS)[number],
-    asks = true,
     pillState: PillPanel = 'collapsed';
   /** The other people, the approval and the surfaces are in the first thread. */
   const main = (): boolean => thread.id === 'uploads';
@@ -46,12 +49,41 @@ export function workspacePage(): Page {
     prepare: (parts, view) => {
       parts.pill.panel = pillOf(view);
     },
-    ask: () => (asks && main() ? demo.parts.ask() : null),
-    approvalState: () => (asks && main() ? demo.parts.approval.state : null),
+    ask: () => (main() ? demo.parts.ask() : null),
+    approvalState: () => (main() ? demo.parts.approval.state : null),
     usePill: true,
-    side: () => (main() ? [hereNow(presence), faces(presence)] : null),
   });
   const set = (name: string, value: string): void => ctx?.go({ props: { ...ctx.view.props, [name]: value } });
+  const makeList = () => new ThreadList(() => ctx?.redraw(), (id) => {
+    if (compact) sidebar = false;
+    if (overlay) pane = null;
+    if (id === 'new' || compact) focus = '[data-composer="main"] textarea';
+    set('thread', id);
+  });
+  let list = makeList();
+  function toggleSidebar(): void {
+    sidebar = !sidebar;
+    focus = sidebar ? '.side-search input' : '[aria-controls="workspace-threads"]';
+    ctx?.redraw();
+  }
+  function toggle(next: Pane): void {
+    pane = pane === next ? null : next;
+    focus = pane ? '.workspace-close' : `[aria-controls="workspace-${next}"]`;
+    ctx?.redraw();
+  }
+  // Measure the actual preview, including a user-resized canvas. Never scale a desktop split onto a phone.
+  function measure(): void {
+    const width = observed?.clientWidth;
+    if (!width) return;
+    const small = width < 700;
+    if (small !== compact) sidebar = !small;
+    const covers = (observed?.querySelector<HTMLElement>('.workspace-panel')?.clientWidth ?? 0) < 380 + 300;
+    if (covers !== overlay) pane = covers ? null : 'surface';
+    if (compact === small && overlay === covers) return;
+    compact = small;
+    overlay = covers;
+    ctx?.redraw();
+  }
 
   return {
     path: 'workspace',
@@ -98,29 +130,68 @@ export function workspacePage(): Page {
     ],
     stage(next) {
       ctx = next;
+      const chosen = threadOf(next.view);
+      const waits = demo.parts.triage.count('decide');
+      const here = presenceOf(next.view);
+      const covered = overlay && pane !== null;
       return h(
         'div',
-        { class: 'workspace as-root', 'data-shown': shown, 'data-k': 'workspace' },
-        h('div', { class: 'workspace-parts', 'data-k': 'parts' }, p('select', { view: 'segments', options: Object.entries(PARTS).map(([id, label]) => ({ id, label })), value: [shown] }, { key: 'parts', scope: 'workspace', on: { change: (ids) => ((shown = (ids as PartName[])[0] ?? 'feed'), next.redraw()) } })),
-        sidePanel({
-          chosen: threadOf(next.view).id,
-          query,
-          presence: presenceOf(next.view),
-          waits: demo.parts.triage.count('decide'),
-          pick: (id) => {
-            shown = 'feed';
-            set('thread', id);
+        { class: 'workspace as-root', 'data-k': 'workspace', 'data-compact': compact, 'data-sidebar': sidebar,
+          onkeydown: (event: KeyboardEvent) => {
+            if (event.key !== 'Escape' || event.defaultPrevented) return;
+            if (compact && sidebar) toggleSidebar();
+            else if (pane && (covered || (event.target as Element).closest('.workspace-drawer'))) toggle(pane);
+            else return;
+            event.preventDefault();
           },
-          search: (text) => {
-            query = text;
-            next.redraw();
-          },
-        }),
-        demo.place(),
-        h('section', { class: 'board', 'data-own': true, 'data-k': 'board', 'data-board': true, 'aria-label': 'Help page, shared' }),
+        },
+        sidebar ? list.draw(chosen.id, waits, toggleSidebar) : null,
+        h('section', {
+          class: 'workspace-panel', 'data-k': 'panel', 'aria-label': 'Thread panel',
+          'data-pane': pane, 'data-overlay': overlay, inert: compact && sidebar,
+        },
+          h('div', { class: 'workspace-conversation', inert: covered },
+            h('header', { class: 'workspace-head' },
+              !sidebar ? workspaceButton('Show threads', 'table', toggleSidebar, { 'aria-controls': 'workspace-threads' }) : null,
+              h('nav', { class: 'workspace-crumbs', 'aria-label': 'Breadcrumbs' },
+                h('span', null, '# uploads'), h('span', { 'aria-hidden': 'true' }, '/'),
+                h('strong', { 'aria-current': 'page', title: chosen.title }, chosen.title),
+              ),
+              h('span', { class: 'workspace-environment' }, list.environment),
+              h('div', { class: 'workspace-actions' },
+                workspaceButton('Surface pane', 'document', () => toggle('surface'), { 'aria-controls': 'workspace-surface', 'aria-expanded': pane === 'surface' }),
+                workspaceButton('Thread inspector', 'info', () => toggle('inspector'), { 'aria-controls': 'workspace-inspector', 'aria-expanded': pane === 'inspector' }),
+              ),
+            ),
+            demo.place(),
+          ),
+          h('aside', { class: 'workspace-drawer', inert: !pane, 'aria-label': 'Thread details' },
+            h('div', { id: 'workspace-surface', hidden: pane === 'inspector' },
+              h('section', { class: 'board', 'data-own': true, 'data-k': 'board', 'data-board': true, 'aria-label': 'Help page, shared' }),
+            ),
+            h('section', { id: 'workspace-inspector', hidden: pane !== 'inspector' },
+              h('header', { class: 'board-head' }, icon('info'), h('strong', null, 'Thread inspector')),
+              h('dl', { class: 'workspace-details' },
+                h('dt', null, 'Thread'), h('dd', null, chosen.title),
+                h('dt', null, 'Status'), h('dd', null, noteOf(chosen, waits)),
+                h('dt', null, 'Environment'), h('dd', null, list.environment),
+                h('dt', null, 'Shared help page'), h('dd', null, here === 'solo' ? 'Only you' : [faces(here), hereNow(here)]),
+              ),
+            ),
+            workspaceButton('Close pane', 'close', () => pane && toggle(pane), { class: 'workspace-button workspace-close' }),
+          ),
+        ),
       );
     },
     after(stage, next) {
+      if (stage !== observed) {
+        resize?.disconnect();
+        observed = stage;
+        resize = new ResizeObserver(measure);
+        resize.observe(stage);
+        const panel = stage.querySelector('.workspace-panel');
+        if (panel) resize.observe(panel);
+      }
       const { view } = next,
         now = presenceOf(view),
         chosen = threadOf(view),
@@ -140,6 +211,10 @@ export function workspacePage(): Page {
         board = new Board(root);
       }
       board?.show(presence);
+      if (focus) {
+        stage.querySelector<HTMLElement>(focus)?.focus({ preventScroll: true });
+        focus = null;
+      }
     },
     below: ({ view }) => {
       const here = peopleIn(presenceOf(view));
@@ -157,8 +232,13 @@ export function workspacePage(): Page {
       board?.stop();
       board = null;
       ctx = null;
-      query = '';
-      shown = 'feed';
+      resize?.disconnect();
+      observed = null;
+      list = makeList();
+      compact = overlay = false;
+      sidebar = true;
+      pane = 'surface';
+      focus = null;
     },
   };
 }
