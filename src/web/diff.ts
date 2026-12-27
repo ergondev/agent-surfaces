@@ -1,10 +1,13 @@
 import { revealBidiControls } from './security.js';
 
-type DiffKind = 'added' | 'removed' | 'header' | 'same';
+export type DiffKind = 'added' | 'removed' | 'header' | 'same';
 
-interface DiffLine {
+export interface DiffLine {
   readonly kind: DiffKind;
   readonly text: string;
+  /** The number of the line in the old file and in the new one. Null when the diff does not tell it. */
+  readonly oldNumber: number | null;
+  readonly newNumber: number | null;
   /** The changed words of the line, as an offset into `text`. */
   changed: readonly [start: number, end: number] | null;
 }
@@ -32,24 +35,8 @@ export function renderDiff(doc: Document, target: HTMLElement, source: string): 
     ) {
       return;
     }
-    const el = doc.createElement('span');
-    el.className = 'as-diff-line';
-    el.setAttribute('data-as-diff', line.kind);
+    const el = createDiffLine(doc, line, text);
     el.setAttribute('data-as-diff-signature', signature);
-    const name = CHANGE_NAMES[line.kind];
-    if (name) {
-      el.setAttribute('role', 'group');
-      el.setAttribute('aria-label', name);
-    }
-    if (line.changed) {
-      const [start, end] = line.changed;
-      const word = doc.createElement('mark');
-      word.className = 'as-diff-word';
-      word.textContent = text.slice(start, end);
-      el.append(text.slice(0, start), word, text.slice(end));
-    } else {
-      el.textContent = text;
-    }
     if (existing) {
       target.replaceChild(el, existing);
     } else {
@@ -61,19 +48,46 @@ export function renderDiff(doc: Document, target: HTMLElement, source: string): 
   }
 }
 
-/** `@@ -4,7 +4,9 @@`: the hunk holds 7 lines of the old file and 9 lines of the new one. */
-const HUNK_RE = /^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@/;
+/** One line of a diff with its changed words marked. `text` is the line, with its line end when another one follows. */
+export function createDiffLine(doc: Document, line: DiffLine, text: string): HTMLElement {
+  const el = doc.createElement('span');
+  el.className = 'as-diff-line';
+  el.setAttribute('data-as-diff', line.kind);
+  const name = CHANGE_NAMES[line.kind];
+  if (name) {
+    el.setAttribute('role', 'group');
+    el.setAttribute('aria-label', name);
+  }
+  if (line.changed) {
+    const [start, end] = line.changed;
+    const word = doc.createElement('mark');
+    word.className = 'as-diff-word';
+    word.textContent = text.slice(start, end);
+    el.append(text.slice(0, start), word, text.slice(end));
+  } else {
+    el.textContent = text;
+  }
+  return el;
+}
 
-function parseDiff(source: string): DiffLine[] {
+/** `@@ -4,7 +4,9 @@`: from line 4, the hunk holds 7 lines of the old file and 9 lines of the new one. */
+const HUNK_RE = /^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/;
+
+export function parseDiff(source: string): DiffLine[] {
   // The lines of the old and of the new file that are still to come in this hunk.
   let oldLines = 0;
   let newLines = 0;
+  // The number of the next line of each file. A header with no numbers gives none.
+  let nextOld: number | null = null;
+  let nextNew: number | null = null;
   const readKind = (raw: string): DiffKind => {
     if (raw.startsWith('@@')) {
       const counts = HUNK_RE.exec(raw);
       // A header with no counts does not tell where the hunk ends.
-      oldLines = counts ? Number(counts[1] ?? 1) : Infinity;
-      newLines = counts ? Number(counts[2] ?? 1) : Infinity;
+      oldLines = counts ? Number(counts[2] ?? 1) : Infinity;
+      newLines = counts ? Number(counts[4] ?? 1) : Infinity;
+      nextOld = counts ? Number(counts[1]) : null;
+      nextNew = counts ? Number(counts[3]) : null;
       return 'header';
     }
     if (raw.startsWith('diff ') || raw.startsWith('index ')) {
@@ -96,7 +110,16 @@ function parseDiff(source: string): DiffLine[] {
   };
   const lines = source
     .split('\n')
-    .map((raw): DiffLine => ({ kind: readKind(raw), text: revealBidiControls(raw), changed: null }));
+    .map((raw): DiffLine => {
+      const isInHunk = oldLines > 0 || newLines > 0;
+      const kind = readKind(raw);
+      const isCounted = isInHunk && kind !== 'header' && !raw.startsWith('\\');
+      const oldNumber = isCounted && kind !== 'added' ? nextOld : null;
+      const newNumber = isCounted && kind !== 'removed' ? nextNew : null;
+      if (oldNumber !== null) nextOld = oldNumber + 1;
+      if (newNumber !== null) nextNew = newNumber + 1;
+      return { kind, text: revealBidiControls(raw), oldNumber, newNumber, changed: null };
+    });
   markChangedWords(lines);
   return lines;
 }
