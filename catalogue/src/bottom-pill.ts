@@ -1,5 +1,5 @@
-// Non-blocking floating Ergon R6 bottom pill docked above the composer.
-// Shows three centered tabs (active, pending, needs you) plus a compact voice toggle.
+// Non-blocking floating bottom pill docked above the composer.
+// Shows three centered tabs (active, pending, needs you); voice toggles from the composer bar.
 // Clicking a tab expands the pill upward over the feed without moving or blocking the composer.
 import type { ApprovalState } from './approval.js';
 import { h, type Child } from './dom.js';
@@ -54,6 +54,7 @@ export class BottomPill {
   paused = false;
   voiceListening = true;
   voiceInserted = false;
+  private hostEl: HTMLElement | null = null;
   private shellEl: HTMLElement | null = null;
   private panelEl: HTMLElement | null = null;
   private morphTimer = 0;
@@ -67,6 +68,23 @@ export class BottomPill {
     },
   ) {}
 
+  /** Binds the live dock container so FLIP animations always query connected DOM nodes across morph redraws. */
+  bindHost(host: HTMLElement): void {
+    this.hostEl = host;
+  }
+
+  private liveShell(): HTMLElement | null {
+    const fromHost = this.hostEl?.isConnected ? this.hostEl.querySelector<HTMLElement>('.as-pill-shell') : null;
+    if (fromHost) return fromHost;
+    return this.shellEl?.isConnected ? this.shellEl : null;
+  }
+
+  private livePanel(): HTMLElement | null {
+    const fromHost = this.hostEl?.isConnected ? this.hostEl.querySelector<HTMLElement>('.as-pill-panel') : null;
+    if (fromHost) return fromHost;
+    return this.panelEl?.isConnected ? this.panelEl : null;
+  }
+
   open(panel: PillPanel): void {
     if (this.panel === panel) return;
     this.transitionTo(panel);
@@ -76,11 +94,20 @@ export class BottomPill {
     this.transitionTo(this.panel === panel ? 'collapsed' : panel);
   }
 
-  /** Animates the pill with the Ergon R6 FLIP width/height morph (open/close) or panel height + row stagger (tab switch). */
+  private collapseAndFocusTab(preferredTab?: PillPanel): void {
+    const returnTab = preferredTab && preferredTab !== 'collapsed' && preferredTab !== 'voice' ? preferredTab : 'active';
+    this.open('collapsed');
+    const shell = this.liveShell();
+    if (!shell) return;
+    const tab = shell.querySelector<HTMLElement>(`[data-tab="${returnTab}"]`) ?? shell.querySelector<HTMLElement>('.as-pill-tab');
+    tab?.focus({ preventScroll: true });
+  }
+
+  /** Animates the pill with a FLIP width/height morph (open/close) or panel height + row stagger (tab switch). */
   private transitionTo(next: PillPanel): void {
     const prev = this.panel;
-    const shell = this.shellEl?.isConnected ? this.shellEl : null;
-    const panelEl = this.panelEl?.isConnected ? this.panelEl : null;
+    const shell = this.liveShell();
+    const panelEl = this.livePanel();
     const calm = quietMotion();
 
     if (!shell || calm) {
@@ -100,7 +127,7 @@ export class BottomPill {
       panelEl.classList.remove('is-swap');
       this.panel = next;
       this.hooks.changed();
-      const currentPanel = this.panelEl?.isConnected ? this.panelEl : panelEl;
+      const currentPanel = this.livePanel() ?? panelEl;
       const toH = currentPanel.getBoundingClientRect().height;
       if (fromH > 0 && toH > 0) {
         currentPanel.style.height = `${fromH}px`;
@@ -123,7 +150,7 @@ export class BottomPill {
     this.panel = next;
     this.hooks.changed();
 
-    const target = this.shellEl?.isConnected ? this.shellEl : shell;
+    const target = this.liveShell() ?? shell;
     const to = target.getBoundingClientRect();
     if (from.width <= 0 || to.width <= 0) return;
 
@@ -133,14 +160,15 @@ export class BottomPill {
     void target.getBoundingClientRect();
     target.style.width = `${to.width}px`;
     target.style.height = `${to.height}px`;
-    if (willOpen && this.panelEl?.isConnected) {
-      this.panelEl.classList.add('is-swap');
+    const activePanel = this.livePanel();
+    if (willOpen && activePanel) {
+      activePanel.classList.add('is-swap');
     }
     this.morphTimer = window.setTimeout(() => {
       target.classList.remove('is-moving');
       target.style.width = '';
       target.style.height = '';
-      this.panelEl?.classList.remove('is-swap');
+      this.livePanel()?.classList.remove('is-swap');
     }, 340);
   }
 
@@ -187,6 +215,10 @@ export class BottomPill {
   }
 
   reset(): void {
+    clearTimeout(this.morphTimer);
+    clearTimeout(this.swapTimer);
+    this.morphTimer = 0;
+    this.swapTimer = 0;
     this.panel = 'collapsed';
     this.questionSelected = QUESTION_CHOICES[0]?.id ?? 'retry-backoff';
     this.questionCustom = '';
@@ -196,12 +228,32 @@ export class BottomPill {
     this.voiceInserted = false;
   }
 
-  /** Renders the floating Ergon R6 bottom pill directly above the composer (non-blocking). */
+  /** Renders the floating bottom pill directly above the composer (non-blocking). */
   draw(approvalEl: HTMLElement | null, approvalState: ApprovalState | null, busy: boolean): HTMLElement {
     const isOpen = this.panel !== 'collapsed';
     const activeCount = busy && !this.paused ? ACTIVE_ROWS.length : 0;
     const pendingCount = PENDING_ROWS.length + (this.paused && busy ? ACTIVE_ROWS.length : 0);
     const needsCount = (approvalState === 'pending' ? 1 : 0) + (this.questionAnswer === null ? 1 : 0);
+    const focusTabId: 'active' | 'pending' | 'needs' =
+      this.panel === 'active' || this.panel === 'pending' || this.panel === 'needs' ? this.panel : 'active';
+
+    const tabOrder: readonly ('active' | 'pending' | 'needs')[] = ['active', 'pending', 'needs'];
+    const onTabKeyDown = (event: Event, id: 'active' | 'pending' | 'needs'): void => {
+      const e = event as KeyboardEvent;
+      const idx = tabOrder.indexOf(id);
+      let nextIdx = -1;
+      if (e.key === 'ArrowRight') nextIdx = (idx + 1) % tabOrder.length;
+      else if (e.key === 'ArrowLeft') nextIdx = (idx - 1 + tabOrder.length) % tabOrder.length;
+      else if (e.key === 'Home') nextIdx = 0;
+      else if (e.key === 'End') nextIdx = tabOrder.length - 1;
+      if (nextIdx < 0) return;
+      e.preventDefault();
+      const nextId = tabOrder[nextIdx];
+      if (!nextId) return;
+      if (this.panel !== 'collapsed') this.open(nextId);
+      const targetTab = this.liveShell()?.querySelector<HTMLElement>(`[data-tab="${nextId}"]`);
+      targetTab?.focus({ preventScroll: true });
+    };
 
     const tab = (id: 'active' | 'pending' | 'needs', count: number, word: string): HTMLElement =>
       h(
@@ -213,8 +265,11 @@ export class BottomPill {
           'data-k': `pill-${id}`,
           'data-tab': id,
           'aria-selected': this.panel === id,
+          'aria-controls': isOpen ? 'as-pill-panel' : null,
+          tabindex: focusTabId === id ? 0 : -1,
           'aria-label': `${count} ${word}`,
           onclick: () => this.toggle(id),
+          onkeydown: (event: Event) => onTabKeyDown(event, id),
         },
         h('i', { class: `as-pill-dot is-${id}`, 'aria-hidden': true }),
         h('b', null, String(count)),
@@ -222,12 +277,23 @@ export class BottomPill {
       );
 
     const panelEl = isOpen
-      ? h('div', { class: 'as-pill-panel', role: 'tabpanel', 'data-k': 'pill-sheet', 'data-panel': this.panel }, this.drawPanel(approvalEl, approvalState, busy))
+      ? h('div', { id: 'as-pill-panel', class: 'as-pill-panel', role: 'tabpanel', 'data-k': 'pill-sheet', 'data-panel': this.panel }, this.drawPanel(approvalEl, approvalState, busy))
       : null;
 
     const shellEl = h(
       'div',
-      { class: `as-pill-shell${isOpen ? ' is-open' : ''}`, 'data-k': 'pill-shell', 'data-panel': this.panel },
+      {
+        class: `as-pill-shell${isOpen ? ' is-open' : ''}`,
+        'data-k': 'pill-shell',
+        'data-panel': this.panel,
+        onkeydown: (event: Event) => {
+          const e = event as KeyboardEvent;
+          if (e.key === 'Escape' && this.panel !== 'collapsed') {
+            e.preventDefault();
+            this.collapseAndFocusTab(this.panel);
+          }
+        },
+      },
       panelEl,
       h(
         'div',
@@ -248,7 +314,7 @@ export class BottomPill {
             'aria-label': 'Collapse status pill',
             title: 'Collapse',
             tabindex: isOpen ? null : -1,
-            onclick: () => this.open('collapsed'),
+            onclick: () => this.collapseAndFocusTab(this.panel),
           },
           icon('chevron-down'),
         ),

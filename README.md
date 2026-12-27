@@ -51,7 +51,7 @@ Run `pnpm tokens:generate` after editing `tokens/` and `pnpm tokens:check` to ve
 
 ## Catalogue
 
-`catalogue/` is a static page that opens with a complete agent UI at its real size: the threads, a live conversation with its composer, and a page that several people share. Findings to triage, a choice, an editable draft and the numbers of a test stand inside the conversation, and an approval stands in the composer. A person can use each of them there, while the agent goes on. After that come the foundations and a reference of all 28 primitives.
+`catalogue/` is a static page that opens with a complete agent UI at its real size: the threads, a live conversation with its composer, and a page that several people share. Findings to triage, a choice, an editable draft and the numbers of a test stand inside the conversation, and an approval stands in the composer. A person can use each of them there, while the agent goes on. After that come the foundations and a reference of all 29 primitives.
 
 The primitives, the approval and the draft are surface documents that run on the core of this package. The triage list and the choice run on its controllers.
 

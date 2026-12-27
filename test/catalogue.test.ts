@@ -743,7 +743,7 @@ describe('the approval in the composer', () => {
     expect(approval.state).toBe('no-permission');
   });
 
-  it('hosts active, pending, needs (approval + question), and voice panels in the floating Ergon bottom pill', () => {
+  it('hosts active, pending, needs (approval + question), and voice panels in the floating bottom pill', () => {
     const wire = new Wire(),
       composed: string[] = [];
     let changes = 0;

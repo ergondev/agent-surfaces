@@ -169,6 +169,7 @@ export class ThreadWindow {
   ) {
     this.scroller.append(this.list);
     root.append(this.head, this.scroller, this.dock);
+    this.options.pill?.bindHost(this.dock);
     this.scroller.addEventListener('scroll', () => {
       const was = this.top,
         now = (this.top = this.scroller.scrollTop),
@@ -185,11 +186,20 @@ export class ThreadWindow {
     // A row that made room softly has its last place now.
     this.list.addEventListener('transitionend', () => this.glide());
     root.addEventListener('keydown', (event) => {
-      // The field took this key already, for example to send a text. And a surface in the feed has its own keys, so a key that a
-      // person presses there never answers the approval in the composer.
-      if (event.defaultPrevented || (event.target instanceof Element && event.target.closest('.part'))) return;
-      const box = this.box(),
-        name = askKey(event, box !== null && box.value !== '');
+      // The field took this key already, for example to send a text. A surface in the feed or any other editable field
+      // (such as the custom answer box inside the pill) keeps its own editing shortcuts and never answers the approval.
+      const target = event.target instanceof Element ? event.target : null;
+      const box = this.box();
+      if (
+        event.defaultPrevented ||
+        target?.closest('.part') ||
+        (target !== null &&
+          target !== box &&
+          target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"])') !== null)
+      ) {
+        return;
+      }
+      const name = askKey(event, box !== null && box.value !== '');
       const button = name && this.dock.querySelector<HTMLElement>(`[data-ask="${name}"]`);
       if (!button) return;
       event.preventDefault();

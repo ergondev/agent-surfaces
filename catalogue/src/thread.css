@@ -252,7 +252,7 @@
   min-width: 1.5rem;
 }
 
-/* Ergon R6 two-row chat input tray: soft fill, no borders, no focus ring, compact bottom action bar. */
+/* Two-row borderless chat input tray: soft fill, compact bottom action bar, focus ring preserved on interactive controls. */
 .composer {
   --here: var(--look-pill);
   position: relative;
@@ -372,7 +372,7 @@
   outline-offset: 2px;
 }
 
-/* ---------------------------------------------------------------- Ergon R6 floating bottom pill (non-blocking, above composer) */
+/* ---------------------------------------------------------------- Floating bottom pill (non-blocking, above composer) */
 
 .as-pill-dock {
   position: relative;
@@ -525,7 +525,8 @@
   .as-pill-shell,
   .as-pill-panel,
   .as-pill-panel.is-swap .as-pill-row,
-  .as-pill-panel.is-swap .as-pill-needs-card {
+  .as-pill-panel.is-swap .as-pill-needs-card,
+  .pill-voice[data-listening] .pill-wave > i {
     transition: none;
     animation: none;
   }
