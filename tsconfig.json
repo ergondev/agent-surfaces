@@ -17,6 +17,6 @@
     "rootDir": ".",
     "noEmit": true
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.ts"],
-  "exclude": ["dist", "node_modules"]
+  "include": ["src/**/*.ts", "test/**/*.ts", "catalogue/**/*.ts", "vitest.config.ts"],
+  "exclude": ["dist", "catalogue/dist", "node_modules"]
 }

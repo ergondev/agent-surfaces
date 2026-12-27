@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img">
+  <title>Agent Surfaces</title>
+  <defs>
+    <linearGradient id="as-spec" x1="5" y1="5" x2="59" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#14C8B4"/>
+      <stop offset="38%" stop-color="#3B9EE8"/>
+      <stop offset="72%" stop-color="#7C5CFF"/>
+      <stop offset="100%" stop-color="#E040A8"/>
+    </linearGradient>
+    <linearGradient id="as-vio" x1="20" y1="16" x2="59" y2="59" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#8B74F5"/>
+      <stop offset="55%" stop-color="#B95CF0"/>
+      <stop offset="100%" stop-color="#E040A8"/>
+    </linearGradient>
+    <mask id="as-hub-cut">
+      <rect width="64" height="64" fill="#FFFFFF"/>
+      <circle cx="32" cy="32" r="10.5" fill="#000000"/>
+    </mask>
+  </defs>
+  <g mask="url(#as-hub-cut)">
+    <rect x="7.5" y="7.5" width="21" height="49" rx="6.5" fill="none" stroke="url(#as-spec)" stroke-width="5"/>
+    <rect x="35.5" y="7.5" width="21" height="21" rx="6" fill="none" stroke="url(#as-vio)" stroke-width="5"/>
+    <rect x="33" y="33" width="26" height="26" rx="7.5" fill="url(#as-vio)"/>
+    <circle cx="18" cy="18" r="4" fill="#14C8B4"/>
+    <circle cx="46" cy="18" r="4" fill="#9D7AF5"/>
+  </g>
+  <circle cx="32" cy="32" r="7.2" fill="none" stroke="url(#as-vio)" stroke-width="3.6"/>
+  <circle cx="32" cy="32" r="2.8" fill="#E040A8"/>
+</svg>

@@ -1,0 +1,868 @@
+/* A thread with a busy agent, at its real size.
+
+   Why the transcript never jumps:
+   - One scroll area holds one list. A message that waits below the live reply is a normal row of that list.
+   - A free zone stands below the live reply. What comes next uses that zone first, so no row has to move.
+   - While the run reads a message, the next reply already has its line below it.
+   - A message that waits and the same message in its turn are one element with one size. Only its ground appears. */
+
+.thread {
+  position: relative;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  /* The page measures `--around`: what stands above and below the window. Where it does not, for example in the guide, a normal page head counts. */
+  height: var(--window, clamp(var(--least, 42rem), 100dvh - var(--around, var(--above, 14rem)), 62rem));
+  overflow: hidden;
+  /* The composer grows up with an approval. The page around the window must not take it as its fixed point, and scroll with it. */
+  overflow-anchor: none;
+  border-radius: var(--as-radius-lg);
+}
+
+.thread-head {
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2) var(--as-space-4);
+  min-height: 3.25rem;
+  padding: var(--as-space-1) var(--as-space-4);
+  box-shadow: 0 1px 0 var(--look-chrome-line);
+}
+.thread-title {
+  overflow: hidden;
+  font-size: var(--as-font-size-md);
+  font-weight: var(--as-font-weight-semibold);
+  line-height: var(--as-line-height-tight);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.thread-head > .as-status {
+  flex: none;
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.thread-side {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--as-space-2);
+  margin-inline-start: auto;
+}
+/* What the other people do, beside their faces. A small panel keeps only the faces. */
+.here-now {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  margin-inline-end: var(--as-space-2);
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  white-space: nowrap;
+}
+
+.thread-scroll {
+  position: relative;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  /* The browser must not correct the position by itself: a jump would then hide from the meter. */
+  overflow-anchor: none;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.thread-scroll:focus-visible {
+  outline-offset: calc(var(--as-focus-width) * -1);
+}
+
+/* One axis for the text, the artefacts and the composer. `--prose` and `--breakout` come from measure.ts. */
+.thread-rows {
+  display: grid;
+  align-content: start;
+  justify-items: center;
+  gap: var(--as-space-5);
+  padding-block: var(--as-space-5) 0;
+}
+.thread-rows > li {
+  width: var(--prose);
+  font-size: var(--as-font-size-md);
+}
+.thread-rows > .part[data-wide] {
+  width: var(--breakout);
+}
+.reply,
+.part {
+  display: grid;
+}
+.reply > * {
+  max-width: none;
+}
+.thread-rows > .part > * {
+  font-size: var(--as-font-size-sm);
+}
+
+/* ---------------------------------------------------------------- one message in the feed */
+
+.msg {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+.bubble {
+  max-width: 88%;
+  padding: var(--as-space-2) var(--as-space-4);
+  border-radius: calc(var(--as-radius-lg) * 1.3);
+  background: var(--look-bubble);
+  box-shadow: var(--look-bubble-edge);
+  font-weight: var(--look-bubble-weight);
+}
+/* It waits: the same place and the same size, with a quieter ground and quieter words. */
+.msg:not([data-state='committed']) > .bubble {
+  background: var(--look-waiting);
+  box-shadow: none;
+  color: var(--as-text-secondary);
+}
+/* The line of the next reply. A message that comes now stands where it stays when that reply starts. One that waited here
+   before makes room softly, and nothing glides back later, because only this state has the transition. */
+.msg[data-state='steering'] + .msg:not([data-state='steering']) {
+  margin-block-start: calc(1lh + var(--as-space-5));
+  transition: margin-block-start var(--as-motion-fast) ease-out;
+}
+.msg-line {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--as-space-2);
+  max-width: 100%;
+  height: 1.5rem;
+  padding-inline: var(--as-space-2);
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  white-space: nowrap;
+}
+.msg-word {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* A small drawing with a target of 44 px around it. */
+.mini {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-sm);
+  cursor: pointer;
+}
+.mini::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--as-size-target) - 1.5rem) / -2) -6px;
+}
+.mini:hover {
+  background: color-mix(in srgb, var(--as-text-muted) 22%, transparent);
+  color: var(--as-text-primary);
+}
+.mini + .mini { margin-inline-start: var(--as-space-2); }
+/* The one action with a word, because no drawing says it. */
+.mini[data-k='steer'] {
+  padding-inline: var(--as-space-2);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+}
+
+/* ---------------------------------------------------------------- the dock: the tray and the composer over the end of the feed */
+
+.thread-dock {
+  position: absolute;
+  z-index: 1;
+  inset: auto 0 0;
+  display: grid;
+  /* The width follows the text size of the feed, so the text in the field stands exactly below the text above it. */
+  grid-template-columns: calc(var(--prose) + var(--as-space-8));
+  justify-content: center;
+  padding: var(--as-space-5) 0 var(--as-space-4);
+  background: linear-gradient(transparent, var(--look-ground) var(--as-space-5));
+  font-size: var(--as-font-size-md);
+  pointer-events: none;
+}
+.thread-dock > * {
+  font-size: var(--as-font-size-sm);
+  pointer-events: auto;
+}
+
+/* Quiet borderless, backgroundless queued/steering rows above the pill and composer. */
+.pending-list {
+  margin-inline: 0;
+  margin-block-end: var(--as-space-2);
+  padding: 0 var(--as-space-2);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+}
+/* It scrolls only when it has more than three rows. */
+.pending-rows[tabindex] {
+  max-height: calc(var(--as-size-target) * 3.4);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+}
+.pending-rows:focus-visible {
+  outline-offset: calc(var(--as-focus-width) * -1);
+}
+.pending-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: var(--as-space-2);
+  min-height: 2rem;
+  padding-block: 2px;
+  color: var(--as-text-muted);
+}
+.pending-row + .pending-row {
+  border-block-start: 0;
+}
+.pending-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--as-text-muted);
+  flex: none;
+}
+.pending-icon[data-tone='danger'] {
+  color: var(--as-tone-danger);
+}
+.pending-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pending-state {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.pending-actions {
+  display: flex;
+  align-items: center;
+  min-width: 1.5rem;
+}
+
+/* Two-row borderless chat input tray: soft fill, compact bottom action bar, focus ring preserved on interactive controls. */
+.composer {
+  --here: var(--look-pill);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 10px 6px 16px;
+  border: 0;
+  border-radius: var(--as-radius-lg);
+  background: var(--look-pill);
+  box-shadow: none;
+  transition: background-color 160ms ease;
+}
+.composer:focus-within {
+  background: var(--look-float);
+  box-shadow: none;
+}
+.composer-line {
+  display: flex;
+  align-items: flex-start;
+  min-width: 0;
+}
+.composer-line > textarea {
+  display: block;
+  width: 100%;
+  min-height: 1.75rem;
+  max-height: 11rem;
+  padding: 2px 6px 2px 0;
+  margin: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--as-text-primary);
+  font: inherit;
+  font-size: var(--as-font-size-md);
+  line-height: 1.5;
+  field-sizing: content;
+  resize: none;
+}
+.composer-line > textarea::placeholder {
+  color: var(--as-text-muted);
+  opacity: 1;
+}
+.composer-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  margin-inline-start: -6px;
+  min-height: 36px;
+}
+.composer-grow {
+  flex: 1 1 auto;
+}
+.composer-icon,
+.way,
+.send {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: transparent;
+  color: var(--as-text-muted);
+  font: inherit;
+  font-size: var(--as-font-size-xs);
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.composer-icon::after,
+.way::after,
+.send::after {
+  content: '';
+  position: absolute;
+  inset: -6px -3px;
+}
+.composer-icon:hover,
+.composer-icon[aria-pressed='true'] {
+  background: var(--look-hover);
+  color: var(--as-text-primary);
+}
+.way {
+  padding: 0 9px;
+  font-weight: var(--as-font-weight-medium);
+  white-space: nowrap;
+}
+.way:hover {
+  background: var(--look-hover);
+  color: var(--as-text-primary);
+}
+.way[aria-pressed='true'] {
+  background: var(--look-chosen);
+  color: var(--as-text-primary);
+}
+.send {
+  width: 30px;
+  border-radius: 50%;
+  margin: 0 2px;
+  background: var(--look-hover);
+  color: var(--as-text-muted);
+}
+.send:hover {
+  color: var(--as-text-primary);
+}
+.send.is-ready {
+  background: var(--as-text-primary);
+  color: var(--as-text-inverse);
+}
+:is(.composer-icon, .way, .send):focus-visible {
+  outline: var(--as-focus-width) solid var(--as-border-focus);
+  outline-offset: 2px;
+}
+
+/* ---------------------------------------------------------------- Floating bottom pill (non-blocking, above composer) */
+
+.as-pill-dock {
+  position: relative;
+  align-self: center;
+  width: 100%;
+  height: 34px;
+  margin-block-end: 14px;
+  pointer-events: none;
+}
+.as-pill-shell {
+  position: absolute;
+  inset-inline-start: 50%;
+  inset-block-end: 0;
+  transform: translateX(-50%);
+  z-index: 4;
+  pointer-events: auto;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  max-width: 100%;
+  overflow: clip;
+  border: 0;
+  border-radius: var(--as-radius-md);
+  background: var(--look-dock-pill);
+  box-shadow: none;
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  transition: width 320ms cubic-bezier(0.3, 0.9, 0.3, 1), height 320ms cubic-bezier(0.3, 0.9, 0.3, 1), background-color 200ms ease, box-shadow 200ms ease;
+}
+.as-pill-shell.is-open {
+  width: min(100%, 28.75rem);
+  background: var(--look-float);
+  box-shadow: 0 10px 28px color-mix(in srgb, #000 32%, transparent);
+}
+.as-pill-head {
+  position: sticky;
+  inset-block-end: 0;
+  z-index: 2;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px;
+  background: inherit;
+}
+.as-pill-tabs {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.as-pill-tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--as-radius-md) - 3px);
+  background: transparent;
+  color: var(--as-text-muted);
+  font: inherit;
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 160ms ease, color 160ms ease;
+}
+.as-pill-tab::after,
+.as-pill-close::after {
+  content: '';
+  position: absolute;
+  inset: -8px 0;
+}
+.as-pill-tab:hover {
+  color: var(--as-text-primary);
+}
+.as-pill-tab[aria-selected='true'] {
+  background: var(--look-chosen);
+  color: var(--as-text-primary);
+}
+.as-pill-tab b {
+  color: var(--as-text-primary);
+  font-weight: var(--as-font-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+.as-pill-dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--as-text-muted);
+}
+.as-pill-dot.is-active {
+  background: var(--as-tone-success);
+}
+.as-pill-dot.is-needs {
+  background: var(--as-tone-warning);
+  border-radius: 2px;
+  transform: rotate(45deg);
+}
+.as-pill-close {
+  position: absolute;
+  inset-inline-end: 3px;
+  inset-block-start: 3px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: calc(var(--as-radius-md) - 3px);
+  background: transparent;
+  color: var(--as-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms ease, background-color 160ms ease, color 160ms ease;
+}
+.as-pill-shell.is-open .as-pill-close {
+  opacity: 1;
+  pointer-events: auto;
+}
+.as-pill-close:hover {
+  background: var(--look-hover);
+  color: var(--as-text-primary);
+}
+.as-pill-panel {
+  flex: none;
+  max-height: min(24rem, 48vh);
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
+  transition: height 280ms cubic-bezier(0.3, 0.9, 0.3, 1);
+}
+.as-pill-panel.is-swap .as-pill-row,
+.as-pill-panel.is-swap .as-pill-needs-card {
+  animation: as-pill-row 260ms cubic-bezier(0.3, 0.9, 0.3, 1) both;
+  animation-delay: calc(var(--i, 0) * 45ms);
+}
+@keyframes as-pill-row {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .as-pill-shell,
+  .as-pill-panel,
+  .as-pill-panel.is-swap .as-pill-row,
+  .as-pill-panel.is-swap .as-pill-needs-card {
+    transition: none;
+    animation: none;
+  }
+}
+.as-pill-body {
+  display: grid;
+  gap: var(--as-space-2);
+  padding: var(--as-space-3);
+}
+.as-pill-body-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--as-space-2);
+}
+.as-pill-body-title {
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-semibold);
+}
+.as-pill-none {
+  padding: var(--as-space-2);
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.as-pill-rows {
+  display: grid;
+  gap: 2px;
+}
+.as-pill-row {
+  display: flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  min-height: 2.75rem;
+  padding: var(--as-space-1) var(--as-space-2);
+  border-radius: var(--as-radius-sm);
+  color: var(--as-text-primary);
+}
+.as-pill-row:hover {
+  background: var(--look-hover);
+}
+.as-pill-ico {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+}
+.as-pill-main {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+}
+.as-pill-main b {
+  font-size: var(--as-font-size-sm);
+  font-weight: var(--as-font-weight-medium);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.as-pill-main span {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.as-pill-bar {
+  flex: none;
+  display: flex;
+  gap: 2px;
+}
+.as-pill-bar i {
+  width: 4px;
+  height: 12px;
+  border-radius: 2px;
+  background: var(--look-hover);
+}
+.as-pill-bar i[data-v='1'] {
+  background: var(--as-border-strong);
+}
+.as-pill-bar.is-active i[data-v='2'] {
+  background: var(--as-tone-success);
+}
+.as-pill-bar i[data-v='3'] {
+  background: var(--as-tone-warning);
+}
+.as-pill-row time {
+  flex: none;
+  min-width: 2.5rem;
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.as-pill-needs {
+  display: grid;
+}
+.as-pill-needs-card + .as-pill-needs-card {
+  border-block-start: 1px solid var(--as-border-hairline);
+}
+.pill-question {
+  display: grid;
+  gap: var(--as-space-2);
+  padding: var(--as-space-3);
+}
+.pill-sheet-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--as-space-2);
+}
+.pill-sheet-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-2);
+  font-size: var(--as-font-size-sm);
+  color: var(--as-text-primary);
+}
+.pill-sheet-meta {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.pill-inline-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  min-height: 1.75rem;
+  padding: 0 var(--as-space-2);
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  cursor: pointer;
+}
+.pill-inline-btn:hover {
+  background: var(--look-hover);
+  color: var(--as-text-primary);
+}
+.pill-choices {
+  display: grid;
+  gap: 2px;
+}
+.pill-choice {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--as-space-2);
+  padding: var(--as-space-2);
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  text-align: start;
+  cursor: pointer;
+}
+.pill-choice:hover {
+  background: var(--look-hover);
+}
+.pill-choice[aria-checked='true'] {
+  background: var(--look-chosen);
+}
+.pill-choice-dot {
+  width: 0.75rem;
+  height: 0.75rem;
+  margin-block-start: 0.25rem;
+  border: 1.5px solid var(--as-text-muted);
+  border-radius: 50%;
+}
+.pill-choice[aria-checked='true'] .pill-choice-dot {
+  border-color: var(--as-accent);
+  background: var(--as-accent);
+  box-shadow: inset 0 0 0 2px var(--look-float);
+}
+.pill-choice-copy {
+  display: grid;
+  gap: 1px;
+}
+.pill-choice-copy > strong {
+  font-size: var(--as-font-size-sm);
+  font-weight: var(--as-font-weight-medium);
+  color: var(--as-text-primary);
+}
+.pill-choice-copy > span {
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.pill-sheet-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-2);
+}
+.pill-custom-input {
+  flex: 1 1 11rem;
+  min-height: 2.1rem;
+  padding: 0 var(--as-space-3);
+  border: 1px solid var(--as-border-hairline);
+  border-radius: var(--as-radius-sm);
+  background: var(--look-field-in);
+  color: var(--as-text-primary);
+  font-size: var(--as-font-size-xs);
+}
+.pill-sheet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-2);
+}
+.pill-sheet-actions .as-button {
+  min-height: 2rem;
+  padding-block: 0;
+  padding-inline: var(--as-space-3);
+}
+.pill-voice-text {
+  padding: var(--as-space-2) var(--as-space-3);
+  border-radius: var(--as-radius-sm);
+  background: var(--look-pill);
+  font-size: var(--as-font-size-sm);
+  line-height: var(--as-line-height-normal);
+}
+.pill-voice-committed {
+  color: var(--as-text-primary);
+}
+.pill-voice-tentative {
+  color: var(--as-text-muted);
+}
+.pill-wave {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 1rem;
+}
+.pill-wave > i {
+  display: block;
+  width: 2px;
+  height: 35%;
+  border-radius: 1px;
+  background: var(--as-accent);
+}
+.pill-voice[data-listening] .pill-wave > i {
+  animation: as-voice-bar 0.9s ease-in-out infinite;
+}
+.pill-wave > i:nth-child(2) { height: 70%; animation-delay: 0.12s; }
+.pill-wave > i:nth-child(3) { height: 100%; animation-delay: 0.24s; }
+.pill-wave > i:nth-child(4) { height: 60%; animation-delay: 0.36s; }
+.pill-wave > i:nth-child(5) { height: 40%; animation-delay: 0.48s; }
+@keyframes as-voice-bar {
+  0%, 100% { transform: scaleY(0.4); }
+  50% { transform: scaleY(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pill-voice[data-listening] .pill-wave > i {
+    animation: none;
+  }
+}
+
+/* ---------------------------------------------------------------- the approval, inside the bottom pill sheet */
+
+.ask {
+  padding: var(--as-space-3) var(--as-space-4);
+}
+.ask > .as-stack {
+  padding-inline-start: var(--look-pending-pad);
+  box-shadow: var(--look-pending-edge);
+}
+.ask .as-text[data-role='heading'] { font-size: var(--as-font-size-md); }
+/* Who asks, and since when. It shares the line of the question. */
+.ask .as-text[data-tone='muted'],
+.ask .as-time { font-size: var(--as-font-size-xs); }
+.ask .as-code pre { max-height: 8rem; overflow: auto; }
+.ask .as-time { color: var(--as-text-muted); }
+.ask kbd {
+  font: inherit;
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-regular);
+  white-space: nowrap;
+}
+.ask .as-button:not([data-kind='primary']) kbd { color: var(--as-text-muted); }
+/* The answer is one quiet line. */
+.ask:not([data-state='pending'], [data-state='no-permission']) { padding-block: var(--as-space-3); }
+
+/* It is there only while the end of the live reply is out of view. It stands beside the composer, so it never covers a word. */
+.thread:not([data-away]) .latest { display: none; }
+.latest {
+  position: absolute;
+  /* `--prose` counts in the text size of the feed. */
+  font-size: var(--as-font-size-md);
+  inset-block-end: calc(var(--as-space-4) + var(--as-space-1));
+  inset-inline-end: calc((100% - var(--prose) - var(--as-space-8)) / 2 - var(--as-space-3) - var(--as-size-target));
+  display: grid;
+  place-items: center;
+  width: var(--as-size-target);
+  height: var(--as-size-target);
+  padding: 0;
+  border: 0;
+  border-radius: var(--as-radius-pill);
+  background: var(--look-float);
+  box-shadow: var(--look-float-edge);
+  cursor: pointer;
+}
+
+/* ---------------------------------------------------------------- a narrow panel, a finger and a TV */
+
+@container as-surface (max-width: 639.98px) {
+  .here-now { display: none; }
+}
+@container as-surface (max-width: 559.98px) {
+  .thread-rows > li { width: var(--prose-narrow); }
+  .thread-rows > .part[data-wide] { width: var(--breakout-narrow); }
+  .thread-dock { grid-template-columns: calc(100cqi - var(--as-space-4)); padding-block-end: var(--as-space-2); }
+  /* The composer has the full width here, so the button stands above its end, where a line of text rarely reaches. */
+  .latest { inset-block-end: calc(100% - var(--as-space-3)); inset-inline-end: var(--as-space-2); }
+  .thread-head { padding-inline: var(--as-space-3); }
+  .ask { padding-inline: var(--as-space-3); }
+  .ask .as-button { padding-inline: var(--as-space-3); }
+  .pending-list { margin-inline: var(--as-space-2); }
+  .as-pill-tab > span { display: none; }
+  .as-pill-bar { display: none; }
+}
+/* No keyboard, no hint. A small panel gives the width to the three answers, and the hint stays in the title of each button. */
+@media (hover: none) {
+  .ask kbd { display: none; }
+}
+@container as-surface (max-width: 459.98px) {
+  .ask kbd { display: none; }
+}
+/* A phone gives the thread nearly all of its screen. */
+@media (max-width: 700px) {
+  .thread { height: var(--window, clamp(35rem, 100dvh - 8.5rem, 48rem)); }
+}
+@media (pointer: coarse) {
+  .composer-line > textarea { font-size: max(1rem, 1em); }
+}
+[data-as-device='tv'] .thread { height: var(--window, 60rem); }
+[data-as-device='tv'] .msg-line { height: 2.75rem; }
+[data-as-device='tv'] .send > span { width: 3.5rem; height: 3.5rem; }
+[data-as-device='tv'] .mini { min-width: 2.25rem; height: 2.25rem; }
