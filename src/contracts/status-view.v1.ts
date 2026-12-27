@@ -931,6 +931,16 @@ function matchesOuterSurfaceId(outerId: unknown, innerId: string): boolean {
   return trimParityWhitespace(outerId) === trimParityWhitespace(innerId);
 }
 
+function matchesEnvelopeSurfaceIds(
+  envelope: Record<string, unknown>,
+  innerId: string,
+): boolean {
+  return (
+    matchesOuterSurfaceId(envelope['surface_id'], innerId) &&
+    matchesOuterSurfaceId(envelope['surfaceId'], innerId)
+  );
+}
+
 /**
  * Deterministic extractor for MCP tool outputs, A2UI message arrays, AG-UI events,
  * or direct `StatusViewSpecV1` objects. Performs zero heuristic sniffing: only accepts
@@ -949,14 +959,16 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
       if (!res.ok) {
         return null;
       }
-      const outerId = input['surface_id'] !== undefined ? input['surface_id'] : input['surfaceId'];
-      if (!matchesOuterSurfaceId(outerId, res.value.surface_id)) {
+      if (!matchesEnvelopeSurfaceIds(input, res.value.surface_id)) {
         return null;
       }
       return res.value;
     }
     const res = validateStatusViewSpecV1(input);
-    return res.ok ? res.value : null;
+    if (!res.ok || !matchesEnvelopeSurfaceIds(input, res.value.surface_id)) {
+      return null;
+    }
+    return res.value;
   }
 
   // 2. MCP structuredContent wrapper or content[].text JSON mirror (strictly type === 'text')
@@ -1009,8 +1021,8 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
           const res = validateStatusViewSpecV1(candidate);
           if (
             res.ok &&
-            matchesOuterSurfaceId(dmu['surfaceId'], res.value.surface_id) &&
-            matchesOuterSurfaceId(contents['surfaceId'], res.value.surface_id)
+            matchesEnvelopeSurfaceIds(dmu, res.value.surface_id) &&
+            matchesEnvelopeSurfaceIds(contents, res.value.surface_id)
           ) {
             return res.value;
           }
@@ -1041,7 +1053,7 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
       const res = validateStatusViewSpecV1(candidate);
       if (
         res.ok &&
-        matchesOuterSurfaceId(val['surfaceId'], res.value.surface_id)
+        matchesEnvelopeSurfaceIds(val, res.value.surface_id)
       ) {
         return res.value;
       }
@@ -1065,7 +1077,7 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
       if (
         res.ok &&
         matchesOuterSurfaceId(surfaceKey, res.value.surface_id) &&
-        matchesOuterSurfaceId(entry['surfaceId'], res.value.surface_id)
+        matchesEnvelopeSurfaceIds(entry, res.value.surface_id)
       ) {
         return res.value;
       }

@@ -37,7 +37,7 @@ export interface StatusViewRendererOptions extends SurfaceImagePolicyOptions {
 
 export interface StatusViewController {
   readonly element: HTMLElement;
-  update(spec: StatusViewSpecV1 | null): void;
+  update(spec: StatusViewSpecV1 | null, nextOptions?: Partial<StatusViewRendererOptions>): void;
   setOptions(options: Partial<StatusViewRendererOptions>): void;
   destroy(): void;
 }
@@ -200,6 +200,7 @@ export function getStatusViewCss(): string {
 .as-sv-metric-delta {
   font-size: 11px;
   color: var(--as-fg-muted, #64748b);
+  overflow-wrap: anywhere;
 }
 .as-sv-section {
   display: flex;
@@ -1204,8 +1205,10 @@ export function createStatusViewRenderer(
   function render(): void {
     const active = doc.activeElement;
     const restoreFocusKey =
-      active instanceof HTMLElement && root.contains(active)
-        ? active.dataset['focusKey'] ?? null
+      active !== null &&
+      typeof active.getAttribute === 'function' &&
+      root.contains(active)
+        ? active.getAttribute('data-focus-key')
         : null;
 
     renderAbort?.abort();
@@ -1324,16 +1327,37 @@ export function createStatusViewRenderer(
     }
 
     if (restoreFocusKey) {
+      const escapedKey =
+        typeof CSS !== 'undefined' && typeof CSS.escape === 'function'
+          ? CSS.escape(restoreFocusKey)
+          : restoreFocusKey.replace(/["\\]/g, '\\$&');
       const target = root.querySelector<HTMLElement>(
-        `[data-focus-key="${CSS.escape ? CSS.escape(restoreFocusKey) : restoreFocusKey.replace(/"/g, '\\"')}"]`,
+        `[data-focus-key="${escapedKey}"]`,
       );
-      target?.focus();
+      if (target && typeof target.focus === 'function') {
+        target.focus();
+      }
+    }
+  }
+
+  function applyOptions(next: Partial<StatusViewRendererOptions>): void {
+    options = {
+      document: doc,
+      ...next,
+    };
+    if (options.theme) {
+      root.setAttribute('data-as-theme', options.theme);
+    } else {
+      root.removeAttribute('data-as-theme');
     }
   }
 
   return {
     element: root,
-    update(spec: StatusViewSpecV1 | null): void {
+    update(spec: StatusViewSpecV1 | null, nextOptions?: Partial<StatusViewRendererOptions>): void {
+      if (nextOptions !== undefined) {
+        applyOptions(nextOptions);
+      }
       if (spec === null) {
         currentSpec = null;
         lastSurfaceId = null;
@@ -1357,15 +1381,7 @@ export function createStatusViewRenderer(
       render();
     },
     setOptions(next: Partial<StatusViewRendererOptions>): void {
-      options = {
-        document: doc,
-        ...next,
-      };
-      if (options.theme) {
-        root.setAttribute('data-as-theme', options.theme);
-      } else {
-        root.removeAttribute('data-as-theme');
-      }
+      applyOptions(next);
       render();
     },
     destroy(): void {

@@ -500,4 +500,120 @@ describe('status-view Web DOM and React renderers', () => {
     expect(withOuterHeader).toContain('Outer Subtitle');
     expect(withOuterHeader).not.toContain('class="as-sv-header"');
   });
+
+  it('applies React spec and image policy atomically across surface switches', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const specWithImages = sampleSpec();
+    const imageFreeSpec: StatusViewSpecV1 = {
+      schema: STATUS_VIEW_SCHEMA_ID,
+      surface_id: 'status-image-free',
+      title: 'Image Free',
+      sections: [],
+    };
+
+    act(() => {
+      root.render(createElement(StatusView, { spec: specWithImages }));
+    });
+    expect(host.querySelectorAll('img')).toHaveLength(0);
+
+    const resolveImageUrl = vi.fn((url: string) => url);
+    act(() => {
+      root.render(
+        createElement(StatusView, {
+          spec: imageFreeSpec,
+          resolveImageUrl,
+        }),
+      );
+    });
+    expect(resolveImageUrl).not.toHaveBeenCalled();
+    expect(host.querySelectorAll('img')).toHaveLength(0);
+
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  });
+
+  it('rejects conflicting surface_id and surfaceId across all envelope wrappers', () => {
+    const spec = sampleSpec();
+
+    // Conflicting snake_case and camelCase on direct envelope
+    expect(
+      extractStatusViewSpecV1({
+        schema: STATUS_VIEW_SCHEMA_ID,
+        surface_id: spec.surface_id,
+        surfaceId: 'conflict-id',
+        spec,
+      }),
+    ).toBeNull();
+
+    // Conflicting camelCase on direct spec
+    expect(
+      extractStatusViewSpecV1({
+        ...spec,
+        surfaceId: 'conflict-id',
+      }),
+    ).toBeNull();
+
+    // Mismatched surface_id inside A2UI dataModelUpdate contents
+    expect(
+      extractStatusViewSpecV1([
+        {
+          dataModelUpdate: {
+            surfaceId: spec.surface_id,
+            path: '/statusView',
+            contents: {
+              schema: STATUS_VIEW_SCHEMA_ID,
+              surface_id: 'wrong-id',
+              spec,
+            },
+          },
+        },
+      ]),
+    ).toBeNull();
+
+    // Mismatched surface_id inside AG-UI CUSTOM value
+    expect(
+      extractStatusViewSpecV1({
+        type: 'CUSTOM',
+        name: AG_UI_RENDER_EVENT_NAME,
+        value: {
+          schema: STATUS_VIEW_SCHEMA_ID,
+          surface_id: 'wrong-id',
+          spec,
+        },
+      }),
+    ).toBeNull();
+
+    // Mismatched surface_id inside AG-UI STATE_SNAPSHOT entry
+    expect(
+      extractStatusViewSpecV1({
+        type: 'STATE_SNAPSHOT',
+        snapshot: {
+          surfaces: {
+            [spec.surface_id]: {
+              schema: STATUS_VIEW_SCHEMA_ID,
+              surface_id: 'wrong-id',
+              spec,
+            },
+          },
+        },
+      }),
+    ).toBeNull();
+  });
+
+  it('renders with an injected document when global HTMLElement is absent', () => {
+    const originalHtmlElement = (globalThis as Record<string, unknown>)['HTMLElement'];
+    try {
+      (globalThis as Record<string, unknown>)['HTMLElement'] = undefined;
+      const controller = createStatusViewRenderer({ document });
+      controller.update(sampleSpec());
+      expect(controller.element.querySelectorAll('.as-sv-section')).toHaveLength(4);
+      controller.destroy();
+    } finally {
+      (globalThis as Record<string, unknown>)['HTMLElement'] = originalHtmlElement;
+    }
+  });
 });

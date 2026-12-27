@@ -64,10 +64,10 @@ export function StatusView(props: StatusViewProps): ReactElement {
       const controller = createStatusViewRenderer(opts);
       container.appendChild(controller.element);
       controllerRef.current = controller;
+      controller.update(spec);
     } else {
-      controllerRef.current.setOptions(opts);
+      controllerRef.current.update(spec, opts);
     }
-    controllerRef.current.update(spec);
   }, [
     spec,
     theme,
