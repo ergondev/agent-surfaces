@@ -81,7 +81,7 @@ export const THREADS: readonly ThreadInfo[] = [
 
 const STATE_MARK = {
   working: () => mark('ring', 'progress'),
-  waiting: () => mark('diamond', 'warning'),
+  waiting: () => mark('warning', 'warning'),
   unseen: () => mark('dot', 'info'),
   quiet: () => mark('hollow', 'neutral'),
 } as const;

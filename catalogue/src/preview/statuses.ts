@@ -1,7 +1,7 @@
 // The closed word list of each status kind. The shape makes a state readable without its colour.
 import type { ToneV1 } from '../../../src/contracts/index.js';
 
-export type StatusShape = 'dot' | 'hollow' | 'half' | 'diamond' | 'check' | 'cross' | 'minus' | 'square' | 'triangle' | 'ring';
+export type StatusShape = 'dot' | 'hollow' | 'half' | 'diamond' | 'check' | 'cross' | 'minus' | 'square' | 'triangle' | 'ring' | 'warning' | 'question';
 export interface StatusMeta {
   readonly tone: ToneV1;
   readonly label: string;
@@ -13,7 +13,7 @@ export const STATUSES: Readonly<Record<string, Readonly<Record<string, StatusMet
     idle: { tone: 'neutral', label: 'Idle', shape: 'hollow' },
     queued: { tone: 'info', label: 'Queued', shape: 'half' },
     working: { tone: 'progress', label: 'Working', shape: 'ring' },
-    waiting: { tone: 'warning', label: 'Waiting', shape: 'diamond' },
+    waiting: { tone: 'warning', label: 'Waiting', shape: 'warning' },
     paused: { tone: 'neutral', label: 'Paused', shape: 'minus' },
     done: { tone: 'success', label: 'Done', shape: 'check' },
     failed: { tone: 'danger', label: 'Failed', shape: 'cross' },
@@ -22,8 +22,8 @@ export const STATUSES: Readonly<Record<string, Readonly<Record<string, StatusMet
   attention: {
     none: { tone: 'neutral', label: 'None', shape: 'hollow' },
     unseen: { tone: 'info', label: 'Unseen', shape: 'dot' },
-    input: { tone: 'warning', label: 'Needs input', shape: 'diamond' },
-    failure: { tone: 'danger', label: 'Failure', shape: 'triangle' },
+    input: { tone: 'warning', label: 'Needs input', shape: 'warning' },
+    failure: { tone: 'danger', label: 'Failure', shape: 'cross' },
   },
   link: {
     connecting: { tone: 'info', label: 'Connecting', shape: 'half' },
@@ -34,7 +34,7 @@ export const STATUSES: Readonly<Record<string, Readonly<Record<string, StatusMet
   },
   tool: {
     drafting: { tone: 'neutral', label: 'Drafting', shape: 'hollow' },
-    awaiting_approval: { tone: 'warning', label: 'Awaiting approval', shape: 'diamond' },
+    awaiting_approval: { tone: 'warning', label: 'Awaiting approval', shape: 'warning' },
     running: { tone: 'progress', label: 'Running', shape: 'ring' },
     succeeded: { tone: 'success', label: 'Succeeded', shape: 'check' },
     failed: { tone: 'danger', label: 'Failed', shape: 'cross' },
@@ -57,7 +57,7 @@ export const STATUSES: Readonly<Record<string, Readonly<Record<string, StatusMet
     failed: { tone: 'danger', label: 'Failed', shape: 'cross' },
   },
   presence: {
-    active: { tone: 'success', label: 'Active', shape: 'dot' },
+    active: { tone: 'success', label: 'Active', shape: 'ring' },
     idle: { tone: 'neutral', label: 'Idle', shape: 'hollow' },
     working: { tone: 'progress', label: 'Working', shape: 'ring' },
     away: { tone: 'warning', label: 'Away', shape: 'minus' },
