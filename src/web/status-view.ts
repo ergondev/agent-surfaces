@@ -13,6 +13,8 @@ import {
   type StatusViewTreeNodeV1,
   type StatusViewTreeSectionV1,
 } from '../contracts/status-view.v1.js';
+import { createStatusMarkSvg } from './status-mark.js';
+import { shapeOfState } from './statuses.js';
 import {
   resolveSafeImageUrl,
   type SurfaceImagePolicyOptions,
@@ -286,6 +288,21 @@ export function getStatusViewCss(): string {
   border-radius: 50%;
   flex: 0 0 auto;
 }
+.as-sv-status-mark {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+.as-sv-status-mark .as-active-arc {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: as-sv-turn 1.4s linear infinite;
+}
+@keyframes as-sv-turn {
+  to { transform: rotate(1turn); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .as-sv-status-mark .as-active-arc { animation: none; }
+}
 .as-sv-icon {
   width: 16px;
   height: 16px;
@@ -507,10 +524,18 @@ function renderStatusPillDom(
   const span = doc.createElement('span');
   span.className = 'as-sv-status';
   span.dataset['tone'] = safeTone(tone);
+  const shape = shapeOfState(value);
   const dot = doc.createElement('span');
-  dot.className = 'as-sv-status-dot';
-  dot.style.background = getToneCssVar(safeTone(tone));
   dot.setAttribute('aria-hidden', 'true');
+  if (shape === 'dot') {
+    dot.className = 'as-sv-status-dot';
+    dot.style.background = getToneCssVar(safeTone(tone));
+  } else {
+    dot.className = 'as-sv-status-mark';
+    dot.dataset['shape'] = shape;
+    dot.style.color = getToneCssVar(safeTone(tone));
+    dot.appendChild(createStatusMarkSvg(doc, shape));
+  }
   const text = doc.createElement('span');
   text.textContent = label && label.trim().length > 0 ? label : value;
   span.appendChild(dot);

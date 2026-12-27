@@ -789,6 +789,12 @@
   flex-shrink: 0;
 }
 
+.as-active-arc {
+  transform-box: view-box;
+  transform-origin: center;
+  animation: as-turn 1.4s linear infinite;
+}
+
 .as-avatar {
   display: inline-flex;
   align-items: center;
@@ -1553,6 +1559,7 @@
     transition-duration: 0ms;
   }
 
+  .as-active-arc,
   .as-button[aria-busy="true"]::before {
     animation: none;
   }
