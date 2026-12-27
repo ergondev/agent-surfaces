@@ -743,17 +743,19 @@ describe('the approval in the composer', () => {
     expect(approval.state).toBe('no-permission');
   });
 
-  it('hosts active, pending, needs (approval + question), and voice panels in the floating bottom pill', () => {
+  it('hosts active, pending, approvals, needs (approval + questions), and voice panels in the floating bottom pill', () => {
     const wire = new Wire(),
       composed: string[] = [];
     let changes = 0;
     const pill = new BottomPill(wire, { changed: () => changes++, compose: (text) => composed.push(text) });
-    expect(PILL_PANELS).toEqual(['collapsed', 'active', 'pending', 'needs', 'voice']);
+    expect(PILL_PANELS).toEqual(['collapsed', 'active', 'pending', 'approvals', 'needs', 'voice']);
     expect(pill.panel).toBe('collapsed');
     pill.toggle('needs');
     expect(pill.panel).toBe('needs');
-    pill.answerQuestion('split-chunks');
-    expect(pill.questionAnswer).toBe('Reduce chunk size to 4 MB on slow links');
+    const question = pill.question('retry-policy');
+    question?.pick('split-chunks');
+    pill.answerQuestion('retry-policy');
+    expect(question?.answer).toBe('Reduce chunk size to 4 MB on slow links');
     expect(wire.lines[0]?.text).toContain('ask_user.answer');
     pill.toggle('active');
     expect(pill.panel).toBe('active');
@@ -767,7 +769,7 @@ describe('the approval in the composer', () => {
     expect(pill.panel).toBe('collapsed');
     expect(changes).toBeGreaterThanOrEqual(6);
     pill.reset();
-    expect([pill.panel, pill.questionAnswer, pill.paused]).toEqual(['collapsed', null, false]);
+    expect([pill.panel, pill.question('retry-policy')?.answer, pill.paused]).toEqual(['collapsed', null, false]);
   });
 });
 

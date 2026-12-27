@@ -61,6 +61,7 @@ export function workspacePage(): Page {
     summary: 'The complete agent UI at its real size. Every surface in the conversation works, so use it like the real one.',
     label: 'review',
     ...history({
+      '0.5.0': 'Needs you and Approvals open as lists. The own answer has the full composer, each selected answer can take a note, and each state has its own sign.',
       '0.4.0': 'De-boxed breakout surfaces with hairline dividers, icon-left queued rows on a distinct surface tone, and unified bottom pill for running status, approvals, questions, and voice.',
       '0.3.0': 'The first page of the catalogue. The findings, the choice, the draft and the numbers stand inside one live conversation.',
       '0.2.0': FIRST,
@@ -70,6 +71,8 @@ export function workspacePage(): Page {
       'The thread is the main surface. Panels beside it sit on a distinct tonal step with a hairline divider, so adjacent surfaces never blend.',
       'Breakout surfaces use crisp hairline dividers and typography rather than heavy padded card boxes.',
       'Approvals, ask_user questions, running status, and voice live in the unified bottom pill integrated with the composer.',
+      'Every tab of the pill opens as a list, also with one thing in it. A person chooses what to open.',
+      'A question mark is a question, a warning sign waits for something, and a turning ring is work that goes on now.',
       'Queued messages appear above the composer on a distinct tonal surface as clean rows with a left queued icon and no heavy wrapper box.',
       'Presence is a face, a soft ground and a name at the cursor. It never moves a row, and it never needs a box.',
       'A small screen shows one part at a time, and each part keeps its state.',

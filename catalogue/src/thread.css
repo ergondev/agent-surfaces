@@ -280,6 +280,9 @@
   width: 100%;
   min-height: 1.75rem;
   max-height: 11rem;
+  overflow: hidden auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--as-border-strong) transparent;
   padding: 2px 6px 2px 0;
   margin: 0;
   border: 0;
@@ -295,6 +298,38 @@
 .composer-line > textarea::placeholder {
   color: var(--as-text-muted);
   opacity: 1;
+}
+/* The own answer in the pill is the same composer on the ground of the pill, with room for two lines from the start. */
+.pill-question .composer {
+  background: var(--look-field-in);
+}
+.pill-question .composer textarea {
+  min-height: 3.25rem;
+  max-height: 8rem;
+  font-size: var(--as-font-size-sm);
+}
+.composer-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--as-space-1);
+  margin-inline-start: -6px;
+}
+.composer-files > li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  max-width: 100%;
+  min-width: 0;
+  padding-inline: var(--as-space-2) 2px;
+  border-radius: var(--as-radius-sm);
+  background: var(--look-hover);
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+}
+.composer-files > li > span:not(.as-icon) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .composer-bar {
   display: flex;
@@ -455,25 +490,13 @@
   background: var(--look-chosen);
   color: var(--as-text-primary);
 }
+.as-pill-tab > :is(.as-mark, .as-icon) {
+  font-size: 0.8125rem;
+}
 .as-pill-tab b {
   color: var(--as-text-primary);
   font-weight: var(--as-font-weight-semibold);
   font-variant-numeric: tabular-nums;
-}
-.as-pill-dot {
-  flex: none;
-  width: 7px;
-  height: 7px;
-  border-radius: 50%;
-  background: var(--as-text-muted);
-}
-.as-pill-dot.is-active {
-  background: var(--as-tone-success);
-}
-.as-pill-dot.is-needs {
-  background: var(--as-tone-warning);
-  border-radius: 2px;
-  transform: rotate(45deg);
 }
 .as-pill-close {
   position: absolute;
@@ -503,15 +526,14 @@
 }
 .as-pill-panel {
   flex: none;
-  max-height: min(24rem, 48vh);
+  max-height: min(30rem, 56vh);
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-width: thin;
   scrollbar-color: var(--as-border-strong) transparent;
   transition: height 280ms cubic-bezier(0.3, 0.9, 0.3, 1);
 }
-.as-pill-panel.is-swap .as-pill-row,
-.as-pill-panel.is-swap .as-pill-needs-card {
+.as-pill-panel.is-swap :is(div.as-pill-row, .as-pill-rows > li, .as-pill-needs-card) {
   animation: as-pill-row 260ms cubic-bezier(0.3, 0.9, 0.3, 1) both;
   animation-delay: calc(var(--i, 0) * 45ms);
 }
@@ -524,8 +546,7 @@
 @media (prefers-reduced-motion: reduce) {
   .as-pill-shell,
   .as-pill-panel,
-  .as-pill-panel.is-swap .as-pill-row,
-  .as-pill-panel.is-swap .as-pill-needs-card {
+  .as-pill-panel.is-swap :is(div.as-pill-row, .as-pill-rows > li, .as-pill-needs-card) {
     transition: none;
     animation: none;
   }
@@ -566,6 +587,29 @@
 }
 .as-pill-row:hover {
   background: var(--look-hover);
+}
+button.as-pill-row {
+  width: 100%;
+  border: 0;
+  background: none;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.as-pill-row > .as-icon {
+  flex: none;
+  color: var(--as-text-muted);
+}
+.as-pill-item-head {
+  position: sticky;
+  inset-block-start: 0;
+  z-index: 1;
+  padding: var(--as-space-2) var(--as-space-2) 0;
+  background: var(--look-float);
+}
+/* The icon list has one chevron for each axis, so the way back turns it. */
+.as-pill-back > .as-icon {
+  rotate: 180deg;
 }
 .as-pill-ico {
   flex: none;
@@ -672,36 +716,137 @@
   display: grid;
   gap: 2px;
 }
+/* A choice is one ground with two controls: the answer, and the note of a selected answer. */
 .pill-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  border-radius: var(--as-radius-sm);
+}
+.pill-choice:hover {
+  background: var(--look-hover);
+}
+.pill-choice[data-picked] {
+  background: var(--look-chosen);
+}
+.pill-choice-pick {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   align-items: start;
   gap: var(--as-space-2);
   padding: var(--as-space-2);
   border: 0;
-  border-radius: var(--as-radius-sm);
+  border-radius: inherit;
   background: none;
   text-align: start;
   cursor: pointer;
 }
-.pill-choice:hover {
-  background: var(--look-hover);
+.pill-choice > .note-button {
+  margin-inline-end: var(--as-space-1);
 }
-.pill-choice[aria-checked='true'] {
-  background: var(--look-chosen);
+.pill-choice > :is(.answer-note, .answer-note-saved) {
+  grid-column: 1 / -1;
+  margin: 0 var(--as-space-2) var(--as-space-2) calc(0.75rem + 2 * var(--as-space-2));
 }
 .pill-choice-dot {
+  display: grid;
+  place-items: center;
   width: 0.75rem;
   height: 0.75rem;
   margin-block-start: 0.25rem;
   border: 1.5px solid var(--as-text-muted);
   border-radius: 50%;
 }
-.pill-choice[aria-checked='true'] .pill-choice-dot {
+[data-mode='multiple'] .pill-choice-dot {
+  border-radius: 3px;
+  font-size: 0.6rem;
+}
+.pill-choice[data-picked] .pill-choice-dot {
   border-color: var(--as-accent);
   background: var(--as-accent);
+  color: var(--as-accent-contrast);
+}
+[data-mode='single'] .pill-choice[data-picked] .pill-choice-dot {
   box-shadow: inset 0 0 0 2px var(--look-float);
 }
+.pill-answered {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--as-space-2);
+  overflow-wrap: anywhere;
+}
+
+/* ---------------------------------------------------------------- the note of a selected answer, in the pill and in the feed */
+
+.note-button {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--as-space-1);
+  min-height: 1.75rem;
+  padding: 0 var(--as-space-2);
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: none;
+  color: var(--as-text-secondary);
+  font: inherit;
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  cursor: pointer;
+}
+.note-button::after {
+  content: '';
+  position: absolute;
+  inset: calc((var(--as-size-target) - 1.75rem) / -2) 0;
+}
+.note-button:is(:hover, [aria-expanded='true']) {
+  background: var(--look-hover);
+  color: var(--as-text-primary);
+}
+.note-button[data-has-note] {
+  color: var(--as-text-primary);
+}
+.note-button[data-has-note] .as-icon path {
+  fill: currentColor;
+}
+.answer-note {
+  display: grid;
+  gap: var(--as-space-1);
+  min-width: 0;
+}
+.answer-note > textarea {
+  display: block;
+  width: 100%;
+  min-height: 3.25rem;
+  max-height: 8rem;
+  padding: var(--as-space-2);
+  border: 0;
+  border-radius: var(--as-radius-sm);
+  background: var(--look-field-in);
+  color: var(--as-text-primary);
+  font: inherit;
+  font-size: var(--as-font-size-sm);
+  line-height: 1.5;
+  overflow: hidden auto;
+  field-sizing: content;
+  resize: none;
+}
+.answer-note-actions {
+  display: flex;
+  gap: var(--as-space-1);
+}
+.answer-note-saved {
+  min-width: 0;
+  padding-inline-start: var(--as-space-2);
+  border-inline-start: 2px solid var(--as-border-strong);
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 .pill-choice-copy {
   display: grid;
   gap: 1px;
@@ -713,22 +858,6 @@
 }
 .pill-choice-copy > span {
   color: var(--as-text-muted);
-  font-size: var(--as-font-size-xs);
-}
-.pill-sheet-foot {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--as-space-2);
-}
-.pill-custom-input {
-  flex: 1 1 11rem;
-  min-height: 2.1rem;
-  padding: 0 var(--as-space-3);
-  border: 1px solid var(--as-border-hairline);
-  border-radius: var(--as-radius-sm);
-  background: var(--look-field-in);
-  color: var(--as-text-primary);
   font-size: var(--as-font-size-xs);
 }
 .pill-sheet-actions {
@@ -768,7 +897,7 @@
   border-radius: 1px;
   background: var(--as-accent);
 }
-.pill-voice[data-listening] .pill-wave > i {
+:is(.pill-voice[data-listening] .pill-wave, .pill-wave.is-live) > i {
   animation: as-voice-bar 0.9s ease-in-out infinite;
 }
 .pill-wave > i:nth-child(2) { height: 70%; animation-delay: 0.12s; }
@@ -780,7 +909,7 @@
   50% { transform: scaleY(1); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pill-voice[data-listening] .pill-wave > i {
+  :is(.pill-voice[data-listening] .pill-wave, .pill-wave.is-live) > i {
     animation: none;
   }
 }
@@ -845,7 +974,8 @@
   .ask { padding-inline: var(--as-space-3); }
   .ask .as-button { padding-inline: var(--as-space-3); }
   .pending-list { margin-inline: var(--as-space-2); }
-  .as-pill-tab > span { display: none; }
+  /* The sign and the number stay. The word goes, and the name of the tab still says it. */
+  .as-pill-tab > span:not(.as-mark, .as-icon) { display: none; }
   .as-pill-bar { display: none; }
 }
 /* No keyboard, no hint. A small panel gives the width to the three answers, and the hint stays in the title of each button. */

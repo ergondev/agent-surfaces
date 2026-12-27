@@ -12,7 +12,7 @@ const sample = (look: LookName): HTMLElement =>
     h(
       'ul',
       { class: 'side-list sample-panel' },
-      ([['Large files stop', true, 'progress', 'ring'], ['Rule for uploads', false, 'warning', 'diamond'], ['Numbers for December', false, 'neutral', 'hollow']] as const).map(([title, chosen, tone, shape]) =>
+      ([['Large files stop', true, 'progress', 'ring'], ['Rule for uploads', false, 'warning', 'warning'], ['Numbers for December', false, 'neutral', 'hollow']] as const).map(([title, chosen, tone, shape]) =>
         h('li', null, h('div', { class: 'side-row', 'aria-current': chosen ? 'true' : null }, mark(shape, tone), h('span', { class: 'side-title' }, title))),
       ),
     ),
@@ -24,16 +24,16 @@ const sample = (look: LookName): HTMLElement =>
       h('div', { class: 'pending-list' }, h('div', { class: 'pending-row' }, h('span', { class: 'pending-icon', title: 'Queued for next turn' }, icon('clock')), h('span', { class: 'pending-text' }, 'Then update the help page.'))),
       h(
         'div',
+        { class: 'sample-pill' },
+        h('span', { class: 'as-status' }, mark('ring', 'success'), h('span', null, 'Active')),
+        h('span', { class: 'as-status' }, mark('warning', 'warning'), h('span', null, 'Needs you')),
+        h('span', { class: 'as-status' }, icon('question', 'info'), h('span', null, 'Question')),
+      ),
+      h(
+        'div',
         { class: 'composer' },
         h('div', { class: 'composer-line' }, h('span', { class: 'sample-field' }, 'Write a follow-up')),
-        h(
-          'div',
-          { class: 'bottom-pill' },
-          h('span', { class: 'pill-seg' }, mark('ring', 'progress'), h('span', null, 'Running')),
-          h('span', { class: 'pill-seg' }, icon('shield'), h('span', null, 'Approval'), h('span', { class: 'pill-dot', 'data-tone': 'warning' })),
-          h('span', { class: 'pill-seg' }, icon('question'), h('span', null, 'Question')),
-          h('span', { class: 'pill-seg', 'data-seg': 'voice' }, icon('microphone'), h('span', null, 'Voice')),
-        ),
+        h('div', { class: 'composer-bar' }, h('span', { class: 'composer-icon' }, icon('attach')), h('span', { class: 'composer-grow' }), h('span', { class: 'composer-icon' }, icon('microphone')), h('span', { class: 'send' }, icon('arrow-up'))),
       ),
     ),
     h('span', { class: 'sr' }, `An example in the direction ${LOOKS[look].label}`),

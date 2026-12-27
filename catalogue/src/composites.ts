@@ -1,6 +1,7 @@
 // Surfaces for the feed: the choice on the controller of the package, what the tools did, the numbers of a test and a picture.
 // The triage list is in triage.ts, the draft in editable.ts, and the approval of the composer in approval.ts.
-import { createChoiceController, type ChoiceController, type ChoiceSurfaceSpecV1 } from '../../src/choice/index.js';
+import { createChoiceController, type ChoiceController, type ChoiceSelectionMode, type ChoiceSurfaceSpecV1 } from '../../src/choice/index.js';
+import { AnswerNotes } from './answer-note.js';
 import { h } from './dom.js';
 import { mark, p } from './preview/draw.js';
 import { documentOf, t } from './preview/live.js';
@@ -32,18 +33,33 @@ export class Choice {
   /** What the person wrote for each version. It stays when the person looks at another one first. */
   private readonly requests = new Map<string, string>();
   private ended = false;
-  private readonly controller: ChoiceController;
+  private controller: ChoiceController;
+  private notes: AnswerNotes;
 
   constructor(
     private readonly wire: Wire,
     private readonly changed: () => void,
   ) {
-    this.controller = createChoiceController({
-      spec: PLANS,
+    [this.controller, this.notes] = this.make('single');
+  }
+
+  /** Starts again, with one answer or with several ones. */
+  load(mode: ChoiceSelectionMode): void {
+    this.revise = null;
+    this.requests.clear();
+    [this.controller, this.notes] = this.make(mode);
+  }
+
+  private make(mode: ChoiceSelectionMode): readonly [ChoiceController, AnswerNotes] {
+    const controller = createChoiceController({
+      spec: { ...PLANS, selection_mode: mode },
       host: {
         dispatch: async (action) => {
           await new Promise((done) => setTimeout(done, 400));
-          if (action.type === 'select_option') this.say('you', `select_option: ${action.options.map((o) => `"${o.label}"`).join(', ')}.${action.note ? ` Note: ${action.note}` : ''}`);
+          if (action.type === 'select_option') {
+            const about = (id: string): string => action.option_notes?.find((entry) => entry.option_id === id)?.note ?? '';
+            this.say('you', `select_option: ${action.options.map((o) => `"${o.label}"${about(o.id) ? ` (note: ${about(o.id)})` : ''}`).join(', ')}.${action.note ? ` Note: ${action.note}` : ''}`);
+          }
           if (action.type === 'request_revision') {
             this.say('you', `request_revision for "${this.label(action.option_id)}": ${action.note}`);
             setTimeout(() => this.say('agent', `Reads the change for "${this.label(action.option_id)}" and makes a new version.`), 700);
@@ -51,8 +67,14 @@ export class Choice {
           return { ok: true, status: 'ok' };
         },
       },
-      onStateChange: () => this.ended || changed(),
+      onStateChange: () => this.ended || this.changed(),
     });
+    const notes = new AnswerNotes(
+      'choice',
+      { get: (id) => controller.getState().optionNotes?.find((entry) => entry.option_id === id)?.note ?? '', set: (id, text) => void controller.setOptionNote(id, text) },
+      () => this.changed(),
+    );
+    return [controller, notes];
   }
 
   /** An answer that comes later changes nothing. */
@@ -86,6 +108,7 @@ export class Choice {
   /** The two buttons of a version, and the request for a change in the same place. */
   private answer(option: Plan, picked: boolean): HTMLElement {
     const { id, label } = option,
+      several = this.controller.selectionMode === 'multiple',
       asks = this.revise === id;
     return h(
       'div',
@@ -93,7 +116,7 @@ export class Choice {
       h(
         'div',
         { class: 'plan-actions', 'data-k': 'actions', 'data-shown': !asks },
-        h('button', { type: 'button', role: 'radio', 'aria-checked': picked, class: 'as-button', 'data-kind': 'normal', 'data-k': 'choose', onclick: () => void this.controller.selectOption(id) }, picked ? mark('check', 'info') : mark('hollow', 'neutral'), h('span', { class: 'plan-pick', 'data-longest': 'Your choice' }, picked ? 'Your choice' : 'Choose')),
+        h('button', { type: 'button', role: several ? 'checkbox' : 'radio', 'aria-checked': picked, class: 'as-button', 'data-kind': 'normal', 'data-k': 'choose', onclick: () => void (several ? this.controller.toggleOption(id) : this.controller.selectOption(id)) }, picked ? mark('check', 'info') : mark('hollow', 'neutral'), h('span', { class: 'plan-pick', 'data-longest': 'Your choice' }, picked ? 'Your choice' : 'Choose')),
         button('ask', 'Ask for a change', () => this.ask(id), { kind: 'quiet' }),
       ),
       h(
@@ -108,9 +131,9 @@ export class Choice {
   draw(): HTMLElement {
     const c = this.controller,
       state = c.getState(),
-      chosen = state.selectedOptionIds[0],
+      chosen = state.selectedOptionIds,
       metrics = PLANS.options[0]?.metrics?.map((metric) => metric.label) ?? [];
-    const done = state.committed === true && state.committedOptionIds?.[0] === chosen;
+    const done = state.committed === true;
     return h(
       'section',
       { class: 'choice', 'aria-label': PLANS.prompt },
@@ -118,9 +141,9 @@ export class Choice {
       h('p', { class: 'as-caption' }, PLANS.description ?? ''),
       h(
         'div',
-        { class: 'choice-grid', role: 'radiogroup', 'aria-label': 'Versions', style: { '--rows': 4 + metrics.length } },
+        { class: 'choice-grid', role: c.selectionMode === 'multiple' ? 'group' : 'radiogroup', 'aria-label': 'Versions', style: { '--rows': 5 + metrics.length } },
         PLANS.options.map((option) => {
-          const picked = option.id === chosen;
+          const picked = chosen.includes(option.id);
           return h(
             'div',
             { class: 'plan', 'data-k': option.id, 'data-picked': picked },
@@ -129,6 +152,7 @@ export class Choice {
             metrics.map((label) => h('div', { class: 'plan-metric', 'data-k': label }, h('span', { class: 'as-caption' }, label), h('span', { class: 'as-strong' }, option.metrics?.find((metric) => metric.label === label)?.value ?? 'Not measured'))),
             h('ul', { class: 'plan-points' }, option.pros?.map((text) => h('li', null, mark('check', 'success'), text)), option.cons?.map((text) => h('li', null, mark('minus', 'neutral'), text))),
             this.answer(option, picked),
+            h('div', { class: 'plan-note', 'data-k': 'note' }, picked ? [this.notes.button(option.id, option.label), this.notes.body(option.id, option.label)] : null),
           );
         }),
       ),
@@ -136,7 +160,7 @@ export class Choice {
         'div',
         { class: 'choice-foot', 'data-k': 'confirm' },
         p('field', { value: state.note ?? '', placeholder: 'Optional' }, { name: 'A note for the agents', grow: true, on: { change: (value) => void c.setNote(String(value)) } }),
-        done ? p('status', { value: 'saved', kind: 'write', text: `Confirmed: ${this.label(chosen ?? '')}` }) : button('confirm', 'Confirm the choice', () => void c.commitSelection(), { kind: 'primary', locked: !chosen }),
+        done ? p('status', { value: 'saved', kind: 'write', text: `Confirmed: ${chosen.map(this.label).join(', ')}` }) : button('confirm', 'Confirm the choice', () => (this.notes.flush(), void c.commitSelection()), { kind: 'primary', locked: chosen.length === 0 }),
       ),
     );
   }

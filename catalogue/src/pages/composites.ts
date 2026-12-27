@@ -102,23 +102,32 @@ const choice = createChoiceController({
 });
 
 await choice.selectOption('server');
+// A note on one selected answer. It works the same with several answers.
+await choice.setOptionNote('server', 'Keep the place for seven days.');
 await choice.setNote('Start with the web client.');
 await choice.commitSelection();`;
 
 function choicePage(): Page {
-  const demo: ThreadDemo = new ThreadDemo('choice', () => choiceStory, { title: () => 'Large files stop on a slow network', start: () => 'choice', usePill: true });
+  const demo: ThreadDemo = new ThreadDemo('choice', () => choiceStory, {
+    title: () => 'Large files stop on a slow network',
+    start: () => 'choice',
+    usePill: true,
+    prepare: ({ choice }, { state }) => choice.load(state === 'multiple' ? 'multiple' : 'single'),
+  });
   return {
     ...base,
     path: 'surfaces/choice',
     title: 'Choice UI',
     summary: 'The versions of several agents, side by side in the conversation, with the same facts in the same rows.',
-    ...history({ '0.3.0': 'The choice stands inside a live thread.', '0.2.0': DIRECTIONS, '0.1.0': FIRST }),
+    ...history({ '0.5.0': 'Each selected answer can take a note of its own, with one answer and with several ones.', '0.3.0': 'The choice stands inside a live thread.', '0.2.0': DIRECTIONS, '0.1.0': FIRST }),
     rules: [
       'Each fact stands in the same row for each version, so a person compares and does not search.',
       'A recommendation is a small mark. It never makes the choice for the person.',
+      'Each selected answer has a small Note button. A note never changes what is selected, and only a selected answer sends it.',
       'A person can ask one agent for a change and leave the other versions as they are. The request opens where its button was, so nothing moves.',
       'A narrow thread puts the versions below each other, with the same facts in one row.',
     ],
+    states: statesOf({ normal: 'One answer', multiple: 'Several answers' }),
     tools: () => [demo.clock(), demo.again()],
     stage: () => demo.place(),
     after: (stage, ctx) => demo.after(stage, ctx),
