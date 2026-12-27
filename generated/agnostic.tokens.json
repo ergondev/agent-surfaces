@@ -1455,7 +1455,7 @@
         },
         "accent.subtle": {
           "type": "color",
-          "value": "#1c3f3a",
+          "value": "#15332f",
           "cssVar": "--as-accent-subtle"
         },
         "action": {
@@ -1719,7 +1719,7 @@
         },
         "accent.subtle": {
           "type": "color",
-          "value": "#1e3a5f",
+          "value": "#193254",
           "cssVar": "--as-accent-subtle"
         },
         "action": {

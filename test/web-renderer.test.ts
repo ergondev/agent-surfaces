@@ -369,4 +369,26 @@ describe('@ergondev/agent-surfaces/web renderer', () => {
     expect(renderer.element.textContent).toContain('Standalone');
     renderer.destroy();
   });
+
+  it('applies, updates, and clears data-as-scheme via SurfaceRenderer options', () => {
+    const renderer = createSurfaceRenderer({ surfaceId: 'scheme-test', scheme: 'ergon' });
+    expect(renderer.element.getAttribute('data-as-scheme')).toBe('ergon');
+
+    renderer.setOptions({ scheme: 't3' });
+    expect(renderer.element.getAttribute('data-as-scheme')).toBe('t3');
+
+    renderer.setOptions({ scheme: 'demo' });
+    expect(renderer.element.getAttribute('data-as-scheme')).toBe('demo');
+
+    renderer.setOptions({ scheme: 'default' });
+    expect(renderer.element.hasAttribute('data-as-scheme')).toBe(false);
+
+    renderer.setOptions({ scheme: 'ergon' });
+    expect(renderer.element.getAttribute('data-as-scheme')).toBe('ergon');
+
+    renderer.setOptions({ scheme: undefined });
+    expect(renderer.element.hasAttribute('data-as-scheme')).toBe(false);
+
+    renderer.destroy();
+  });
 });

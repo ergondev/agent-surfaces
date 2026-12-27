@@ -89,18 +89,48 @@ function parseCssRules(rawCss: string): CssRule[] {
   return rules;
 }
 
-function selectorSpecificity(sel: string, el: MockElement): number {
+function compoundSpecificity(sel: string, el: MockElement): number {
   let sp = 0;
-  const re = /:not\(\[([\w-]+)="([\w-]+)"\]\)|\[([\w-]+)="([\w-]+)"\]|(:root)/g;
+  const re = /:not\(\[([\w-]+)(?:="([\w-]+)")?\]\)|\[([\w-]+)="([\w-]+)"\]|(:root)/g;
   const matches = [...sel.matchAll(re)];
   if (matches.map((m) => m[0]).join('') !== sel) return -1;
   for (const m of matches) {
     sp++;
-    if (m[1] && el.a[m[1]] === m[2]) return -1;
+    if (m[1]) {
+      if (m[2] !== undefined) {
+        if (el.a[m[1]] === m[2]) return -1;
+      } else if (m[1] in el.a) {
+        return -1;
+      }
+    }
     if (m[3] && el.a[m[3]] !== m[4]) return -1;
     if (m[5] && !el.root) return -1;
   }
   return sp;
+}
+
+function selectorSpecificity(sel: string, el: MockElement): number {
+  const parts = sel.trim().split(/\s+/);
+  const last = parts[parts.length - 1];
+  if (!last) return -1;
+  let total = compoundSpecificity(last, el);
+  if (total < 0) return -1;
+  let cur = el.parent;
+  for (let i = parts.length - 2; i >= 0; i--) {
+    const part = parts[i]!;
+    let matched = -1;
+    while (cur) {
+      const sp = compoundSpecificity(part, cur);
+      cur = cur.parent;
+      if (sp >= 0) {
+        matched = sp;
+        break;
+      }
+    }
+    if (matched < 0) return -1;
+    total += matched;
+  }
+  return total;
 }
 
 function resolveRawProp(
@@ -478,10 +508,12 @@ describe('DTCG token source and deterministic multi-platform generator', () => {
 
       const lightSel = `[data-as-scheme="${scheme}"]`;
       const darkSel = `[data-as-scheme="${scheme}"][data-as-theme="dark"]`;
-      const autoSel = `[data-as-scheme="${scheme}"][data-as-theme="auto"]`;
+      const autoSel = `[data-as-scheme="${scheme}"]:not([data-as-theme="light"])`;
+      const descAutoSel = `[data-as-scheme="${scheme}"] [data-as-theme="auto"]:not([data-as-scheme])`;
       expect(css.indexOf(lightSel), `${scheme} light block after base`).toBeGreaterThan(baseDarkIdx);
       expect(css.indexOf(darkSel), `${scheme} dark block after base`).toBeGreaterThan(baseDarkIdx);
       expect(css.indexOf(autoSel), `${scheme} auto block after base`).toBeGreaterThan(baseDarkIdx);
+      expect(css.indexOf(descAutoSel), `${scheme} descendant auto block after base`).toBeGreaterThan(baseDarkIdx);
     }
   });
 
@@ -774,4 +806,100 @@ describe('Automated WCAG 2.1 contrast verification (agnostic skin)', () => {
       });
     });
   }
+
+  it('resolves scheme cascade cleanly across host themes, nested schemes, and theme=auto', () => {
+    const rules = parseCssRules(getAgnosticTokensCss());
+    const DK = ['prefers-color-scheme: dark'];
+    const LT: string[] = [];
+
+    for (const schemeId of ['t3', 'ergon', 'demo'] as const) {
+      const darkTokens = AGNOSTIC_TOKENS.schemes[schemeId].dark;
+      const lightTokens = AGNOSTIC_TOKENS.schemes[schemeId].light;
+
+      // 1. Light OS + dark host + scheme surface with no theme -> full scheme dark (no invisible text).
+      const darkHost: MockElement = { root: true, a: { 'data-as-theme': 'dark' } };
+      const inDarkHost: MockElement = { a: { 'data-as-scheme': schemeId }, parent: darkHost };
+      expect(resolveComputedProp(rules, inDarkHost, '--as-bg-surface', LT)).toBe(darkTokens['bg.surface'].value);
+      expect(resolveComputedProp(rules, inDarkHost, '--as-text-primary', LT)).toBe(darkTokens['text.primary'].value);
+      expect(
+        contrastRatio(
+          resolveComputedProp(rules, inDarkHost, '--as-text-primary', LT)!,
+          resolveComputedProp(rules, inDarkHost, '--as-bg-surface', LT)!,
+        ),
+      ).toBeGreaterThanOrEqual(7.0);
+
+      // 2. Dark OS + light host + scheme surface with no theme -> full scheme light.
+      const lightHost: MockElement = { root: true, a: { 'data-as-theme': 'light' } };
+      const inLightHost: MockElement = { a: { 'data-as-scheme': schemeId }, parent: lightHost };
+      expect(resolveComputedProp(rules, inLightHost, '--as-bg-surface', DK)).toBe(lightTokens['bg.surface'].value);
+      expect(resolveComputedProp(rules, inLightHost, '--as-text-primary', DK)).toBe(lightTokens['text.primary'].value);
+
+      // 3. Dark OS + scheme host + child with data-as-theme="auto" -> stays in host scheme dark.
+      const schemeHost: MockElement = { root: true, a: { 'data-as-scheme': schemeId } };
+      const autoChild: MockElement = { a: { 'data-as-theme': 'auto' }, parent: schemeHost };
+      expect(resolveComputedProp(rules, autoChild, '--as-bg-surface', DK)).toBe(darkTokens['bg.surface'].value);
+      expect(resolveComputedProp(rules, autoChild, '--as-accent', DK)).toBe(darkTokens['accent'].value);
+    }
+
+    // 4. Nested schemes: demo inside ergon (and t3 inside ergon) keep their own full palette regardless of file order.
+    const ergonDarkHost: MockElement = { root: true, a: { 'data-as-scheme': 'ergon', 'data-as-theme': 'dark' } };
+    for (const innerId of ['demo', 't3'] as const) {
+      const innerExplicit: MockElement = { a: { 'data-as-scheme': innerId, 'data-as-theme': 'dark' }, parent: ergonDarkHost };
+      const innerInherited: MockElement = { a: { 'data-as-scheme': innerId }, parent: ergonDarkHost };
+      const expected = AGNOSTIC_TOKENS.schemes[innerId].dark;
+      expect(resolveComputedProp(rules, innerExplicit, '--as-bg-surface', LT)).toBe(expected['bg.surface'].value);
+      expect(resolveComputedProp(rules, innerExplicit, '--as-accent', LT)).toBe(expected['accent'].value);
+      expect(resolveComputedProp(rules, innerInherited, '--as-bg-surface', LT)).toBe(expected['bg.surface'].value);
+      expect(resolveComputedProp(rules, innerInherited, '--as-accent', LT)).toBe(expected['accent'].value);
+    }
+  });
+
+  it('passes WCAG 2.1 AAA text (>= 7:1) and non-text (>= 3:1) across every role for all 3 schemes', () => {
+    for (const schemeId of ['t3', 'ergon', 'demo'] as const) {
+      for (const mode of ['light', 'dark'] as const) {
+        const baseMode = AGNOSTIC_TOKENS.modes[mode] as Record<string, { readonly value: unknown }>;
+        const overlay = AGNOSTIC_TOKENS.schemes[schemeId][mode] as Record<string, { readonly value: unknown }>;
+        const color = (key: string): string => {
+          const val = overlay[key]?.value ?? baseMode[key]?.value;
+          if (typeof val !== 'string') throw new Error(`Missing color ${schemeId}.${mode}.${key}`);
+          return val;
+        };
+        const worstBackdrop = mode === 'light' ? '#000000' : '#ffffff';
+        const opacity = GLASS_OPACITY_LIMITS[mode];
+
+        for (const [primitiveName, states] of Object.entries(SEMANTIC_ROLE_TABLE.primitives)) {
+          for (const [stateName, rawParts] of Object.entries(states)) {
+            const parts = rawParts as Record<string, string>;
+            const rawBg = parts.background ? color(parts.background) : undefined;
+            if (!rawBg) continue;
+            const effectiveBg =
+              'opacity' in parts ? compositeOver(rawBg, worstBackdrop, opacity) : rawBg;
+
+            if (parts.text) {
+              const ratio = contrastRatio(color(parts.text), effectiveBg);
+              expect(
+                ratio,
+                `${schemeId}.${mode} ${primitiveName}.${stateName} text ${parts.text} on ${parts.background} = ${ratio.toFixed(2)}:1`,
+              ).toBeGreaterThanOrEqual(7.0);
+            }
+            if (parts.mark) {
+              const ratio = contrastRatio(color(parts.mark), effectiveBg);
+              expect(
+                ratio,
+                `${schemeId}.${mode} ${primitiveName}.${stateName} mark ${parts.mark} on ${parts.background} = ${ratio.toFixed(2)}:1`,
+              ).toBeGreaterThanOrEqual(3.0);
+            }
+            if (parts.ring) {
+              const ringBg = primitiveName === 'button.primary' ? color('bg.surface') : effectiveBg;
+              const ratio = contrastRatio(color(parts.ring), ringBg);
+              expect(
+                ratio,
+                `${schemeId}.${mode} ${primitiveName}.${stateName} ring ${parts.ring} = ${ratio.toFixed(2)}:1`,
+              ).toBeGreaterThanOrEqual(3.0);
+            }
+          }
+        }
+      }
+    }
+  });
 });

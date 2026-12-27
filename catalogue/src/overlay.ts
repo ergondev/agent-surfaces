@@ -117,12 +117,30 @@ function tokenMap(value: unknown, where: string): TokenMap {
   return out;
 }
 
+/** Merges overlay skins with built-in skins; an overlay with a built-in scheme id replaces that scheme in place. */
+export function mergeSkins(builtIn: readonly Skin[], overlaySkins: readonly Skin[]): readonly Skin[] {
+  const byId = new Map(overlaySkins.map((skin) => [skin.id, skin]));
+  const used = new Set<string>();
+  const merged = builtIn.map((skin) => {
+    const replacement = byId.get(skin.id);
+    if (replacement) {
+      used.add(skin.id);
+      return replacement;
+    }
+    return skin;
+  });
+  for (const skin of overlaySkins) {
+    if (!used.has(skin.id)) merged.push(skin);
+  }
+  return merged;
+}
+
 /** Fails on the first thing that it does not know, so a wrong file never reaches the page. */
 export function parseOverlay(value: unknown): Overlay {
   if (!isRecord(value)) throw new Error('Overlay: the file must hold one object');
   const skins = value['skins'] ?? [];
   if (!Array.isArray(skins)) throw new Error('Overlay: skins must be a list');
-  const seen = new Set(BUILT_IN.map((skin) => skin.id));
+  const seen = new Set<string>([AGNOSTIC.id]);
   const parsed = skins.map((raw: unknown, i): Skin => {
     if (!isRecord(raw)) throw new Error(`Overlay: skins[${i}] must be an object`);
     const id = text(raw['id'], `skins[${i}].id`);

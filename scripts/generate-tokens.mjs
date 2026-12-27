@@ -359,6 +359,11 @@ function loadSchemes(resolver) {
   }
   const schemes = new Map();
   for (const [schemeId, sources] of Object.entries(schemeMod.contexts)) {
+    if (!/^[a-z][a-z0-9-]*$/.test(schemeId)) {
+      throw new Error(
+        `Invalid scheme id "${schemeId}" (must match /^[a-z][a-z0-9-]*$/)`,
+      );
+    }
     if (schemeId === 'agnostic' || !Array.isArray(sources) || sources.length === 0) {
       continue;
     }
@@ -515,28 +520,52 @@ ${decls(tvMap, '  ')}
 ${[...schemesMap.entries()]
   .sort(([a], [b]) => compareCodePoint(a, b))
   .map(([schemeId, { light, dark }]) => {
-    const lightDiff = diffMap(light, lightMap);
-    const darkDiff = diffMap(dark, darkMap);
-    const lightBlock = decls(lightDiff, '  ', { useGlassOverride: true });
-    const darkBlock = decls(darkDiff, '  ', { useGlassOverride: true });
-    const darkMediaBlock = decls(darkDiff, '    ', { useGlassOverride: true });
+    const fullLight = mergeMaps(lightMap, light);
+    const fullDark = mergeMaps(darkMap, dark);
+    const lightBlock = decls(fullLight, '  ', { useGlassOverride: true });
+    const lightMediaBlock = decls(fullLight, '    ', { useGlassOverride: true });
+    const darkBlock = decls(fullDark, '  ', { useGlassOverride: true });
+    const darkMediaBlock = decls(fullDark, '    ', { useGlassOverride: true });
     return `
 [data-as-scheme="${schemeId}"],
-[data-as-scheme="${schemeId}"][data-as-theme="light"],
-[data-as-scheme="${schemeId}"] [data-as-theme="light"] {
-  color-scheme: light;${lightBlock ? `\n${lightBlock}` : ''}
+[data-as-scheme="${schemeId}"] [data-as-theme="auto"]:not([data-as-scheme]) {
+  color-scheme: light;
+${lightBlock}
 }
 
-[data-as-scheme="${schemeId}"][data-as-theme="dark"],
-[data-as-scheme="${schemeId}"] [data-as-theme="dark"] {
-  color-scheme: dark;${darkBlock ? `\n${darkBlock}` : ''}
+[data-as-theme="dark"] [data-as-scheme="${schemeId}"]:not([data-as-theme]) {
+  color-scheme: dark;
+${darkBlock}
+}
+
+[data-as-theme="light"] [data-as-scheme="${schemeId}"]:not([data-as-theme]) {
+  color-scheme: light;
+${lightBlock}
 }
 
 @media (prefers-color-scheme: dark) {
   [data-as-scheme="${schemeId}"]:not([data-as-theme="light"]),
-  [data-as-scheme="${schemeId}"][data-as-theme="auto"] {
-    color-scheme: dark;${darkMediaBlock ? `\n${darkMediaBlock}` : ''}
+  [data-as-scheme="${schemeId}"] [data-as-theme="auto"]:not([data-as-scheme]) {
+    color-scheme: dark;
+${darkMediaBlock}
   }
+
+  [data-as-theme="light"] [data-as-scheme="${schemeId}"]:not([data-as-theme]) {
+    color-scheme: light;
+${lightMediaBlock}
+  }
+}
+
+[data-as-scheme="${schemeId}"][data-as-theme="dark"],
+[data-as-scheme="${schemeId}"] [data-as-theme="dark"]:not([data-as-scheme]) {
+  color-scheme: dark;
+${darkBlock}
+}
+
+[data-as-scheme="${schemeId}"][data-as-theme="light"],
+[data-as-scheme="${schemeId}"] [data-as-theme="light"]:not([data-as-scheme]) {
+  color-scheme: light;
+${lightBlock}
 }`;
   })
   .join('\n')}
