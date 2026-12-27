@@ -1,0 +1,19 @@
+/* The page around the rich parts of a transcript, inside its shadow root. It is as wide as the text column of a chat. */
+:host { display: block; }
+.rich {
+  display: grid;
+  grid-template-columns: minmax(0, 46rem);
+  justify-content: center;
+  gap: var(--as-space-10);
+  padding-block: var(--as-space-2) var(--as-space-6);
+  color: var(--as-text-primary);
+  font: var(--as-font-weight-regular) var(--as-font-size-sm) / var(--as-line-height-normal) var(--as-font-sans);
+}
+.rich :is(h2, p) { margin: 0; font-size: inherit; }
+.rich h2 { font-weight: var(--as-font-weight-medium); }
+.rich-part { display: grid; grid-template-columns: minmax(0, 1fr); }
+.rich-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 var(--as-space-4); }
+.rich-head > div { display: flex; }
+.rich-line { margin-block-end: var(--as-space-2) !important; color: var(--as-text-secondary); }
+.rich-says { min-height: 1lh; color: var(--as-text-muted); font-size: var(--as-font-size-xs); }
+.rich :focus-visible { outline: var(--as-focus-width) solid var(--as-border-focus); outline-offset: calc(-1 * var(--as-focus-width)); }

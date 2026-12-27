@@ -318,7 +318,7 @@ describe('the first page and the list of pages', () => {
 
   it('puts the live surfaces first, then the foundations, and the primitives as one closed line at the end', () => {
     const [live, foundations, reference, ...rest] = at(HOME);
-    expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable text & Markdown', 'Visual directions']);
+    expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Rich transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable text & Markdown', 'Visual directions']);
     expect(names(foundations)).toEqual(['Colour and contrast', 'Typography', 'Space, radius and motion', 'Surface and quiet rules']);
     expect(reference).toEqual({ id: 'reference', title: 'Reference: Primitives', open: false, count: 29, groups: [] });
     expect(rest).toEqual([]);
@@ -351,7 +351,7 @@ describe('the first page and the list of pages', () => {
   it('keeps every address of the last version, and gives each page a chapter and rules', () => {
     const paths = pages.map((page) => page.path);
     expect(new Set(paths).size).toBe(paths.length);
-    expect(paths).toEqual(expect.arrayContaining(['workspace', 'messages/delivery', 'surfaces/thread', 'surfaces/approval', 'surfaces/editable-text', 'surfaces/triage-list', 'surfaces/choice', 'foundations/directions', 'foundations/colour', 'foundations/type', 'foundations/space', 'foundations/surface', 'primitives']));
+    expect(paths).toEqual(expect.arrayContaining(['workspace', 'messages/delivery', 'surfaces/thread', 'surfaces/rich-transcript', 'surfaces/approval', 'surfaces/editable-text', 'surfaces/triage-list', 'surfaces/choice', 'foundations/directions', 'foundations/colour', 'foundations/type', 'foundations/space', 'foundations/surface', 'primitives']));
     for (const page of pages) {
       expect(Object.keys(CHAPTERS), page.path).toContain(page.group);
       expect(page.rules?.length, page.path).toBeGreaterThan(0);

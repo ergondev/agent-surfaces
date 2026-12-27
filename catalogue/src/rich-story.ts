@@ -1,0 +1,122 @@
+// What the page of the rich transcript shows. The live parts are a pure function of the time, so a test and a person who
+// holds the time see the same picture.
+import type { DiffReview, StructuredError, ThinkingStatus, ToolCall, ToolCallTrace } from '../../src/web/index.js';
+
+interface Step extends Omit<ToolCall, 'state' | 'durationMs'> {
+  readonly takes: number;
+}
+
+const STEPS: readonly Step[] = [
+  { id: 'read-queue', label: 'Read', activeLabel: 'Reading', target: 'src/upload/queue.ts', takes: 700, args: { path: 'src/upload/queue.ts', limit: 200 }, output: 'export async function sendPart(part: Part) {\n  const answer = await fetch(part.url, { method: "PUT", body: part.data });\n  return answer.ok;\n}' },
+  { id: 'read-retry', label: 'Read', activeLabel: 'Reading', target: 'src/upload/retry.ts', takes: 500, args: { path: 'src/upload/retry.ts' }, output: 'export const RETRY_LIMIT = 3;' },
+  { id: 'search', label: 'Searched', activeLabel: 'Searching', target: 'sendPart', takes: 1300, args: { query: 'sendPart', include: 'src/**/*.ts' }, output: 'src/upload/queue.ts:1\nsrc/upload/client.ts:18\ntest/upload.test.ts:42' },
+  { id: 'edit', label: 'Edited', activeLabel: 'Editing', target: 'src/upload/queue.ts', takes: 1700, args: { path: 'src/upload/queue.ts', edits: 2 }, output: 'Applied 2 edits.' },
+  { id: 'types', label: 'Checked types', activeLabel: 'Checking types', target: 'pnpm typecheck', takes: 2200, args: { command: 'pnpm typecheck' }, output: '\u001b[32mNo errors\u001b[0m in 214 files' },
+  { id: 'tests', label: 'Ran tests', activeLabel: 'Running tests', target: 'pnpm test upload', takes: 2600, args: { command: 'pnpm test upload', timeout: 60_000 }, output: '\u001b[32m\u2713\u001b[0m test/upload.test.ts (12)\n\u001b[1m12 passed\u001b[0m in 1.9s' },
+];
+
+const PHASES: readonly (readonly [from: number, phase: string])[] = [
+  [0, 'Reading files'],
+  [2400, 'Checking types'],
+  [4400, 'Planning the repair'],
+];
+const THOUGHTS: readonly (readonly [from: number, text: string])[] = [
+  [900, 'The upload sends a file in parts, and a slow network loses some of them.'],
+  [2900, 'A lost part starts the whole file again, because the queue keeps no place.'],
+  [4900, 'The smallest repair keeps the number of the last good part and goes on from there.'],
+];
+const THINKS = 6200;
+
+/** After this time nothing changes. */
+export const STORY_END = Math.max(THINKS, STEPS.reduce((sum, { takes }) => sum + takes, 0));
+
+const last = (list: readonly (readonly [number, string])[], at: number): string => list.filter(([from]) => from <= at).at(-1)?.[1] ?? '';
+
+export function thinkingAt(time: number): ThinkingStatus {
+  return {
+    id: 'thinking',
+    state: time < THINKS ? 'thinking' : 'done',
+    phase: last(PHASES, time),
+    elapsedMs: Math.min(time, THINKS),
+    thoughts: THOUGHTS.filter(([from]) => from <= time).map(([, text]) => text),
+  };
+}
+
+export function traceAt(time: number): ToolCallTrace {
+  const calls: ToolCall[] = [];
+  let start = 0;
+  for (const { takes, output, ...call } of STEPS) {
+    if (time < start) break;
+    const isOver = time >= start + takes;
+    calls.push({ ...call, state: isOver ? 'succeeded' : 'running', durationMs: Math.min(time - start, takes), ...(isOver && output !== undefined ? { output } : {}) });
+    start += takes;
+  }
+  return { id: 'live', calls, live: time < start };
+}
+
+/** A call that needs an answer. The answer stands in the pill, and never here. */
+export const WAITING_TRACE: ToolCallTrace = {
+  id: 'waiting',
+  calls: [
+    { id: 'list', label: 'Listed', target: 'storage/uploads/old', state: 'succeeded', durationMs: 400, output: '14 parts, 82 MB' },
+    { id: 'remove', label: 'Remove old parts', target: 'rm storage/uploads/old/*.part', state: 'awaiting_approval', args: { command: 'rm storage/uploads/old/*.part' } },
+  ],
+};
+
+export const MIXED_TRACE: ToolCallTrace = {
+  id: 'mixed',
+  calls: [
+    { id: 'build', label: 'Built', target: 'pnpm build', state: 'succeeded', durationMs: 8400, output: 'Built in 8.4s' },
+    { id: 'lint', label: 'Checked links', target: 'pnpm links', state: 'failed', durationMs: 65_200, args: { command: 'pnpm links' }, output: '\u001b[31m404\u001b[0m /help/uploads-old' },
+    { id: 'deploy', label: 'Preview', target: 'pnpm preview', state: 'cancelled' },
+  ],
+};
+
+export const REVIEW: DiffReview = {
+  id: 'queue',
+  path: 'src/upload/queue.ts',
+  diff: `diff --git a/src/upload/queue.ts b/src/upload/queue.ts
+--- a/src/upload/queue.ts
++++ b/src/upload/queue.ts
+@@ -8,8 +8,11 @@ export async function sendFile(file: UploadFile)
+   const parts = split(file);
+-  for (const part of parts) {
+-    const answer = await fetch(part.url, { method: 'PUT', body: part.data });
+-    if (!answer.ok) return restart(file);
++  const first = await store.lastGoodPart(file.id);
++  for (const part of parts.slice(first)) {
++    const answer = await fetch(part.url, { method: 'PUT', body: part.data, signal: part.timeout });
++    if (!answer.ok) return resume(file, part.number);
++    await store.keep(file.id, part.number);
++    report(file.id, part.number / parts.length);
+   }
+   return finish(file);
+ }
+@@ -41,5 +44,5 @@ function wait(attempt: number)
+   // A short wait first, and a longer one each time.
+-  const delay = 200 * attempt;
++  const delay = 200 * 2 ** attempt;
+   return new Promise((done) => setTimeout(done, delay));
+ }
+`,
+  findings: [
+    { id: 'zero', severity: 'critical', title: 'A new file has no last good part, so its first part is skipped', detail: 'store.lastGoodPart gives undefined for a new file. Use 0 when there is no value, or the slice starts at the wrong place.', line: 9 },
+    { id: 'limit', severity: 'warning', title: 'The wait has no upper limit', detail: 'After ten attempts one wait takes more than three minutes. A limit of 30 seconds keeps the page honest.', line: 45 },
+    { id: 'name', severity: 'note', title: 'report can run less often for a file with many parts' },
+  ],
+};
+
+export const FAILURE: StructuredError = {
+  id: 'tests-failed',
+  title: 'The upload test stopped: the test storage does not answer',
+  detail: 'Port 9400 refused the connection three times.',
+  exitCode: 1,
+  command: 'pnpm test upload --project integration',
+  stack: `\u001b[31mError: connect ECONNREFUSED 127.0.0.1:9400\u001b[39m
+    at connectStorage \u001b[36m(test/helpers/storage.ts:27:11)\u001b[39m
+    at beforeAll \u001b[36m(test/upload.test.ts:14:3)\u001b[39m
+\u001b[90m    at runHook (node_modules/runner/dist/hooks.js:211:9)
+    at runSuite (node_modules/runner/dist/suite.js:88:5)\u001b[39m
+
+\u001b[33mThe storage container is not running.\u001b[39m Start it with pnpm storage.`,
+};
