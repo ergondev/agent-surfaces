@@ -121,6 +121,8 @@ pub struct VoiceNoteSegmentV1 {
     pub start_ms: f64,
     pub end_ms: f64,
     pub transcript: String,
+    /// Optional safe surface URL or opaque asset lookup key.
+    /// Opaque IDs are host lookup keys and must never be used as raw filesystem paths or `src` URLs.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub audio_ref: Option<String>,
 }
@@ -505,6 +507,11 @@ fn has_uri_scheme(s: &str) -> bool {
         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'-' | b'.'))
 }
 
+/// Validates `audioRef` as either a safe surface URL (when it has a URI scheme)
+/// or an opaque asset lookup key free of ASCII control characters, U+0085/U+FEFF,
+/// backslashes, or path-traversal segments (`..`).
+///
+/// Opaque IDs are host lookup keys and must never be used as raw filesystem paths or `src` URLs.
 fn is_safe_audio_ref(v: &Value) -> bool {
     let Some(s) = v.as_str() else {
         return false;
@@ -512,7 +519,9 @@ fn is_safe_audio_ref(v: &Value) -> bool {
     if !is_non_empty_str(v) {
         return false;
     }
-    if s.chars().any(|c| c.is_ascii_control()) || s.contains('\\') {
+    if s.chars().any(|c| c.is_ascii_control() || matches!(c, '\u{0085}' | '\u{FEFF}'))
+        || s.contains('\\')
+    {
         return false;
     }
     let trimmed = s.trim();

@@ -235,6 +235,7 @@ function inferUntransformedStageSize(
   transform: { zoom: number; rotationDeg: number; scaleX: number; scaleY: number },
   explicitWidth?: number,
   explicitHeight?: number,
+  naturalAspect?: number,
 ): { width: number; height: number } {
   if (
     typeof explicitWidth === 'number' &&
@@ -265,17 +266,28 @@ function inferUntransformedStageSize(
       };
     }
   }
+  // Degenerate 45° (|cos| === |sin|) or non-square synthetic-rect fallback:
+  // use the symmetric average extent and, when known, preserve the natural aspect ratio.
   const denom = absCos + absSin || 1;
+  const avgExtent = (bboxRect.width + bboxRect.height) / 2;
+  if (typeof naturalAspect === 'number' && Number.isFinite(naturalAspect) && naturalAspect > 0) {
+    const scaledSum = (avgExtent * 2) / (transform.zoom * denom);
+    const height = scaledSum / (naturalAspect * absSx + absSy);
+    return {
+      width: height * naturalAspect,
+      height,
+    };
+  }
   return {
-    width: bboxRect.width / (transform.zoom * absSx * denom),
-    height: bboxRect.height / (transform.zoom * absSy * denom),
+    width: avgExtent / (transform.zoom * absSx * denom),
+    height: avgExtent / (transform.zoom * absSy * denom),
   };
 }
 
 /**
  * Convert client viewport coordinates into canonical normalized `[0..1]` image coordinates,
  * inverting the full stage transform (`zoom`, `rotationDeg`, `scaleX`, `scaleY`) about the
- * stage centre and accounting for aspect-ratio letterboxing.
+ * stage centre, compensating for scaled CSS ancestors, and accounting for aspect-ratio letterboxing.
  */
 export function clientToNormalizedPoint(
   clientX: number,
@@ -298,11 +310,19 @@ export function clientToNormalizedPoint(
     return { x: 0, y: 0 };
   }
 
+  const naturalAspect =
+    Number.isFinite(naturalWidth) &&
+    Number.isFinite(naturalHeight) &&
+    naturalWidth > 0 &&
+    naturalHeight > 0
+      ? naturalWidth / naturalHeight
+      : undefined;
   const stageSize = inferUntransformedStageSize(
     viewportRect,
     effectiveTransform,
     options?.stageWidth,
     options?.stageHeight,
+    naturalAspect,
   );
   if (stageSize.width <= 0 || stageSize.height <= 0) {
     return { x: 0, y: 0 };
@@ -310,13 +330,24 @@ export function clientToNormalizedPoint(
 
   // Forward CSS transform order (right-to-left around centre):
   // scale(scaleX, scaleY) -> rotate(rotationDeg) -> scale(zoom)
-  const cx = viewportRect.left + viewportRect.width / 2;
-  const cy = viewportRect.top + viewportRect.height / 2;
-  const dx = (clientX - cx) / effectiveTransform.zoom;
-  const dy = (clientY - cy) / effectiveTransform.zoom;
   const rad = (effectiveTransform.rotationDeg * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
+  const absCos = Math.abs(cos);
+  const absSin = Math.abs(sin);
+  const localScaledW = stageSize.width * Math.abs(effectiveTransform.scaleX);
+  const localScaledH = stageSize.height * Math.abs(effectiveTransform.scaleY);
+  const expectedW = (localScaledW * absCos + localScaledH * absSin) * effectiveTransform.zoom;
+  const expectedH = (localScaledW * absSin + localScaledH * absCos) * effectiveTransform.zoom;
+  const ancestorScaleX =
+    expectedW > 0 && viewportRect.width > 0 ? viewportRect.width / expectedW : 1;
+  const ancestorScaleY =
+    expectedH > 0 && viewportRect.height > 0 ? viewportRect.height / expectedH : 1;
+
+  const cx = viewportRect.left + viewportRect.width / 2;
+  const cy = viewportRect.top + viewportRect.height / 2;
+  const dx = (clientX - cx) / (ancestorScaleX * effectiveTransform.zoom);
+  const dy = (clientY - cy) / (ancestorScaleY * effectiveTransform.zoom);
   const ux = dx * cos + dy * sin;
   const uy = -dx * sin + dy * cos;
   const localX = ux / effectiveTransform.scaleX + stageSize.width / 2;
@@ -577,6 +608,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
 
   const img = doc.createElement('img');
   img.className = 'as-annotator-image';
+  img.setAttribute('referrerpolicy', 'no-referrer');
   img.draggable = false;
 
   const blocked = doc.createElement('div');
@@ -779,6 +811,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     blocked.hidden = true;
     img.hidden = false;
     svg.removeAttribute('aria-hidden');
+    setAttrIfChanged(img, 'referrerpolicy', 'no-referrer');
     setAttrIfChanged(img, 'src', safe);
     setAttrIfChanged(img, 'alt', state.alt ?? 'Annotatable image');
     setAttrIfChanged(img, 'data-as-fit', state.objectFit ?? 'contain');
@@ -1147,6 +1180,7 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     if (activeTool === tool) {
       return;
     }
+    releaseActivePointerCapture();
     activeTool = tool;
     dragStart = null;
     dragCurrent = null;
@@ -1167,6 +1201,9 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
       return;
     }
     if (event.button !== 0) {
+      return;
+    }
+    if (activePointerId !== null && activePointerId !== event.pointerId) {
       return;
     }
     const target = event.target as Element | null;
@@ -1223,6 +1260,9 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     if (destroyed || state.readOnly || !resolvedUrl) {
       return;
     }
+    if (activePointerId !== null && event.pointerId !== activePointerId) {
+      return;
+    }
     if (activeTool === 'rect' && dragStart) {
       dragCurrent = getPointFromPointer(event);
       renderDraftLayer();
@@ -1240,6 +1280,9 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
 
   function handlePointerUp(event: PointerEvent): void {
     if (destroyed || state.readOnly || !resolvedUrl) {
+      return;
+    }
+    if (activePointerId !== null && event.pointerId !== activePointerId) {
       return;
     }
     if (activeTool === 'rect' && dragStart) {
@@ -1273,8 +1316,11 @@ export function createImageAnnotator(initial: ImageAnnotatorOptions): ImageAnnot
     }
   }
 
-  function handlePointerCancel(): void {
+  function handlePointerCancel(event: PointerEvent): void {
     if (destroyed) {
+      return;
+    }
+    if (activePointerId !== null && event.pointerId !== activePointerId) {
       return;
     }
     if (dragStart || freehandPoints.length > 0 || activePointerId !== null) {

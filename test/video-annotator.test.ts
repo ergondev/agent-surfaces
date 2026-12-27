@@ -627,4 +627,130 @@ describe('createVideoAnnotator', () => {
     pauseSpy.mockRestore();
     annotator.destroy();
   });
+
+  it('stops adapter if start() resolves after stop() or destroy() (mo-lwaicn)', async () => {
+    let resolveStart!: () => void;
+    const adapter = {
+      start: vi.fn(() => new Promise<void>((resolve) => { resolveStart = resolve; })),
+      stop: vi.fn(),
+    };
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-stale',
+      durationMs: 10000,
+      voiceAdapter: adapter,
+    });
+
+    const startPromise = annotator.startVoiceDictation();
+    await annotator.stopVoiceDictation();
+    expect(adapter.stop).toHaveBeenCalledTimes(1);
+
+    resolveStart();
+    await startPromise;
+    expect(adapter.stop).toHaveBeenCalledTimes(2);
+    annotator.destroy();
+  });
+
+  it('does not stop a newer dictation session on the same adapter when an older start resolves late (mo-lwaicn N1)', async () => {
+    let resolveFirst!: () => void;
+    let callCount = 0;
+    const adapter = {
+      start: vi.fn(() => {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Promise<void>((resolve) => { resolveFirst = resolve; });
+        }
+        return Promise.resolve();
+      }),
+      stop: vi.fn(),
+    };
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-stale-same-adapter',
+      durationMs: 10000,
+      voiceAdapter: adapter,
+    });
+
+    const firstStart = annotator.startVoiceDictation();
+    await annotator.stopVoiceDictation();
+    expect(adapter.stop).toHaveBeenCalledTimes(1);
+
+    await annotator.startVoiceDictation();
+    resolveFirst();
+    await firstStart;
+    // The stale first start must not call adapter.stop() and kill the active second session.
+    expect(adapter.stop).toHaveBeenCalledTimes(1);
+    annotator.destroy();
+  });
+
+  it('re-clamps voice segments to durationMs at commit time (mo-lwaicn)', () => {
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-clamp',
+      // Duration initially unknown.
+    });
+    annotator.emitVoiceChunk({
+      transcript: 'Late duration',
+      videoTimeMs: 8000,
+      durationMs: 3000,
+    });
+    annotator.update({ durationMs: 5000 });
+    const committed = annotator.commit('direct');
+    expect(committed?.voiceSegments).toEqual([
+      { startMs: 5000, endMs: 5000, transcript: 'Late duration' },
+    ]);
+    annotator.destroy();
+  });
+
+  it('keeps isPlaying false when video.play() rejects and pauses/loads when clearing uri (mo-lwaicn)', async () => {
+    const playStates: boolean[] = [];
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValue(new Error('Autoplay blocked'));
+    const pauseSpy = vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    const loadSpy = vi.spyOn(HTMLMediaElement.prototype, 'load').mockImplementation(() => {});
+
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-play-reject',
+      uri: 'https://cdn.example.com/demo.mp4',
+      imagePolicy: { allowedImageOrigins: ['https://cdn.example.com'] },
+      onPlayStateChange: (p) => playStates.push(p),
+    });
+
+    annotator.play();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(annotator.element.getAttribute('data-as-playing')).toBe('false');
+    expect(playStates[playStates.length - 1]).toBe(false);
+
+    pauseSpy.mockClear();
+    loadSpy.mockClear();
+    annotator.update({ uri: '' });
+    expect(annotator.video.hasAttribute('src')).toBe(false);
+    expect(pauseSpy).toHaveBeenCalledTimes(1);
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+
+    playSpy.mockRestore();
+    pauseSpy.mockRestore();
+    loadSpy.mockRestore();
+    annotator.destroy();
+  });
+
+  it('clears typed note input on mediaId change and redacts invalid URIs to placeholder (mo-lwaicn)', () => {
+    const onDiagnostic = vi.fn();
+    const annotator = createVideoAnnotator({
+      mediaId: 'vid-1',
+      uri: 'http://user:supersecret@:bad-port/video.mp4',
+      onDiagnostic,
+    });
+
+    const diag = onDiagnostic.mock.calls.find((c) => c[0].code === 'unsafe_media_url');
+    expect(diag).toBeDefined();
+    expect(diag![0].message).toContain('[invalid-uri]');
+    expect(diag![0].message).not.toContain('supersecret');
+
+    const input = annotator.element.querySelector('.as-video-note-input') as HTMLInputElement;
+    input.value = 'Draft note';
+    annotator.update({ mediaId: 'vid-2' });
+    expect(input.value).toBe('');
+
+    annotator.destroy();
+  });
 });

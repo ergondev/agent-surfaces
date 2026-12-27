@@ -112,6 +112,18 @@ function parseRuntimeUrl(input: string): ParsedUrlLike | null {
   }
 }
 
+function trimAsciiSpaces(input: string): string {
+  let start = 0;
+  let end = input.length;
+  while (start < end && input.charCodeAt(start) === 0x20) {
+    start += 1;
+  }
+  while (end > start && input.charCodeAt(end - 1) === 0x20) {
+    end -= 1;
+  }
+  return start === 0 && end === input.length ? input : input.slice(start, end);
+}
+
 function parseSafeHttpUrl(url: string): ParsedUrlLike | null {
   if (typeof url !== 'string') {
     return null;
@@ -119,8 +131,14 @@ function parseSafeHttpUrl(url: string): ParsedUrlLike | null {
   if (/[\u0000-\u001f\u007f]/.test(url) || url.includes('\\')) {
     return null;
   }
-  const trimmed = url.trim();
-  if (!trimmed || !WEB_URL_WITH_HOST_RE.test(trimmed)) {
+  const trimmed = trimAsciiSpaces(url);
+  if (!trimmed || EDGE_NON_ASCII_WS_RE.test(trimmed) || !WEB_URL_WITH_HOST_RE.test(trimmed)) {
+    return null;
+  }
+  const afterSlashes = trimmed.slice(trimmed.indexOf('://') + 3);
+  const hostEnd = afterSlashes.search(/[/?#]/);
+  const authority = hostEnd === -1 ? afterSlashes : afterSlashes.slice(0, hostEnd);
+  if (!authority || AUTHORITY_WS_RE.test(authority)) {
     return null;
   }
   const parsed = parseRuntimeUrl(trimmed);
@@ -136,6 +154,9 @@ function parseSafeHttpUrl(url: string): ParsedUrlLike | null {
   return parsed;
 }
 
+const EDGE_NON_ASCII_WS_RE = /^[\s\u0085\uFEFF]|[\s\u0085\uFEFF]$/;
+const AUTHORITY_WS_RE = /[\s\u0085\uFEFF]/;
+
 export function isSafeSurfaceUrl(url: string): boolean {
   if (typeof url !== 'string') {
     return false;
@@ -145,8 +166,8 @@ export function isSafeSurfaceUrl(url: string): boolean {
     return false;
   }
 
-  const trimmed = url.trim();
-  if (!trimmed) {
+  const trimmed = trimAsciiSpaces(url);
+  if (!trimmed || EDGE_NON_ASCII_WS_RE.test(trimmed)) {
     return false;
   }
 
@@ -160,10 +181,17 @@ export function isSafeSurfaceUrl(url: string): boolean {
   }
 
   if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-    return WEB_URL_WITH_HOST_RE.test(trimmed) && parsed.hostname.length > 0;
+    if (!WEB_URL_WITH_HOST_RE.test(trimmed) || parsed.hostname.length === 0) {
+      return false;
+    }
+    const afterSlashes = trimmed.slice(parsed.protocol.length + 2);
+    const hostEnd = afterSlashes.search(/[/?#]/);
+    const authority = hostEnd === -1 ? afterSlashes : afterSlashes.slice(0, hostEnd);
+    return authority.length > 0 && !AUTHORITY_WS_RE.test(authority);
   }
 
-  return trimmed.length > parsed.protocol.length;
+  const rest = trimmed.slice(parsed.protocol.length);
+  return rest.length > 0 && !rest.startsWith('//');
 }
 
 export interface SurfaceImagePolicyOptions {

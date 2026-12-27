@@ -13,6 +13,7 @@ import {
   createMemoryStateStore,
   createSurfaceActionEnvelope,
   isSafeSurfaceUrl,
+  resolveSafeImageUrl,
   type SurfaceActionEnvelopeV1,
   type SurfaceDispatchResultV1,
   type SurfaceHostAdapterV1,
@@ -189,6 +190,29 @@ describe('isSafeSurfaceUrl', () => {
     ]) {
       expect(isSafeSurfaceUrl(ok), ok).toBe(true);
     }
+  });
+
+  it('passes 100% of shared vectors in vectors/url-safety.json (mo-lwaicn)', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { resolve } = await import('node:path');
+    const vectors = JSON.parse(
+      readFileSync(resolve(process.cwd(), 'vectors/url-safety.json'), 'utf8'),
+    ) as Array<{ name: string; url: string; safe: boolean }>;
+    expect(vectors.length).toBeGreaterThan(0);
+    for (const vec of vectors) {
+      expect(isSafeSurfaceUrl(vec.url), `${vec.name}: ${JSON.stringify(vec.url)}`).toBe(vec.safe);
+    }
+  });
+
+  it('trims URL spaces in linear time even with 100,000 internal spaces (mo-lwaicn B1)', () => {
+    const adversarial = `https://example.org/${' '.repeat(100_000)}x`;
+    const started = performance.now();
+    expect(isSafeSurfaceUrl(adversarial)).toBe(true);
+    expect(resolveSafeImageUrl(adversarial, { allowedImageOrigins: ['https://example.org'] })).toBe(
+      `https://example.org/${'%20'.repeat(100_000)}x`,
+    );
+    const elapsedMs = performance.now() - started;
+    expect(elapsedMs).toBeLessThan(250);
   });
 });
 

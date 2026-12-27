@@ -8,6 +8,7 @@ import {
   type PdfDocumentLocationV1,
   type RectShapeV1,
 } from '../contracts/reference-reply.v1.js';
+import { findPlainRange } from './bidi.js';
 import { clearChildren } from './dom.js';
 import { renderSafeMarkdown, type MarkdownRenderOptions } from './markdown.js';
 import { resolveSafeLinkUrl, revealBidiControls, setAttrIfChanged } from './security.js';
@@ -376,7 +377,11 @@ function normalizeRectFromPoints(x1: number, y1: number, x2: number, y2: number)
   };
 }
 
-function readSelectionInElement(el: HTMLElement, doc: Document): {
+function readSelectionInElement(
+  el: HTMLElement,
+  doc: Document,
+  rawText?: string,
+): {
   quote: string;
   startOffset: number;
   endOffset: number;
@@ -389,16 +394,45 @@ function readSelectionInElement(el: HTMLElement, doc: Document): {
   if (!anchorNode || !focusNode || !el.contains(anchorNode) || !el.contains(focusNode)) {
     return null;
   }
+  const fullText = el.textContent ?? '';
+  let drawnStart = -1;
+  let drawnEnd = -1;
+  try {
+    const range = sel.getRangeAt(0);
+    if (el.contains(range.startContainer) && el.contains(range.endContainer)) {
+      const prefixRange = doc.createRange();
+      prefixRange.setStart(el, 0);
+      prefixRange.setEnd(range.startContainer, range.startOffset);
+      const rawStart = prefixRange.toString().length;
+      const selectedRaw = range.toString();
+      const rawEnd = rawStart + selectedRaw.length;
+      const leadingWs = selectedRaw.length - selectedRaw.trimStart().length;
+      const trailingWs = selectedRaw.length - selectedRaw.trimEnd().length;
+      drawnStart = rawStart + leadingWs;
+      drawnEnd = rawEnd - trailingWs;
+    }
+  } catch {
+    // Fall back to string search if Range APIs are unavailable.
+  }
+
   const quote = sel.toString().trim();
   if (!quote) {
     return null;
   }
-  const fullText = el.textContent ?? '';
-  const idx = fullText.indexOf(quote);
-  if (idx === -1) {
-    return { quote, startOffset: 0, endOffset: quote.length };
+  if (drawnStart < 0 || drawnEnd <= drawnStart || drawnEnd > fullText.length) {
+    const idx = fullText.indexOf(quote);
+    if (idx === -1) {
+      return { quote, startOffset: 0, endOffset: quote.length };
+    }
+    drawnStart = idx;
+    drawnEnd = idx + quote.length;
   }
-  return { quote, startOffset: idx, endOffset: idx + quote.length };
+  if (rawText !== undefined && rawText !== fullText) {
+    const mapped = findPlainRange(fullText, rawText, drawnStart, drawnEnd);
+    const plainQuote = rawText.slice(mapped.start, mapped.end).trim() || quote;
+    return { quote: plainQuote, startOffset: mapped.start, endOffset: mapped.end };
+  }
+  return { quote, startOffset: drawnStart, endOffset: drawnEnd };
 }
 
 function buildDocumentAnchor(
@@ -465,6 +499,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
   let pdfRenderSeq = 0;
   let pdfAbort: AbortController | null = null;
   let pdfLastRendered: PdfRenderedPage | null = null;
+  let cancelPdfDrag: (() => void) | null = null;
 
   // DOCX state
   let docxLoadSeq = 0;
@@ -608,7 +643,12 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     if (!safeUri) {
       return false;
     }
-    return pin.anchor.documentKind === currentOptions.source.kind && pin.anchor.uri === safeUri;
+    const normalizedPinUri = resolveSafeLinkUrl(pin.anchor.uri);
+    return (
+      pin.anchor.documentKind === currentOptions.source.kind &&
+      normalizedPinUri !== null &&
+      normalizedPinUri === safeUri
+    );
   };
 
   const validateAndNormalizePins = (rawPins: readonly DocumentPreviewPin[] | undefined): DocumentPreviewPin[] => {
@@ -931,7 +971,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
   let pdfPageContentRef: HTMLElement | null = null;
   let pdfTextLayerRef: HTMLElement | null = null;
 
-  const renderPdfPinOverlays = (): void => {
+  const renderPdfPinOverlays = (pageNumber = pdfCurrentPage): void => {
     if (!pdfOverlayLayerRef) {
       return;
     }
@@ -940,7 +980,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       (pin) =>
         isPinForCurrentDocument(pin) &&
         pin.anchor.location.kind === 'pdf' &&
-        pin.anchor.location.pageNumber === pdfCurrentPage,
+        pin.anchor.location.pageNumber === pageNumber,
     );
 
     for (const pin of pagePins) {
@@ -1012,6 +1052,14 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     pdfPageCount = source.adapter.pageCount;
     const clampedPage = Math.min(maxPages, Math.max(1, Math.trunc(pageNumber)));
     pdfCurrentPage = clampedPage;
+    pdfLastRendered = null;
+    cancelPdfDrag?.();
+    if (pdfTextLayerRef) {
+      clearChildren(pdfTextLayerRef);
+    }
+    if (pdfOverlayLayerRef) {
+      clearChildren(pdfOverlayLayerRef);
+    }
     updatePdfNavControls();
 
     if (pdfPageCount <= 0) {
@@ -1068,7 +1116,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             const spanBtn = doc.createElement('button');
             spanBtn.type = 'button';
             spanBtn.className = 'as-doc-pdf-text-run';
-            spanBtn.textContent = run.text;
+            spanBtn.textContent = revealBidiControls(run.text);
             spanBtn.setAttribute('data-as-start-offset', String(startOffset));
             spanBtn.setAttribute('data-as-end-offset', String(endOffset));
             spanBtn.style.left = `${clamp01(run.x) * 100}%`;
@@ -1082,7 +1130,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
               }
               const loc: PdfDocumentLocationV1 = {
                 kind: 'pdf',
-                pageNumber: pdfCurrentPage,
+                pageNumber: clampedPage,
                 textSpan: { startOffset, endOffset },
               };
               setSelection(
@@ -1093,20 +1141,21 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             pdfTextLayerRef.appendChild(spanBtn);
           }
         } else if (rendered.textContent) {
+          const rawFallbackText = rendered.textContent;
           const fallback = doc.createElement('p');
           fallback.className = 'as-doc-pdf-text-fallback';
-          fallback.textContent = rendered.textContent;
+          fallback.textContent = revealBidiControls(rawFallbackText);
           fallback.addEventListener('mouseup', () => {
             if (!safeUri) {
               return;
             }
-            const sel = readSelectionInElement(fallback, doc);
+            const sel = readSelectionInElement(fallback, doc, rawFallbackText);
             if (!sel) {
               return;
             }
             const loc: PdfDocumentLocationV1 = {
               kind: 'pdf',
-              pageNumber: pdfCurrentPage,
+              pageNumber: clampedPage,
               textSpan: { startOffset: sel.startOffset, endOffset: sel.endOffset },
             };
             setSelection(buildDocumentAnchor('pdf', safeUri, loc, source.title, sel.quote));
@@ -1115,7 +1164,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         }
       }
 
-      renderPdfPinOverlays();
+      renderPdfPinOverlays(clampedPage);
     } catch (err) {
       if (destroyed || seq !== pdfRenderSeq || controller.signal.aborted) {
         return;
@@ -1138,7 +1187,11 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     clearChildren(viewport);
 
     pdfPageCount = source.adapter.pageCount;
-    pdfCurrentPage = Math.min(Math.max(1, pdfPageCount), Math.max(1, source.initialPage ?? 1));
+    const rawInitialPage =
+      typeof source.initialPage === 'number' && Number.isFinite(source.initialPage)
+        ? Math.trunc(source.initialPage)
+        : 1;
+    pdfCurrentPage = Math.min(Math.max(1, pdfPageCount), Math.max(1, rawInitialPage));
 
     const nav = doc.createElement('div');
     nav.className = 'as-doc-pdf-nav';
@@ -1205,7 +1258,12 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     draftBox.className = 'as-doc-pdf-draft-rect';
     draftBox.hidden = true;
 
-    let dragStart: { x: number; y: number } | null = null;
+    let dragStart: { x: number; y: number; pageNumber: number } | null = null;
+    const cancelDrag = (): void => {
+      dragStart = null;
+      draftBox.hidden = true;
+    };
+    cancelPdfDrag = cancelDrag;
     const toNormalized = (ev: PointerEvent): { x: number; y: number } => {
       const rect = stage.getBoundingClientRect();
       const width = rect.width > 0 ? rect.width : (pdfLastRendered?.width || 1);
@@ -1217,14 +1275,15 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
     };
 
     stage.addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) {
+      if (ev.button !== 0 || pdfLastRendered === null) {
         return;
       }
       const target = ev.target as Element | null;
       if (target?.closest('.as-doc-pdf-marker') || target?.closest('.as-doc-pdf-text-run')) {
         return;
       }
-      dragStart = toNormalized(ev);
+      const pt = toNormalized(ev);
+      dragStart = { x: pt.x, y: pt.y, pageNumber: pdfCurrentPage };
       draftBox.hidden = false;
       draftBox.style.left = `${dragStart.x * 100}%`;
       draftBox.style.top = `${dragStart.y * 100}%`;
@@ -1251,26 +1310,23 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       if (!dragStart) {
         return;
       }
+      const start = dragStart;
       const end = toNormalized(ev);
-      const shape = normalizeRectFromPoints(dragStart.x, dragStart.y, end.x, end.y);
-      dragStart = null;
-      draftBox.hidden = true;
-      if (!shape || !safeUri) {
+      const shape = normalizeRectFromPoints(start.x, start.y, end.x, end.y);
+      cancelDrag();
+      if (!shape || !safeUri || pdfLastRendered === null || start.pageNumber !== pdfCurrentPage) {
         return;
       }
       const loc: PdfDocumentLocationV1 = {
         kind: 'pdf',
-        pageNumber: pdfCurrentPage,
+        pageNumber: start.pageNumber,
         shape,
       };
       setSelection(buildDocumentAnchor('pdf', safeUri, loc, source.title));
     };
 
     stage.addEventListener('pointerup', finishDrag);
-    stage.addEventListener('pointercancel', () => {
-      dragStart = null;
-      draftBox.hidden = true;
-    });
+    stage.addEventListener('pointercancel', cancelDrag);
 
     stage.append(pageContent, textLayer, overlayLayer, draftBox);
     viewport.appendChild(stage);
@@ -1315,7 +1371,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
       if (section.title) {
         const heading = doc.createElement('h2');
         heading.className = 'as-text as-text-heading as-doc-docx-heading';
-        heading.textContent = section.title;
+        heading.textContent = revealBidiControls(section.title);
         heading.tabIndex = 0;
         heading.setAttribute('role', 'button');
         const selectSection = (): void => {
@@ -1342,7 +1398,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
           const level = Math.min(4, Math.max(2, block.level));
           const h = doc.createElement(`h${level}`);
           h.className = 'as-text as-text-heading as-doc-docx-heading';
-          h.textContent = block.text;
+          h.textContent = revealBidiControls(block.text);
           h.tabIndex = 0;
           h.setAttribute('role', 'button');
           if (block.id) {
@@ -1374,7 +1430,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
           table.className = 'as-table as-doc-docx-table';
           if (block.caption) {
             const cap = doc.createElement('caption');
-            cap.textContent = block.caption;
+            cap.textContent = revealBidiControls(block.caption);
             table.appendChild(cap);
           }
           if (block.headers && block.headers.length > 0) {
@@ -1382,7 +1438,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             const tr = doc.createElement('tr');
             for (const headerText of block.headers) {
               const th = doc.createElement('th');
-              th.textContent = headerText;
+              th.textContent = revealBidiControls(headerText);
               tr.appendChild(th);
             }
             thead.appendChild(tr);
@@ -1393,7 +1449,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
             const tr = doc.createElement('tr');
             for (const cellText of row) {
               const td = doc.createElement('td');
-              td.textContent = cellText;
+              td.textContent = revealBidiControls(cellText);
               tr.appendChild(td);
             }
             tbody.appendChild(tr);
@@ -1414,7 +1470,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         p.setAttribute('data-as-docx-paragraph-index', String(pIdx));
         p.setAttribute('role', 'button');
         p.tabIndex = 0;
-        p.textContent = block.text;
+        p.textContent = revealBidiControls(block.text);
         if (pinnedKeys.has(`${section.id}:${pIdx}`)) {
           p.setAttribute('data-as-doc-pinned', 'true');
         }
@@ -1423,7 +1479,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
           if (!safeUri) {
             return;
           }
-          const textSel = readSelectionInElement(p, doc);
+          const textSel = readSelectionInElement(p, doc, block.text);
           const loc: {
             kind: 'docx';
             sectionId: string;
@@ -1706,7 +1762,7 @@ export function createDocumentPreview(options: DocumentPreviewOptions): Document
         renderPinsMargin();
       }
       if (currentOptions.source.kind === 'pdf') {
-        if (pinsChanged) {
+        if (pinsChanged && pdfLastRendered !== null) {
           renderPdfPinOverlays();
         }
       } else if (currentOptions.source.kind === 'markdown' && safeUri) {

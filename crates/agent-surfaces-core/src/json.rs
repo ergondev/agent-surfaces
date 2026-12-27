@@ -57,36 +57,55 @@ pub fn exceeds_depth(value: &Value, max_depth: usize) -> bool {
     }
     false
 }
-/// Mirrors TypeScript `isSafeSurfaceUrl`: allows only `http:`, `https:`, and `mailto:`
-/// with no ASCII control characters or backslashes, and requires `//` followed by a
-/// non-empty host for http(s).
+fn is_non_ascii_whitespace(c: char) -> bool {
+    !c.is_ascii() && (c.is_whitespace() || matches!(c, '\u{0085}' | '\u{FEFF}'))
+}
+
+/// Mirrors TypeScript `isSafeSurfaceUrl`: uses the WHATWG `url` parser and allows only
+/// `http:`, `https:`, and `mailto:` with no ASCII control characters, backslashes,
+/// leading/trailing non-ASCII whitespace, authority whitespace, or malformed `mailto://`.
 pub fn is_safe_surface_url(url: &str) -> bool {
     if url.bytes().any(|b| b <= 0x1f || b == 0x7f || b == b'\\') {
         return false;
     }
-    let trimmed = url.trim();
+    let trimmed = url.trim_matches(' ');
     if trimmed.is_empty() {
         return false;
     }
-    let Some(colon) = trimmed.find(':') else {
+    let (Some(first), Some(last)) = (trimmed.chars().next(), trimmed.chars().next_back()) else {
         return false;
     };
-    let scheme = trimmed[..colon].to_ascii_lowercase();
-    let rest = &trimmed[colon + 1..];
-    match scheme.as_str() {
+    if is_non_ascii_whitespace(first) || is_non_ascii_whitespace(last) {
+        return false;
+    }
+    let Ok(parsed) = url::Url::parse(trimmed) else {
+        return false;
+    };
+    match parsed.scheme() {
         "http" | "https" => {
+            let Some(colon) = trimmed.find(':') else {
+                return false;
+            };
+            let rest = &trimmed[colon + 1..];
             let Some(after_slashes) = rest.strip_prefix("//") else {
                 return false;
             };
             let host_end = after_slashes.find(['/', '?', '#']).unwrap_or(after_slashes.len());
             let authority = &after_slashes[..host_end];
-            if authority.bytes().any(|b| b.is_ascii_whitespace()) {
+            if authority.is_empty()
+                || authority.chars().any(|c| c.is_ascii_whitespace() || is_non_ascii_whitespace(c))
+            {
                 return false;
             }
-            let host = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
-            !host.is_empty() && !host.starts_with(':')
+            parsed.has_host() && parsed.host_str().is_some_and(|h| !h.is_empty())
         }
-        "mailto" => !rest.is_empty(),
+        "mailto" => {
+            let Some(colon) = trimmed.find(':') else {
+                return false;
+            };
+            let rest = &trimmed[colon + 1..];
+            !rest.is_empty() && !rest.starts_with("//")
+        }
         _ => false,
     }
 }

@@ -16,6 +16,7 @@ import {
   type DocumentPreviewPin,
   type DocxStructuredDocument,
   type PdfPageRendererAdapter,
+  type PdfRenderedPage,
 } from '../src/web/index.js';
 
 (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
@@ -700,6 +701,199 @@ describe('Document preview surface (mo-t45db0)', () => {
 
       preview.destroy();
     });
+
+    it('cancels a PDF region drag if the page changes before pointerup (mo-lwaicn N2)', async () => {
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/drag.pdf',
+          title: 'Drag PDF',
+          adapter: {
+            pageCount: 2,
+            renderPage: (pageNumber) => ({
+              width: 800,
+              height: 1000,
+              textContent: `Page ${pageNumber}`,
+            }),
+          },
+        },
+      });
+      document.body.appendChild(preview.element);
+      await Promise.resolve();
+
+      const stage = preview.element.querySelector('.as-doc-pdf-stage') as HTMLElement;
+      stage.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 800, height: 1000, right: 800, bottom: 1000, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+      stage.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 80, clientY: 100, bubbles: true }));
+      await preview.goToPage(2);
+      stage.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 400, clientY: 500, bubbles: true }));
+
+      expect(preview.getSelection()).toBeNull();
+      preview.destroy();
+    });
+
+    it('maps DOCX text selection offsets back to raw text when bidi controls are revealed (mo-lwaicn N3)', () => {
+      const rawText = `Hello \u200Fworld`;
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/bidi.docx',
+          title: 'Bidi Doc',
+          document: {
+            sections: [
+              {
+                id: 'sec-1',
+                blocks: [{ kind: 'paragraph', text: rawText }],
+              },
+            ],
+          },
+        },
+      });
+      document.body.appendChild(preview.element);
+
+      const p = preview.element.querySelector('.as-doc-docx-paragraph') as HTMLElement;
+      expect(p.textContent).toBe('Hello [U+200F]world');
+
+      const textNode = p.firstChild as Text;
+      const range = document.createRange();
+      range.setStart(textNode, 'Hello [U+200F]'.length);
+      range.setEnd(textNode, 'Hello [U+200F]world'.length);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(range);
+
+      p.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      const anchor = preview.getSelection();
+      expect(anchor?.location).toEqual({
+        kind: 'docx',
+        sectionId: 'sec-1',
+        paragraphIndex: 0,
+        startOffset: 7,
+        endOffset: 12,
+      });
+      expect(anchor?.quote).toBe('world');
+
+      sel?.removeAllRanges();
+      preview.destroy();
+    });
+
+    it('uses DOM selection range so selecting text matching a bidi marker substring maps accurately in DOCX and PDF fallback (mo-lwaicn B3)', async () => {
+      const rawText = 'Price \u200F200';
+      // 1. DOCX paragraph
+      const docxPreview = createDocumentPreview({
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com/price.docx',
+          title: 'Price Doc',
+          document: {
+            sections: [
+              {
+                id: 'sec-price',
+                blocks: [{ kind: 'paragraph', text: rawText }],
+              },
+            ],
+          },
+        },
+      });
+      document.body.appendChild(docxPreview.element);
+      const p = docxPreview.element.querySelector('.as-doc-docx-paragraph') as HTMLElement;
+      expect(p.textContent).toBe('Price [U+200F]200');
+      const docxTextNode = p.firstChild as Text;
+      const docxRange = document.createRange();
+      docxRange.setStart(docxTextNode, 'Price [U+200F]'.length);
+      docxRange.setEnd(docxTextNode, 'Price [U+200F]200'.length);
+      const sel = window.getSelection();
+      sel?.removeAllRanges();
+      sel?.addRange(docxRange);
+      p.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      const docxAnchor = docxPreview.getSelection();
+      expect(docxAnchor?.location).toEqual({
+        kind: 'docx',
+        sectionId: 'sec-price',
+        paragraphIndex: 0,
+        startOffset: 7,
+        endOffset: 10,
+      });
+      expect(docxAnchor?.quote).toBe('200');
+      sel?.removeAllRanges();
+      docxPreview.destroy();
+
+      // 2. PDF fallback text
+      const pdfPreview = createDocumentPreview({
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/price.pdf',
+          title: 'Price PDF',
+          adapter: {
+            pageCount: 1,
+            renderPage: () => ({
+              width: 800,
+              height: 1000,
+              textContent: rawText,
+            }),
+          },
+        },
+      });
+      document.body.appendChild(pdfPreview.element);
+      await Promise.resolve();
+      const fallback = pdfPreview.element.querySelector('.as-doc-pdf-text-fallback') as HTMLElement;
+      expect(fallback.textContent).toBe('Price [U+200F]200');
+      const pdfTextNode = fallback.firstChild as Text;
+      const pdfRange = document.createRange();
+      pdfRange.setStart(pdfTextNode, 'Price [U+200F]'.length);
+      pdfRange.setEnd(pdfTextNode, 'Price [U+200F]200'.length);
+      sel?.removeAllRanges();
+      sel?.addRange(pdfRange);
+      fallback.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+      const pdfAnchor = pdfPreview.getSelection();
+      expect(pdfAnchor?.location).toEqual({
+        kind: 'pdf',
+        pageNumber: 1,
+        textSpan: { startOffset: 7, endOffset: 10 },
+      });
+      expect(pdfAnchor?.quote).toBe('200');
+      sel?.removeAllRanges();
+      pdfPreview.destroy();
+    });
+
+    it('blocks PDF region drag while page navigation is in flight (mo-lwaicn)', async () => {
+      let resolvePage2!: (page: { width: number; height: number; textContent: string }) => void;
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/nav-drag.pdf',
+          title: 'Nav Drag PDF',
+          adapter: {
+            pageCount: 2,
+            renderPage: (pageNumber) => {
+              if (pageNumber === 1) {
+                return { width: 800, height: 1000, textContent: 'Page 1' };
+              }
+              return new Promise((resolve) => {
+                resolvePage2 = resolve;
+              });
+            },
+          },
+        },
+      });
+      document.body.appendChild(preview.element);
+      await Promise.resolve();
+
+      const stage = preview.element.querySelector('.as-doc-pdf-stage') as HTMLElement;
+      stage.getBoundingClientRect = () =>
+        ({ left: 0, top: 0, width: 800, height: 1000, right: 800, bottom: 1000, x: 0, y: 0, toJSON: () => ({}) }) as DOMRect;
+
+      // Start navigation to page 2 without resolving yet.
+      const navPromise = preview.goToPage(2);
+      stage.dispatchEvent(new PointerEvent('pointerdown', { button: 0, clientX: 80, clientY: 100, bubbles: true }));
+      stage.dispatchEvent(new PointerEvent('pointerup', { button: 0, clientX: 400, clientY: 500, bubbles: true }));
+      expect(preview.getSelection()).toBeNull();
+
+      resolvePage2({ width: 800, height: 1000, textContent: 'Page 2' });
+      await navPromise;
+      preview.destroy();
+    });
   });
 
   describe('React DocumentPreview adapter', () => {
@@ -766,6 +960,111 @@ describe('Document preview surface (mo-t45db0)', () => {
         root.unmount();
       });
       expect(host.querySelector('.as-doc-preview')).toBeNull();
+    });
+  });
+
+  describe('Security & parity hardening (mo-lwaicn)', () => {
+    it('clears PDF text layer during async page load and binds clicks to the rendered page', async () => {
+      let resolvePage2!: (value: PdfRenderedPage) => void;
+      const adapter: PdfPageRendererAdapter = {
+        pageCount: 2,
+        renderPage(pageNumber) {
+          if (pageNumber === 1) {
+            return {
+              width: 800,
+              height: 1000,
+              textRuns: [{ text: 'Page one text\u202E', x: 0.1, y: 0.1, width: 0.5, height: 0.05 }],
+            };
+          }
+          return new Promise<PdfRenderedPage>((resolve) => {
+            resolvePage2 = resolve;
+          });
+        },
+      };
+
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'pdf',
+          uri: 'https://example.com/spec.pdf',
+          adapter,
+          initialPage: Number.NaN,
+        },
+      });
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(preview.getCurrentPage()).toBe(1);
+      const textRun = preview.element.querySelector('.as-doc-pdf-text-run') as HTMLButtonElement;
+      expect(textRun.textContent).toContain('[U+202E]');
+
+      // Start navigating to page 2; text layer must be cleared immediately while loading.
+      const navPromise = preview.goToPage(2);
+      expect(preview.element.querySelectorAll('.as-doc-pdf-text-run')).toHaveLength(0);
+
+      // Clicking stale button reference from page 1 must still report page 1.
+      textRun.click();
+      expect(preview.getSelection()?.location).toEqual({
+        kind: 'pdf',
+        pageNumber: 1,
+        textSpan: { startOffset: 0, endOffset: 'Page one text\u202E'.length },
+      });
+
+      resolvePage2({
+        width: 800,
+        height: 1000,
+        textRuns: [{ text: 'Page two text', x: 0.1, y: 0.1, width: 0.5, height: 0.05 }],
+      });
+      await navPromise;
+      expect(preview.element.querySelectorAll('.as-doc-pdf-text-run')).toHaveLength(1);
+      preview.destroy();
+    });
+
+    it('reveals bidi controls in DOCX body text and matches non-canonical pin URIs', () => {
+      const preview = createDocumentPreview({
+        source: {
+          kind: 'docx',
+          uri: 'https://example.com',
+          document: {
+            sections: [
+              {
+                id: 'sec-1',
+                title: 'Title\u202E',
+                blocks: [
+                  { kind: 'heading', level: 2, text: 'Heading\u202D' },
+                  { kind: 'paragraph', text: 'Body\u2066text' },
+                  {
+                    kind: 'table',
+                    caption: 'Cap\u202E',
+                    headers: ['Col\u202E'],
+                    rows: [['Cell\u202E']],
+                  },
+                ],
+              },
+            ],
+          },
+        },
+        pins: [
+          {
+            id: 'pin-upper',
+            anchor: {
+              kind: 'document_anchor',
+              documentKind: 'docx',
+              uri: 'https://EXAMPLE.com',
+              location: { kind: 'docx', sectionId: 'sec-1', paragraphIndex: 0 },
+            },
+            noteText: 'Matched normalized URI',
+          },
+        ],
+      });
+
+      expect(preview.element.textContent).toContain('Title[U+202E]');
+      expect(preview.element.textContent).toContain('Heading[U+202D]');
+      expect(preview.element.textContent).toContain('Body[U+2066]text');
+      expect(preview.element.textContent).toContain('Cap[U+202E]');
+      expect(preview.element.textContent).toContain('Col[U+202E]');
+      expect(preview.element.textContent).toContain('Cell[U+202E]');
+      expect(preview.element.querySelectorAll('.as-doc-pin-card')).toHaveLength(1);
+      preview.destroy();
     });
   });
 });
