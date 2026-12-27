@@ -9,6 +9,7 @@ import {
   type SurfaceDoc,
 } from '../../src/runtime/index.js';
 import type { DeliveryEvent } from './delivery.js';
+import { resolveDocument } from './preview/live.js';
 
 export const MAX_TRANSCRIPT_BYTES = 2 * 1024 * 1024;
 export const MAX_JSONL_LINES = 2_000;
@@ -109,7 +110,12 @@ export function isValidSurfaceDoc(value: unknown): value is SurfaceDoc {
     if (!isRecord(node) || typeof node['type'] !== 'string') return false;
     if (!isRecord(node['props'])) return false;
   }
-  return true;
+  try {
+    const resolved = resolveDocument(value as unknown as SurfaceDoc, {});
+    return resolved.tree !== null && resolved.diagnostics.length === 0;
+  } catch {
+    return false;
+  }
 }
 
 function makeDoc(id: string, rootNode: DocNode, extraNodes: Record<string, DocNode> = {}): SurfaceDoc {
@@ -268,6 +274,19 @@ function validateDeliveryEvent(raw: unknown, parts: Readonly<Record<string, Surf
     const id = asString(raw['id']);
     if (!id) return null;
     return { type, id: id.slice(0, 80) } as DeliveryEvent;
+  }
+  if (type === 'send') {
+    const id = asString(raw['id']);
+    const text = asString(raw['text']);
+    const way = raw['way'] === 'steer' || raw['way'] === 'queue' ? raw['way'] : undefined;
+    if (!id || text === undefined || !way) return null;
+    return { type: 'send', id: id.slice(0, 80), text: sanitizeTranscriptText(text), way };
+  }
+  if (type === 'refuse') {
+    const id = asString(raw['id']);
+    const error = asString(raw['error']);
+    if (!id || error === undefined) return null;
+    return { type: 'refuse', id: id.slice(0, 80), error: sanitizeTranscriptText(error) };
   }
   if (type === 'begin' || type === 'take' || type === 'step' || type === 'finish' || type === 'clear') {
     return { type };

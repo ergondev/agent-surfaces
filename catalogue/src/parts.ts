@@ -15,7 +15,7 @@ export type PartName = 'tools' | 'choice' | 'results' | 'draft' | 'picture' | 't
 
 export interface PartHooks {
   /** With no name, the approval or the list of traffic changed. */
-  readonly changed: (part?: PartName) => void;
+  readonly changed: (part?: string) => void;
   /** Puts a text into the composer of the thread. */
   readonly compose: (text: string) => void;
   /** The approval in the composer has another state. */
@@ -35,7 +35,7 @@ export class ThreadSurfaces {
   private results: Results;
   private readonly tools: Surfaces;
   private readonly asks: Surfaces;
-  private readonly dynamic: Surfaces;
+  private readonly dynamic = new Map<string, Surfaces>();
   private readonly dynamicDocs = new Map<string, SurfaceDoc>();
 
   constructor(
@@ -46,7 +46,6 @@ export class ThreadSurfaces {
     this.wire = new Wire(() => changed());
     this.tools = new Surfaces(() => changed('tools'));
     this.asks = new Surfaces(() => changed());
-    this.dynamic = new Surfaces(() => changed());
     this.approval = new Approval(this.wire, () => {
       answered?.();
       changed();
@@ -69,21 +68,25 @@ export class ThreadSurfaces {
     this.pill.reset();
     this.asks.reset('demo-approval');
     this.tools.reset('demo-tools');
-    for (const key of this.dynamicDocs.keys()) this.dynamic.reset(key);
-    this.dynamicDocs.clear();
+    this.clearDynamicParts();
     this.draft.load('markdown_edit');
     [this.triage, this.choice, this.results] = this.fresh();
   }
 
   /** Registers a dynamic SurfaceDoc part from a loaded transcript fixture. */
   registerDynamicPart(id: string, doc: SurfaceDoc): void {
-    this.dynamic.reset(id);
+    this.dynamic.get(id)?.reset(doc.id);
+    this.dynamic.set(id, new Surfaces(() => this.hooks.changed(id)));
     this.dynamicDocs.set(id, doc);
   }
 
   /** Removes all registered dynamic SurfaceDoc parts. */
   clearDynamicParts(): void {
-    for (const key of this.dynamicDocs.keys()) this.dynamic.reset(key);
+    for (const [key, surfaces] of this.dynamic.entries()) {
+      const doc = this.dynamicDocs.get(key);
+      if (doc) surfaces.reset(doc.id);
+    }
+    this.dynamic.clear();
     this.dynamicDocs.clear();
   }
 
@@ -96,7 +99,8 @@ export class ThreadSurfaces {
 
   part(name: string): Part {
     const doc = this.dynamicDocs.get(name);
-    if (doc) return breakout(() => this.dynamic.draw(doc));
+    const surfaces = this.dynamic.get(name);
+    if (doc && surfaces) return breakout(() => surfaces.draw(doc));
     switch (name as PartName) {
       case 'triage':
         return breakout(() => this.triage.draw());

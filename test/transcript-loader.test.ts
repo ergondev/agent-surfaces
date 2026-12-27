@@ -134,6 +134,21 @@ describe('transcript-loader', () => {
       }),
     );
     expect(badDoc.ok).toBe(false);
+
+    const unresolvableDoc = parseTranscript(
+      JSON.stringify({
+        events: [{ type: 'part', part: 'bad' }],
+        parts: {
+          bad: {
+            schema: 'agent-surfaces.surface.v1',
+            id: 'bad',
+            root: 'r',
+            nodes: { r: { type: 'unknown_primitive', props: {} } },
+          },
+        },
+      }),
+    );
+    expect(unresolvableDoc.ok).toBe(false);
   });
 
   it('redacts accidental secrets and allowlists only safe https URLs', () => {
@@ -200,6 +215,20 @@ describe('markdown GFM tables and task lists', () => {
     expect(boxes[1]?.checked).toBe(false);
     expect(el.querySelector('img')).toBeNull();
   });
+
+  it('bounds GFM table columns and cells to prevent quadratic DOM blowup', () => {
+    const cols = 120;
+    const rows = 150;
+    const header = `| ${Array.from({ length: cols }, (_, i) => `C${i}`).join(' | ')} |`;
+    const sep = `| ${Array.from({ length: cols }, () => '---').join(' | ')} |`;
+    const body = Array.from({ length: rows }, () => `| ${Array.from({ length: cols }, () => 'x').join(' | ')} |`).join('\n');
+    const el = mount(markdown(`${header}\n${sep}\n${body}`));
+    const thCount = el.querySelectorAll('th').length;
+    const tdCount = el.querySelectorAll('td').length;
+    expect(thCount).toBeLessThanOrEqual(32);
+    expect(tdCount).toBeLessThanOrEqual(2_000);
+    expect(tdCount).toBeGreaterThan(0);
+  });
 });
 
 describe('ThreadSurfaces dynamic parts & Raw / Rich / Split switching', () => {
@@ -243,6 +272,46 @@ describe('ThreadSurfaces dynamic parts & Raw / Rich / Split switching', () => {
       surfaces.clearDynamicParts();
       win.setMode('rich');
       expect(root.querySelector('.split-view')).toBeNull();
+    } finally {
+      win.stop();
+      root.remove();
+    }
+  });
+
+  it('redraws dynamic SurfaceDoc parts on interactive disclosure clicks (error-diagnostics)', () => {
+    const fixtureText = readFileSync(resolve(FIXTURES_DIR, 'error-diagnostics.fixture.json'), 'utf8');
+    const parsed = parseTranscript(fixtureText);
+    expect(parsed.ok).toBe(true);
+    if (!parsed.ok) return;
+
+    let win: ThreadWindow | null = null;
+    const surfaces = new ThreadSurfaces('test-interactive', {
+      changed: (part) => win?.refresh(part),
+      compose: () => {},
+    });
+    for (const [id, doc] of Object.entries(parsed.fixture.parts)) {
+      surfaces.registerDynamicPart(id, doc);
+    }
+
+    const thread = parsed.fixture.events.reduce(deliver, emptyThread(0));
+    const root = document.createElement('div');
+    document.body.append(root);
+    win = new ThreadWindow(
+      root,
+      { act: () => {}, send: () => {}, way: () => 'queue', setWay: () => {} },
+      { title: () => parsed.fixture.title, part: (name) => surfaces.part(name), mode: 'rich' },
+    );
+
+    try {
+      win.update(thread, null);
+      const toggle = root.querySelector<HTMLButtonElement>('.part .as-disclosure-head');
+      expect(toggle).not.toBeNull();
+      expect(toggle?.getAttribute('aria-expanded')).toBe('false');
+      expect(root.querySelector('.part .as-disclosure-body')).toBeNull();
+      toggle?.click();
+      const updated = root.querySelector<HTMLButtonElement>('.part .as-disclosure-head');
+      expect(updated?.getAttribute('aria-expanded')).toBe('true');
+      expect(root.querySelector('.part .as-disclosure-body')).not.toBeNull();
     } finally {
       win.stop();
       root.remove();

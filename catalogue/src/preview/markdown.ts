@@ -27,10 +27,16 @@ export function inline(text: string): Child[] {
 
 const TABLE_SEP = /^\|?(?:\s*:?-+:?\s*\|)+\s*:?-+:?\s*\|?$/;
 const TASK_ITEM = /^[-*] \[([ xX])\]\s+(.*)$/;
+const MAX_TABLE_COLS = 32;
+const MAX_TABLE_ROWS = 200;
+const MAX_TABLE_CELLS = 2_000;
 
-function splitTableRow(line: string): string[] {
+function splitTableRow(line: string, limit = MAX_TABLE_COLS): string[] {
   const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '');
-  return trimmed.split('|').map((cell) => cell.trim());
+  return trimmed
+    .split('|')
+    .slice(0, limit)
+    .map((cell) => cell.trim());
 }
 
 export function markdown(text: string): Child[] {
@@ -53,14 +59,18 @@ export function markdown(text: string): Child[] {
       out.push(h(`h${level + 1}`, null, inline(line.slice(level + 1))));
       i++;
     } else if (line.includes('|') && i + 1 < lines.length && TABLE_SEP.test(lines[i + 1] ?? '')) {
-      const header = splitTableRow(line);
-      const alignments = splitTableRow(lines[i + 1] ?? '').map((sep) =>
+      const header = splitTableRow(line, MAX_TABLE_COLS);
+      const alignments = splitTableRow(lines[i + 1] ?? '', header.length).map((sep) =>
         sep.startsWith(':') && sep.endsWith(':') ? 'center' : sep.endsWith(':') ? 'end' : 'start',
       );
       i += 2;
       const bodyRows: string[][] = [];
+      const maxRowsForCols = Math.min(MAX_TABLE_ROWS, Math.max(1, Math.floor(MAX_TABLE_CELLS / Math.max(1, header.length))));
       while (i < lines.length && (lines[i] ?? '').trim().length > 0 && (lines[i] ?? '').includes('|')) {
-        bodyRows.push(splitTableRow(lines[i++] ?? ''));
+        const rawLine = lines[i++] ?? '';
+        if (bodyRows.length < maxRowsForCols) {
+          bodyRows.push(splitTableRow(rawLine, header.length));
+        }
       }
       out.push(
         h(

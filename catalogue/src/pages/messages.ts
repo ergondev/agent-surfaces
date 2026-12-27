@@ -100,10 +100,22 @@ export class ThreadDemo {
     this.window?.setMode(mode);
   }
 
-  /** Loads a normalised TranscriptFixture into this demo thread. */
+  /** Loads a normalised TranscriptFixture into this demo thread, rolling back if rendering fails. */
   loadFixture(fixture: TranscriptFixture | null): void {
+    const previous = this.activeFixture;
     this.activeFixture = fixture;
-    if (this.ctx) this.load(this.ctx.view);
+    if (!this.ctx) return;
+    try {
+      this.load(this.ctx.view);
+    } catch (error) {
+      this.activeFixture = previous;
+      try {
+        this.load(this.ctx.view);
+      } catch {
+        // Keep the page responsive even if rollback also fails.
+      }
+      throw error;
+    }
   }
 
   private activeFixture: TranscriptFixture | null = null;
@@ -449,20 +461,27 @@ export function transcriptPage(): Page {
 
   const handleUpload = async (file: File, ctx: Ctx): Promise<void> => {
     fixtureError = '';
+    let text: string;
     try {
-      const text = await file.text();
-      const parsed = parseTranscript(text, { id: 'upload', title: file.name });
-      if (!parsed.ok) {
-        fixtureError = parsed.error;
-        ctx.redraw();
-        return;
-      }
-      fixtureId = 'upload';
-      activeTitle = parsed.fixture.title;
-      demo.loadFixture(parsed.fixture);
-      ctx.redraw();
+      text = await file.text();
     } catch {
       fixtureError = 'Could not read the selected file.';
+      ctx.redraw();
+      return;
+    }
+    const parsed = parseTranscript(text, { id: 'upload', title: file.name });
+    if (!parsed.ok) {
+      fixtureError = parsed.error;
+      ctx.redraw();
+      return;
+    }
+    try {
+      demo.loadFixture(parsed.fixture);
+      fixtureId = 'upload';
+      activeTitle = parsed.fixture.title;
+      ctx.redraw();
+    } catch {
+      fixtureError = 'Transcript contains a surface that could not be rendered.';
       ctx.redraw();
     }
   };

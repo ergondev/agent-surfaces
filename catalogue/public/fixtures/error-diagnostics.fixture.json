@@ -60,7 +60,15 @@
         },
         "folded": {
           "type": "disclosure",
-          "props": { "open": false, "expandable": true },
+          "props": {
+            "open": { "$bind": "/local/foldedOpen", "else": false },
+            "expandable": true
+          },
+          "on": {
+            "change": {
+              "set": { "/local/foldedOpen": { "$event": "/value" } }
+            }
+          },
           "children": ["foldedLabel", "foldedCode"]
         },
         "foldedLabel": {
