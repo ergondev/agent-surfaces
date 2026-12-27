@@ -1367,18 +1367,21 @@
         },
         "bg.elevated": {
           "type": "color",
-          "value": "#ffffff",
-          "cssVar": "--as-bg-elevated"
+          "value": "#f4f5f7",
+          "cssVar": "--as-bg-elevated",
+          "description": "Ergon raised card/composer surface on top of light transcript."
         },
         "bg.subtle": {
           "type": "color",
           "value": "#e7e9ee",
-          "cssVar": "--as-bg-subtle"
+          "cssVar": "--as-bg-subtle",
+          "description": "Subtle recessed and input surface inside the light transcript panel."
         },
         "bg.surface": {
           "type": "color",
-          "value": "#f4f5f7",
-          "cssVar": "--as-bg-surface"
+          "value": "#ffffff",
+          "cssVar": "--as-bg-surface",
+          "description": "Transcript panel canvas background (distinct from outer window shell)."
         },
         "border.control": {
           "type": "color",
@@ -1498,18 +1501,21 @@
         },
         "bg.elevated": {
           "type": "color",
-          "value": "#10131a",
-          "cssVar": "--as-bg-elevated"
+          "value": "#151924",
+          "cssVar": "--as-bg-elevated",
+          "description": "Raised card and composer surface on top of the transcript panel."
         },
         "bg.subtle": {
           "type": "color",
-          "value": "#151924",
-          "cssVar": "--as-bg-subtle"
+          "value": "#1b1f2a",
+          "cssVar": "--as-bg-subtle",
+          "description": "Ergon subtle recessed/hover surface inside transcript."
         },
         "bg.surface": {
           "type": "color",
-          "value": "#0a0c10",
-          "cssVar": "--as-bg-surface"
+          "value": "#10131a",
+          "cssVar": "--as-bg-surface",
+          "description": "Transcript panel canvas background (distinct from outer window shell)."
         },
         "border.control": {
           "type": "color",
@@ -1534,7 +1540,7 @@
         },
         "skeleton.fill": {
           "type": "color",
-          "value": "#151924",
+          "value": "#1b1f2a",
           "cssVar": "--as-skeleton-fill",
           "description": "Loading skeleton fill surface (non-text)."
         },
@@ -1545,7 +1551,7 @@
         },
         "text.muted": {
           "type": "color",
-          "value": "#9da4b2",
+          "value": "#b2bdd0",
           "cssVar": "--as-text-muted",
           "description": "Muted text achieving >= 7:1 contrast on surface, elevated, and subtle backgrounds."
         },
@@ -1571,7 +1577,7 @@
         },
         "tone.neutral": {
           "type": "color",
-          "value": "#9da4b2",
+          "value": "#b2bdd0",
           "cssVar": "--as-tone-neutral"
         },
         "tone.progress": {

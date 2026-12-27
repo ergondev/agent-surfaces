@@ -311,4 +311,14 @@ describe('catalogue pill lists, composers and notes', () => {
     expect(approval.state).toBe('pending');
     expect(sent).toEqual(['Attached: report.pdf']);
   });
+
+  it('renders only icon and count in bottom pill tabs without visible category words', () => {
+    const tabs = all('.as-pill-tab');
+    expect(tabs).toHaveLength(4);
+    for (const btn of tabs) {
+      expect(btn.textContent?.trim()).toMatch(/^\d+$/);
+      expect(btn.getAttribute('aria-label')).toMatch(/^\d+ (active|pending|approvals?|needs you)$/);
+      expect(btn.getAttribute('title')).toBe(btn.getAttribute('aria-label'));
+    }
+  });
 });

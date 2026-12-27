@@ -420,12 +420,12 @@ export class BottomPill {
           'aria-controls': isOpen ? 'as-pill-panel' : null,
           tabindex: focusTabId === id ? 0 : -1,
           'aria-label': `${count} ${word}`,
+          title: `${count} ${word}`,
           onclick: () => this.toggle(id),
           onkeydown: (event: Event) => onTabKeyDown(event, id),
         },
         sign,
         h('b', null, String(count)),
-        h('span', null, word),
       );
 
     const panelEl = isOpen

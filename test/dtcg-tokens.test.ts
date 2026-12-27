@@ -662,6 +662,15 @@ describe('Automated WCAG 2.1 contrast verification (multi-scheme overlays)', () 
       });
     }
   }
+
+  it('uses Ergon transcript panel backgrounds (not outer window chrome) for ergon bg.surface', () => {
+    expect(AGNOSTIC_TOKENS.schemes.ergon.dark['bg.surface'].value).toBe('#10131a');
+    expect(AGNOSTIC_TOKENS.schemes.ergon.dark['bg.elevated'].value).toBe('#151924');
+    expect(AGNOSTIC_TOKENS.schemes.ergon.dark['bg.subtle'].value).toBe('#1b1f2a');
+    expect(AGNOSTIC_TOKENS.schemes.ergon.light['bg.surface'].value).toBe('#ffffff');
+    expect(AGNOSTIC_TOKENS.schemes.ergon.light['bg.elevated'].value).toBe('#f4f5f7');
+    expect(AGNOSTIC_TOKENS.schemes.ergon.light['bg.subtle'].value).toBe('#e7e9ee');
+  });
 });
 
 describe('Automated WCAG 2.1 contrast verification (agnostic skin)', () => {

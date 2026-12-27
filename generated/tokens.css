@@ -404,9 +404,9 @@
   --as-sc-l-action: #0a4f4a;
   --as-sc-l-action-contrast: #f7f7f6;
   --as-sc-l-action-hover: #084840;
-  --as-sc-l-bg-elevated: #ffffff;
+  --as-sc-l-bg-elevated: #f4f5f7;
   --as-sc-l-bg-subtle: #e7e9ee;
-  --as-sc-l-bg-surface: #f4f5f7;
+  --as-sc-l-bg-surface: #ffffff;
   --as-sc-l-border-control: #7d818b;
   --as-sc-l-border-focus: #0a4f4a;
   --as-sc-l-border-hairline: #c5c8d0;
@@ -462,9 +462,9 @@
   --as-sc-d-action: #3fd3bd;
   --as-sc-d-action-contrast: #052720;
   --as-sc-d-action-hover: #3ec0a9;
-  --as-sc-d-bg-elevated: #10131a;
-  --as-sc-d-bg-subtle: #151924;
-  --as-sc-d-bg-surface: #0a0c10;
+  --as-sc-d-bg-elevated: #151924;
+  --as-sc-d-bg-subtle: #1b1f2a;
+  --as-sc-d-bg-surface: #10131a;
   --as-sc-d-border-control: #6e7684;
   --as-sc-d-border-focus: #3fd3bd;
   --as-sc-d-border-hairline: #1f2530;
@@ -488,7 +488,7 @@
   --as-sc-d-severity-low-bg: #172554;
   --as-sc-d-severity-medium: #facc15;
   --as-sc-d-severity-medium-bg: #422006;
-  --as-sc-d-skeleton-fill: #151924;
+  --as-sc-d-skeleton-fill: #1b1f2a;
   --as-sc-d-status-auto-fixed: #2dd4bf;
   --as-sc-d-status-auto-fixed-bg: #134e4a;
   --as-sc-d-status-deferred: #94a3b8;
@@ -504,12 +504,12 @@
   --as-sc-d-status-parked: #cbd5e1;
   --as-sc-d-status-parked-bg: #334155;
   --as-sc-d-text-inverse: #0a0c10;
-  --as-sc-d-text-muted: #9da4b2;
+  --as-sc-d-text-muted: #b2bdd0;
   --as-sc-d-text-primary: #eceef3;
   --as-sc-d-text-secondary: #c5c8d0;
   --as-sc-d-tone-danger: #ee8689;
   --as-sc-d-tone-info: #60a5fa;
-  --as-sc-d-tone-neutral: #9da4b2;
+  --as-sc-d-tone-neutral: #b2bdd0;
   --as-sc-d-tone-progress: #a897f5;
   --as-sc-d-tone-success: #3fd3bd;
   --as-sc-d-tone-warning: #e0a43c;

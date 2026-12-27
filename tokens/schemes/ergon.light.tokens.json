@@ -2,18 +2,7 @@
   "bg": {
     "surface": {
       "$type": "color",
-      "$value": {
-        "colorSpace": "srgb",
-        "components": [
-          0.956863,
-          0.960784,
-          0.968627
-        ],
-        "hex": "#f4f5f7"
-      }
-    },
-    "elevated": {
-      "$type": "color",
+      "$description": "Transcript panel canvas background (distinct from outer window shell).",
       "$value": {
         "colorSpace": "srgb",
         "components": [
@@ -24,8 +13,22 @@
         "hex": "#ffffff"
       }
     },
+    "elevated": {
+      "$type": "color",
+      "$description": "Ergon raised card/composer surface on top of light transcript.",
+      "$value": {
+        "colorSpace": "srgb",
+        "components": [
+          0.956863,
+          0.960784,
+          0.968627
+        ],
+        "hex": "#f4f5f7"
+      }
+    },
     "subtle": {
       "$type": "color",
+      "$description": "Subtle recessed and input surface inside the light transcript panel.",
       "$value": {
         "colorSpace": "srgb",
         "components": [
