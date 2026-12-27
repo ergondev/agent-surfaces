@@ -39,7 +39,13 @@ const known = {
   mode: 'dark',
 } as const;
 
-const readAddress = (): View => parseView(location.pathname, location.search, boot.base, known);
+const readAddress = (): View => {
+  const parsed = parseView(location.pathname, location.search, boot.base, known);
+  // A direct workspace visit on a phone needs usable controls. Honour any explicit preview size.
+  return parsed.path === 'workspace' && !wide.matches && !new URLSearchParams(location.search).has('frame')
+    ? { ...parsed, frame: 'fit' }
+    : parsed;
+};
 
 let view = readAddress(),
   panel: 'pages' | 'inspector' | null = null,

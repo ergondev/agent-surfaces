@@ -50,95 +50,164 @@ export function hereNow(presence: PresenceName): Child {
 
 // ---------------------------------------------------------------- the left panel
 
+const GROUPS = {
+  Priority: 'star',
+  Snoozed: 'clock',
+  Projects: 'folder',
+  Orchestrators: 'branch',
+  Settled: 'archive',
+} as const;
+
+type Group = keyof typeof GROUPS;
+const STATE_MARK = {
+  working: () => mark('ring', 'progress'),
+  waiting: () => mark('question', 'info'),
+  warning: () => mark('warning', 'warning'),
+  done: () => mark('check', 'success'),
+  idle: () => mark('hollow', 'neutral'),
+} as const;
+
 export interface ThreadInfo {
   readonly id: string;
   readonly title: string;
-  readonly group: 'Now' | 'Earlier';
-  readonly state: 'working' | 'waiting' | 'unseen' | 'quiet';
-  /** What stands below the title. The first thread says how many findings wait, as long as there are any. */
+  readonly group: Group | null;
+  readonly state: keyof typeof STATE_MARK;
   readonly note: string;
   readonly opening: readonly DeliveryEvent[];
 }
 
-const talk = (...lines: readonly (readonly [string, string])[]): readonly DeliveryEvent[] => [
-  ...lines.flatMap(([ask, answer], i): DeliveryEvent[] => [{ type: 'place', id: `t${i}`, text: ask, state: 'sending' }, { type: 'accept', id: `t${i}` }, { type: 'stream', text: answer }, { type: 'finish' }]),
+const talk = (ask: string, answer: string): readonly DeliveryEvent[] => [
+  { type: 'place', id: 't0', text: ask, state: 'committed' }, { type: 'say', text: answer },
 ];
 
 export const THREADS: readonly ThreadInfo[] = [
-  {
-    id: 'uploads',
-    title: 'Large files stop on a slow network',
-    group: 'Now',
-    state: 'working',
-    note: 'Builder tests the repair',
-    opening: mainStory(),
-  },
-  { id: 'days', title: 'How long we keep an open upload', group: 'Now', state: 'waiting', note: 'Waits for your answer', opening: talk(['How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?']) },
-  { id: 'words', title: 'Clear words for each error', group: 'Now', state: 'unseen', note: 'New answer', opening: talk(['Find every error text that blames the person.', 'I found three of them. "Invalid file" is the worst one, because the server was only too slow.\n\n- "Invalid file" is now "The file did not arrive. Try again."\n- "Bad request" is now "We could not read this file."\n- "Denied" is now "Only an owner can do this."']) },
-  { id: 'numbers', title: 'Upload numbers for December', group: 'Earlier', state: 'quiet', note: 'Monday', opening: talk(['How many uploads failed this month?', '412 of 18,300 uploads failed. 371 of them had a file above 100 MB, and the repair is for exactly this case.']) },
-  { id: 'empty', title: 'An upload with an empty file', group: 'Earlier', state: 'quiet', note: '18 December', opening: talk(['What happens with an empty file?', 'It now gives a clear reason and no retry. A test makes sure that it stays like this.']) },
+  { id: 'uploads', title: 'Large files stop on a slow network', group: 'Priority', state: 'working', note: 'Builder tests the repair', opening: mainStory() },
+  { id: 'days', title: 'How long we keep an open upload', group: 'Priority', state: 'waiting', note: 'Waits for your answer', opening: talk('How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?') },
+  { id: 'inbox', title: 'Inbox', group: null, state: 'waiting', note: 'One question', opening: talk('What needs my attention?', 'The upload team needs a decision on how long to keep incomplete files. Shall I collect the retention figures?') },
+  { id: 'retry', title: 'Retry limit on mobile', group: 'Priority', state: 'warning', note: 'Test failed', opening: talk('Check the retry limit on a phone.', 'The client stopped after eight attempts. The server allows twelve. I will check the client settings.') },
+  { id: 'numbers', title: 'Upload numbers for December', group: 'Snoozed', state: 'done', note: 'Report ready', opening: talk('How many uploads failed this month?', '412 of 18,300 uploads failed. 371 of them had a file above 100 MB, and the repair is for exactly this case.') },
+  { id: 'words', title: 'Clear words for each error', group: 'Projects', state: 'done', note: 'Review complete', opening: talk('Find every error text that blames the person.', 'I found three of them. "Invalid file" is the worst one, because the server was only too slow.\n\n- "Invalid file" is now "The file did not arrive. Try again."\n- "Bad request" is now "We could not read this file."\n- "Denied" is now "Only an owner can do this."') },
+  { id: 'docs', title: 'Help centre', group: 'Projects', state: 'waiting', note: 'Waiting for review', opening: talk('Is the help page ready?', 'The draft covers lost connections and the retry limit. Can you check the last paragraph?') },
+  { id: 'release', title: 'Release coordinator', group: 'Orchestrators', state: 'waiting', note: 'Waiting for a date', opening: talk('Organise the next release.', 'The release notes are ready. Which day should we publish them?') },
+  { id: 'empty', title: 'An upload with an empty file', group: 'Settled', state: 'done', note: 'Test passed', opening: talk('What happens with an empty file?', 'It now gives a clear reason and no retry. A test makes sure that it stays like this.') },
+  { id: 'new', title: 'New thread', group: 'Projects', state: 'idle', note: 'Ready for a message', opening: [] },
 ];
 
-const STATE_MARK = {
-  working: () => mark('ring', 'progress'),
-  waiting: () => mark('warning', 'warning'),
-  unseen: () => mark('dot', 'info'),
-  quiet: () => mark('hollow', 'neutral'),
-} as const;
-
-export interface Panel {
-  readonly chosen: string;
-  readonly query: string;
-  readonly presence: PresenceName;
-  /** The findings of the first thread that need the person now. */
-  readonly waits: number;
-  readonly pick: (id: string) => void;
-  readonly search: (text: string) => void;
-}
-
-/** The line below the title of a thread. */
 export const noteOf = ({ id, note }: Pick<ThreadInfo, 'id' | 'note'>, waits: number): string => (id !== 'uploads' || waits === 0 ? note : waits === 1 ? '1 finding waits' : `${waits} findings wait`);
 
-export function sidePanel({ chosen, query, presence, waits, pick, search }: Panel): HTMLElement {
-  const found = THREADS.filter((thread) => thread.title.toLowerCase().includes(query.trim().toLowerCase()));
-  return h(
-    'nav',
-    { class: 'side', 'aria-label': 'Threads', 'data-k': 'side' },
-    h('div', { class: 'side-head' }, h('strong', null, 'Upload service'), h('span', { class: 'as-caption' }, '2 agents')),
-    p('field', { value: query, kind: 'search', placeholder: 'Search threads' }, { key: 'search', name: 'Search threads', on: { change: (value) => search(String(value)) } }),
-    found.length === 0 ? h('p', { class: 'as-empty', 'data-k': 'none' }, 'No thread has this word.') : null,
-    (['Now', 'Earlier'] as const).map((name) => {
-      const threads = found.filter((thread) => thread.group === name);
-      return threads.length === 0
-        ? null
-        : h(
-            'section',
-            { 'data-k': name },
-            h('h4', { class: 'as-heading' }, name),
-            h(
-              'ul',
-              { class: 'side-list' },
-              threads.map(({ id, title, state, note }) =>
-                h(
-                  'li',
-                  { 'data-k': id },
-                  h(
-                    'button',
-                    { type: 'button', class: 'side-row', 'aria-current': id === chosen ? 'true' : null, 'data-state': state, onclick: () => pick(id) },
-                    STATE_MARK[state](),
-                    h(
-                      'span',
-                      { class: 'side-text' },
-                      h('span', { class: 'side-title' }, title),
-                      h('span', { class: 'side-note' }, h('span', { class: 'as-caption' }, noteOf({ id, note }, waits)), id === 'uploads' ? h('span', { class: 'side-faces' }, peopleIn(presence).map(({ actor }) => avatar(actor, undefined, true))) : null),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+export const workspaceButton = (label: string, glyph: string, press: () => void, props: Record<string, unknown> = {}): HTMLElement =>
+  h('button', { type: 'button', class: 'workspace-button', title: label, 'aria-label': label, onclick: press, ...props }, icon(glyph));
+
+/** The catalogue replaces query parameters. Keep the thread arrows local to the workspace. */
+export class ThreadList {
+  private query = '';
+  private attention = false;
+  private readonly collapsed = new Set<Group>(['Snoozed', 'Settled']);
+  private readonly searchCollapsed = new Set<Group>();
+  private visits: string[] = [];
+  private at = -1;
+  environment = 'local';
+
+  constructor(private readonly redraw: () => void, private readonly pick: (id: string) => void) {}
+
+  private get closed(): Set<Group> {
+    return this.query.trim() ? this.searchCollapsed : this.collapsed;
+  }
+
+  private toggle(group: Group): void {
+    if (!this.closed.delete(group)) this.closed.add(group);
+    this.redraw();
+  }
+
+  private travel(delta: number): void {
+    const id = this.visits[this.at + delta];
+    if (id) {
+      this.at += delta;
+      this.pick(id);
+    }
+  }
+
+  draw(chosen: string, waits: number, close: () => void): HTMLElement {
+    if (this.visits[this.at] !== chosen) this.visits.splice(++this.at, Infinity, chosen);
+    const query = this.query.trim().toLowerCase();
+    const found = THREADS.filter(({ id, title, state }) =>
+      (id !== 'new' || this.visits.includes(id)) && title.toLowerCase().includes(query) &&
+      (!this.attention || state === 'waiting' || state === 'warning' || (id === 'uploads' && waits > 0)),
+    );
+    const row = (thread: ThreadInfo): HTMLElement => {
+      const { id, title, state, group } = thread;
+      const note = noteOf(thread, waits);
+      return h('button', {
+        class: 'side-row', type: 'button', 'data-k': id, 'aria-current': id === chosen ? 'true' : null,
+        title: `${title} · ${note}`, onclick: () => this.pick(id),
+      }, icon(!group ? 'inbox' : group === 'Orchestrators' ? 'agent' : 'comment'),
+      h('span', { class: 'side-title' }, title), STATE_MARK[state](), h('span', { class: 'sr' }, note));
+    };
+    return h(
+      'nav', { class: 'side', id: 'workspace-threads', 'aria-label': 'Threads', 'data-k': 'side' },
+      h('div', { class: 'side-head' },
+        workspaceButton('Hide threads', 'table', close),
+        h('strong', null, 'Workspace'),
+        workspaceButton('Back', 'arrow-up', () => this.travel(-1), { disabled: this.at < 1 }),
+        workspaceButton('Forward', 'arrow-up', () => this.travel(1), { disabled: this.at === this.visits.length - 1 }),
+      ),
+      h('div', { class: 'side-search' }, icon('search'),
+        h('input', { type: 'search', value: this.query, placeholder: 'Search', 'aria-label': 'Search threads',
+          oninput: (event: Event) => {
+            this.query = (event.currentTarget as HTMLInputElement).value;
+            this.searchCollapsed.clear();
+            this.redraw();
+          },
+        }),
+        workspaceButton('Needs attention', 'filter', () => {
+          this.attention = !this.attention;
+          this.redraw();
+        }, { 'aria-pressed': this.attention }),
+        workspaceButton('New thread', 'edit', () => {
+          this.query = '';
+          this.attention = false;
+          this.collapsed.delete('Projects');
+          this.pick('new');
+        }),
+      ),
+      h('div', { class: 'side-groups' },
+        found.filter(({ group }) => group === null).map(row),
+        found.length === 0 ? h('p', { class: 'as-empty' }, 'No matching threads') : null,
+        (Object.keys(GROUPS) as Group[]).map((name) => {
+          const threads = found.filter((thread) => thread.group === name);
+          if (!threads.length) return null;
+          const expanded = !this.closed.has(name);
+          const id = `threads-${name}`;
+          return h('section', { 'data-k': name },
+            h('button', { type: 'button', class: 'side-group', 'aria-controls': id, 'aria-expanded': expanded, onclick: () => this.toggle(name) },
+              icon(GROUPS[name]), h('span', null, name), h('span', null, threads.length), icon(expanded ? 'chevron-down' : 'chevron-right')),
+            h('ul', { class: 'side-list', id, hidden: !expanded }, threads.map((item) => h('li', { 'data-k': item.id }, row(item)))),
           );
-    }),
-  );
+        }),
+      ),
+      h('section', { class: 'side-hosts', 'aria-label': 'Environments' },
+        h('strong', null, 'Environments'),
+        ['local', 'node-a', 'node-b'].map((host) => h('button', {
+          type: 'button', 'aria-pressed': this.environment === host,
+          onclick: () => { this.environment = host; this.redraw(); },
+        }, icon('terminal'), host, this.environment === host ? mark('check', 'success') : null)),
+      ),
+      h('div', { class: 'side-tools' },
+        workspaceButton('Expand all groups', 'chevron-down', () => { this.closed.clear(); this.redraw(); }),
+        workspaceButton('Collapse all groups', 'chevron-right', () => {
+          for (const group of Object.keys(GROUPS) as Group[]) this.closed.add(group);
+          this.redraw();
+        }),
+        workspaceButton('Show settled threads', 'archive', () => {
+          this.query = '';
+          this.attention = false;
+          this.collapsed.delete('Settled');
+          this.redraw();
+          requestAnimationFrame(() => document.querySelector<HTMLElement>('#threads-Settled button')?.focus({ preventScroll: false }));
+        }),
+      ),
+    );
+  }
 }
 
 // ---------------------------------------------------------------- the page on the right
