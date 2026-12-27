@@ -40,8 +40,19 @@ fn push_error(
     });
 }
 
+const MAX_SAFE_INTEGER_U64: u64 = 9_007_199_254_740_991;
+const MAX_SAFE_INTEGER_F64: f64 = 9_007_199_254_740_991.0;
+
+fn is_parity_whitespace(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\u{0085}' | '\u{FEFF}')
+}
+
+fn trim_parity_whitespace(s: &str) -> &str {
+    s.trim_matches(is_parity_whitespace)
+}
+
 fn is_non_empty_str(v: &Value) -> Option<&str> {
-    v.as_str().filter(|s| !s.trim().is_empty())
+    v.as_str().filter(|s| !trim_parity_whitespace(s).is_empty())
 }
 
 fn is_valid_tone(s: &str) -> bool {
@@ -58,13 +69,13 @@ fn is_finite_non_negative(v: &Value) -> bool {
 
 fn is_finite_non_negative_int(v: &Value) -> bool {
     if let Some(u) = v.as_u64() {
-        return u <= (1u64 << 53);
+        return u <= MAX_SAFE_INTEGER_U64;
     }
     if let Some(i) = v.as_i64() {
-        return i >= 0;
+        return i >= 0 && (i as u64) <= MAX_SAFE_INTEGER_U64;
     }
     if let Some(f) = v.as_f64() {
-        return f.is_finite() && f >= 0.0 && f.fract() == 0.0;
+        return f.is_finite() && f >= 0.0 && f <= MAX_SAFE_INTEGER_F64 && f.fract() == 0.0;
     }
     false
 }
@@ -83,7 +94,7 @@ fn validate_id(v: Option<&Value>, path: &str, errors: &mut Vec<StatusViewValidat
         push_error(errors, path, "invalid_id", "Expected a non-empty string id");
         return;
     };
-    if unsafe_name(s.trim()) {
+    if unsafe_name(trim_parity_whitespace(s)) {
         push_error(errors, path, "unsafe_key", format!("Unsafe key \"{s}\" is not allowed"));
     }
 }

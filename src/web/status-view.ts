@@ -195,6 +195,7 @@ export function getStatusViewCss(): string {
   font-weight: 600;
   font-variant-numeric: tabular-nums;
   color: var(--as-fg, #0f172a);
+  overflow-wrap: anywhere;
 }
 .as-sv-metric-delta {
   font-size: 11px;
@@ -275,7 +276,8 @@ export function getStatusViewCss(): string {
   border: 1px solid var(--as-border, rgba(148, 163, 184, 0.3));
   background: var(--as-surface-subtle, rgba(148, 163, 184, 0.1));
   color: var(--as-fg, #0f172a);
-  white-space: nowrap;
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .as-sv-status-dot {
   width: 7px;
@@ -563,8 +565,22 @@ export function createStatusViewRenderer(
   }
 
   let currentSpec: StatusViewSpecV1 | null = null;
+  let lastSurfaceId: string | null = null;
+  let renderAbort: AbortController | null = null;
   const sortState = new Map<string, { column: string; direction: 'asc' | 'desc' }>();
   const expandedState = new Map<string, boolean>();
+
+  function listen(
+    target: EventTarget,
+    type: string,
+    handler: EventListenerOrEventListenerObject,
+  ): void {
+    if (renderAbort) {
+      target.addEventListener(type, handler, { signal: renderAbort.signal });
+    } else {
+      target.addEventListener(type, handler);
+    }
+  }
 
   function buildContext(sectionId?: string, itemId?: string): { sectionId?: string; itemId?: string } {
     return {
@@ -604,7 +620,7 @@ export function createStatusViewRenderer(
     a.rel = 'noopener noreferrer';
     a.textContent = label;
     if (options.onOpenLink || options.onAction) {
-      a.addEventListener('click', (ev) => {
+      listen(a, 'click', (ev) => {
         if (options.onOpenLink) {
           ev.preventDefault();
         }
@@ -681,9 +697,10 @@ export function createStatusViewRenderer(
         const btn = doc.createElement('button');
         btn.type = 'button';
         btn.className = 'as-sv-sort-btn';
+        btn.dataset['focusKey'] = `sort:${section.id}:${col.id}`;
         const arrow = isSorted ? (activeSort.direction === 'asc' ? ' ▲' : ' ▼') : '';
         btn.textContent = `${col.label}${arrow}`;
-        btn.addEventListener('click', () => {
+        listen(btn, 'click', () => {
           const nextDir: 'asc' | 'desc' =
             isSorted && activeSort.direction === 'asc' ? 'desc' : 'asc';
           sortState.set(section.id, { column: col.id, direction: nextDir });
@@ -757,7 +774,7 @@ export function createStatusViewRenderer(
           btn.type = 'button';
           btn.className = 'as-sv-action-btn';
           btn.textContent = 'Thread';
-          btn.addEventListener('click', () => emitThread(row.thread_link!, section.id, row.id));
+          listen(btn, 'click', () => emitThread(row.thread_link!, section.id, row.id));
           td.appendChild(btn);
         } else if (colIdx === 0 && row.action_ref) {
           td.appendChild(doc.createTextNode(' '));
@@ -765,7 +782,7 @@ export function createStatusViewRenderer(
           btn.type = 'button';
           btn.className = 'as-sv-action-btn';
           btn.textContent = 'Open';
-          btn.addEventListener('click', () => emitActionRef(row.action_ref!, section.id, row.id));
+          listen(btn, 'click', () => emitActionRef(row.action_ref!, section.id, row.id));
           td.appendChild(btn);
         }
 
@@ -811,9 +828,10 @@ export function createStatusViewRenderer(
         const toggle = doc.createElement('button');
         toggle.type = 'button';
         toggle.className = 'as-sv-tree-toggle';
+        toggle.dataset['focusKey'] = `tree-toggle:${sectionId}:${node.id}`;
         toggle.setAttribute('aria-label', isExpanded ? `Collapse ${node.label}` : `Expand ${node.label}`);
         toggle.textContent = isExpanded ? '▾' : '▸';
-        toggle.addEventListener('click', () => {
+        listen(toggle, 'click', () => {
           expandedState.set(stateKey, !isExpanded);
           render();
         });
@@ -860,14 +878,14 @@ export function createStatusViewRenderer(
         btn.type = 'button';
         btn.className = 'as-sv-action-btn';
         btn.textContent = 'Thread';
-        btn.addEventListener('click', () => emitThread(node.thread_link!, sectionId, node.id));
+        listen(btn, 'click', () => emitThread(node.thread_link!, sectionId, node.id));
         row.appendChild(btn);
       } else if (node.action_ref) {
         const btn = doc.createElement('button');
         btn.type = 'button';
         btn.className = 'as-sv-action-btn';
         btn.textContent = 'Open';
-        btn.addEventListener('click', () => emitActionRef(node.action_ref!, sectionId, node.id));
+        listen(btn, 'click', () => emitActionRef(node.action_ref!, sectionId, node.id));
         row.appendChild(btn);
       }
 
@@ -969,6 +987,14 @@ export function createStatusViewRenderer(
         sub.className = 'as-sv-section-desc';
         sub.textContent = item.subtitle;
         row.appendChild(sub);
+      }
+      if (item.action_ref) {
+        const btn = doc.createElement('button');
+        btn.type = 'button';
+        btn.className = 'as-sv-action-btn';
+        btn.textContent = 'Open';
+        listen(btn, 'click', () => emitActionRef(item.action_ref!, section.id, item.id));
+        row.appendChild(btn);
       }
       card.appendChild(row);
       card.appendChild(renderProgressDom(doc, item.progress, item.tone));
@@ -1176,10 +1202,20 @@ export function createStatusViewRenderer(
   }
 
   function render(): void {
+    const active = doc.activeElement;
+    const restoreFocusKey =
+      active instanceof HTMLElement && root.contains(active)
+        ? active.dataset['focusKey'] ?? null
+        : null;
+
+    renderAbort?.abort();
+    renderAbort = new AbortController();
+
     while (root.firstChild) {
       root.removeChild(root.firstChild);
     }
     if (!currentSpec) {
+      root.removeAttribute('data-as-surface-id');
       return;
     }
 
@@ -1286,6 +1322,13 @@ export function createStatusViewRenderer(
           break;
       }
     }
+
+    if (restoreFocusKey) {
+      const target = root.querySelector<HTMLElement>(
+        `[data-focus-key="${CSS.escape ? CSS.escape(restoreFocusKey) : restoreFocusKey.replace(/"/g, '\\"')}"]`,
+      );
+      target?.focus();
+    }
   }
 
   return {
@@ -1293,6 +1336,9 @@ export function createStatusViewRenderer(
     update(spec: StatusViewSpecV1 | null): void {
       if (spec === null) {
         currentSpec = null;
+        lastSurfaceId = null;
+        sortState.clear();
+        expandedState.clear();
         render();
         return;
       }
@@ -1302,11 +1348,19 @@ export function createStatusViewRenderer(
           `Invalid StatusViewSpecV1: ${res.errors[0]?.path ?? '$'} ${res.errors[0]?.message ?? 'validation failed'}`,
         );
       }
+      if (lastSurfaceId !== res.value.surface_id) {
+        sortState.clear();
+        expandedState.clear();
+        lastSurfaceId = res.value.surface_id;
+      }
       currentSpec = res.value;
       render();
     },
     setOptions(next: Partial<StatusViewRendererOptions>): void {
-      options = { ...options, ...next };
+      options = {
+        document: doc,
+        ...next,
+      };
       if (options.theme) {
         root.setAttribute('data-as-theme', options.theme);
       } else {
@@ -1315,7 +1369,10 @@ export function createStatusViewRenderer(
       render();
     },
     destroy(): void {
+      renderAbort?.abort();
+      renderAbort = null;
       currentSpec = null;
+      lastSurfaceId = null;
       sortState.clear();
       expandedState.clear();
       while (root.firstChild) {
@@ -1326,13 +1383,17 @@ export function createStatusViewRenderer(
   };
 }
 
+export interface RenderStatusViewHtmlOptions extends SurfaceImagePolicyOptions {
+  readonly omitHeader?: boolean;
+}
+
 /**
  * Pure string HTML renderer for OpenUI fallback hosts without a native DOM renderer.
  * Produces strictly escaped, script-free HTML styled with `--as-*` tokens.
  */
 export function renderStatusViewHtml(
   spec: StatusViewSpecV1,
-  options?: SurfaceImagePolicyOptions,
+  options?: RenderStatusViewHtmlOptions,
 ): string {
   const res = validateStatusViewSpecV1(spec);
   if (!res.ok) {
@@ -1497,6 +1558,9 @@ export function renderStatusViewHtml(
           .join('')}</div>`
       : '';
 
+  const headerBlock = options?.omitHeader
+    ? ''
+    : `<header class="as-sv-header"><h2 class="as-sv-title">${escapeHtml(spec.title)}</h2>${spec.subtitle ? `<p class="as-sv-subtitle">${escapeHtml(spec.subtitle)}</p>` : ''}${spec.summary ? `<p class="as-sv-summary">${escapeHtml(spec.summary)}</p>` : ''}</header>`;
   const sectionsHtml = spec.sections.map(renderSectionHtml).join('');
-  return `<div class="as-status-view" data-as-surface-schema="${STATUS_VIEW_SCHEMA_ID}" data-as-surface-id="${escapeHtml(spec.surface_id)}"><header class="as-sv-header"><h2 class="as-sv-title">${escapeHtml(spec.title)}</h2>${spec.subtitle ? `<p class="as-sv-subtitle">${escapeHtml(spec.subtitle)}</p>` : ''}${spec.summary ? `<p class="as-sv-summary">${escapeHtml(spec.summary)}</p>` : ''}</header>${metricsHtml}${sectionsHtml}</div>`;
+  return `<div class="as-status-view" data-as-surface-schema="${STATUS_VIEW_SCHEMA_ID}" data-as-surface-id="${escapeHtml(spec.surface_id)}">${headerBlock}${metricsHtml}${sectionsHtml}</div>`;
 }

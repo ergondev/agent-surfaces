@@ -231,8 +231,14 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+const TRIM_WS_RE = /^[\s\u0085\uFEFF]+|[\s\u0085\uFEFF]+$/g;
+
+function trimParityWhitespace(value: string): string {
+  return value.replace(TRIM_WS_RE, '');
+}
+
 function isNonEmptyString(value: unknown): value is string {
-  return typeof value === 'string' && value.trim().length > 0;
+  return typeof value === 'string' && trimParityWhitespace(value).length > 0;
 }
 
 function isSafeKey(value: string): boolean {
@@ -244,7 +250,7 @@ function isFiniteNonNegativeNumber(value: unknown): value is number {
 }
 
 function isFiniteNonNegativeInt(value: unknown): value is number {
-  return typeof value === 'number' && Number.isInteger(value) && value >= 0;
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
 }
 
 /**
@@ -310,7 +316,7 @@ function validateId(
     pushError(errors, path, 'invalid_id', 'Expected a non-empty string id');
     return;
   }
-  if (!isSafeKey(value.trim())) {
+  if (!isSafeKey(trimParityWhitespace(value))) {
     pushError(errors, path, 'unsafe_key', `Unsafe key "${value}" is not allowed`);
   }
 }
@@ -915,25 +921,45 @@ export function isStatusViewSpecV1(input: unknown): input is StatusViewSpecV1 {
   return validateStatusViewSpecV1(input).ok;
 }
 
+function matchesOuterSurfaceId(outerId: unknown, innerId: string): boolean {
+  if (outerId === undefined) {
+    return true;
+  }
+  if (typeof outerId !== 'string') {
+    return false;
+  }
+  return trimParityWhitespace(outerId) === trimParityWhitespace(innerId);
+}
+
 /**
  * Deterministic extractor for MCP tool outputs, A2UI message arrays, AG-UI events,
  * or direct `StatusViewSpecV1` objects. Performs zero heuristic sniffing: only accepts
- * payloads that explicitly declare `schema === "agent-surfaces.status-view.v1"` and
- * pass full `validateStatusViewSpecV1` validation.
+ * payloads that explicitly declare `schema === "agent-surfaces.status-view.v1"`,
+ * pass full `validateStatusViewSpecV1` validation, and have consistent envelope IDs.
  */
 export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null {
   if (input === null || input === undefined) {
     return null;
   }
 
-  // 1. Direct StatusViewSpecV1 or dual-content envelope `{ schema, surface_id, spec, a2ui?, agui?, fallback? }`
+  // 1. Direct StatusViewSpecV1 or dual-content envelope `{ schema, surface_id?, spec, a2ui?, agui?, fallback? }`
   if (isRecord(input) && input['schema'] === STATUS_VIEW_SCHEMA_ID) {
-    const candidate = isRecord(input['spec']) ? input['spec'] : input;
-    const res = validateStatusViewSpecV1(candidate);
+    if (isRecord(input['spec'])) {
+      const res = validateStatusViewSpecV1(input['spec']);
+      if (!res.ok) {
+        return null;
+      }
+      const outerId = input['surface_id'] !== undefined ? input['surface_id'] : input['surfaceId'];
+      if (!matchesOuterSurfaceId(outerId, res.value.surface_id)) {
+        return null;
+      }
+      return res.value;
+    }
+    const res = validateStatusViewSpecV1(input);
     return res.ok ? res.value : null;
   }
 
-  // 2. MCP structuredContent wrapper or content[].text JSON mirror
+  // 2. MCP structuredContent wrapper or content[].text JSON mirror (strictly type === 'text')
   if (isRecord(input)) {
     if (input['structuredContent'] !== undefined) {
       const fromStructured = extractStatusViewSpecV1(input['structuredContent']);
@@ -943,9 +969,13 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
     }
     if (Array.isArray(input['content'])) {
       for (const block of input['content']) {
-        if (isRecord(block) && typeof block['text'] === 'string') {
+        if (
+          isRecord(block) &&
+          block['type'] === 'text' &&
+          typeof block['text'] === 'string'
+        ) {
           const trimmed = block['text'].trim();
-          if (trimmed.startsWith('{') && trimmed.includes(STATUS_VIEW_SCHEMA_ID)) {
+          if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
             try {
               const parsed: unknown = JSON.parse(trimmed);
               const fromText = extractStatusViewSpecV1(parsed);
@@ -961,7 +991,7 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
     }
   }
 
-  // 3. A2UI message array (dataModelUpdate.contents.spec or contents directly)
+  // 3. A2UI message array (dataModelUpdate at path '/statusView') or AG-UI event array
   if (Array.isArray(input)) {
     for (const item of input) {
       if (!isRecord(item)) {
@@ -969,11 +999,19 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
       }
       const dmu = item['dataModelUpdate'];
       if (isRecord(dmu) && isRecord(dmu['contents'])) {
+        const dmuPath = dmu['path'];
+        if (dmuPath !== undefined && dmuPath !== '/statusView') {
+          continue;
+        }
         const contents = dmu['contents'];
         if (contents['schema'] === STATUS_VIEW_SCHEMA_ID) {
           const candidate = isRecord(contents['spec']) ? contents['spec'] : contents;
           const res = validateStatusViewSpecV1(candidate);
-          if (res.ok) {
+          if (
+            res.ok &&
+            matchesOuterSurfaceId(dmu['surfaceId'], res.value.surface_id) &&
+            matchesOuterSurfaceId(contents['surfaceId'], res.value.surface_id)
+          ) {
             return res.value;
           }
         }
@@ -1001,7 +1039,13 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
     if (val['schema'] === STATUS_VIEW_SCHEMA_ID) {
       const candidate = isRecord(val['spec']) ? val['spec'] : val;
       const res = validateStatusViewSpecV1(candidate);
-      return res.ok ? res.value : null;
+      if (
+        res.ok &&
+        matchesOuterSurfaceId(val['surfaceId'], res.value.surface_id)
+      ) {
+        return res.value;
+      }
+      return null;
     }
   }
 
@@ -1012,13 +1056,17 @@ export function extractStatusViewSpecV1(input: unknown): StatusViewSpecV1 | null
     isRecord(input['snapshot']['surfaces'])
   ) {
     const surfaces = input['snapshot']['surfaces'];
-    for (const entry of Object.values(surfaces)) {
+    for (const [surfaceKey, entry] of Object.entries(surfaces)) {
       if (!isRecord(entry) || entry['schema'] !== STATUS_VIEW_SCHEMA_ID) {
         continue;
       }
       const candidate = isRecord(entry['spec']) ? entry['spec'] : entry;
       const res = validateStatusViewSpecV1(candidate);
-      if (res.ok) {
+      if (
+        res.ok &&
+        matchesOuterSurfaceId(surfaceKey, res.value.surface_id) &&
+        matchesOuterSurfaceId(entry['surfaceId'], res.value.surface_id)
+      ) {
         return res.value;
       }
     }

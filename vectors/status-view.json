@@ -248,6 +248,69 @@
         "query": { "total_matching": 3.5 },
         "sections": []
       }
+    },
+    {
+      "name": "accept_max_safe_integer_total_matching",
+      "expect_ok": true,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "max-safe-total",
+        "title": "Max Safe Total",
+        "query": { "total_matching": 9007199254740991 },
+        "sections": []
+      }
+    },
+    {
+      "name": "reject_unsafe_integer_total_matching",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "unsafe-total",
+        "title": "Unsafe Total",
+        "query": { "total_matching": 9007199254740994 },
+        "sections": []
+      }
+    },
+    {
+      "name": "reject_unsafe_float_total_matching",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "unsafe-float-total",
+        "title": "Unsafe Float Total",
+        "query": { "total_matching": 9007199254740994.0 },
+        "sections": []
+      }
+    },
+    {
+      "name": "reject_bom_only_title",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "bom-title",
+        "title": "\uFEFF",
+        "sections": []
+      }
+    },
+    {
+      "name": "reject_nel_only_title",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "nel-title",
+        "title": "\u0085",
+        "sections": []
+      }
+    },
+    {
+      "name": "reject_bom_padded_unsafe_surface_id",
+      "expect_ok": false,
+      "input": {
+        "schema": "agent-surfaces.status-view.v1",
+        "surface_id": "\uFEFF__proto__\u0085",
+        "title": "Padded Unsafe ID",
+        "sections": []
+      }
     }
   ]
 }

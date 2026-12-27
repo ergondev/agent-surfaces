@@ -282,10 +282,11 @@ function resolveHeaderField(
   }
 
   const hasPayload = 'payload' in envelope && envelope['payload'] !== undefined;
+  const isBareStatusView = !hasPayload && envelope['schema'] === STATUS_VIEW_SCHEMA_ID;
 
   return (
     normalizeHeaderValue(envelopeHeader?.[field]) ??
-    (hasPayload || field !== 'title'
+    (hasPayload || (field !== 'title' && !(isBareStatusView && field === 'subtitle'))
       ? normalizeHeaderValue(envelope[field])
       : undefined)
   );
@@ -448,7 +449,8 @@ export function renderOpenUiSurfaceDocument(
 
   const theme = resolveTheme(options?.theme);
   const overrideCss = formatTokenOverrideCss(options?.tokenOverrides);
-  const headerHtml = renderOpenUiHeaderHtml(resolveOpenUiHeader(envelope, options));
+  const resolvedHeader = resolveOpenUiHeader(envelope, options);
+  const headerHtml = renderOpenUiHeaderHtml(resolvedHeader);
   const wrapperCss = getOpenUiWrapperCss();
   const schema = envelope['schema'];
 
@@ -585,7 +587,12 @@ export function renderOpenUiSurfaceDocument(
           }
         : undefined;
 
-    const bodyHtml = renderStatusViewHtml(rawPayload, imagePolicy);
+    const bodyHtml = renderStatusViewHtml(rawPayload, {
+      ...imagePolicy,
+      omitHeader:
+        headerHtml.length > 0 &&
+        resolvedHeader?.title !== undefined,
+    });
     const styleCss = `${getBaseTokensCss()}\n${wrapperCss}\n${getStatusViewCss()}${overrideCss}`;
     const surfaceAttr = surfaceId
       ? ` data-as-surface-id="${escapeHtmlAttr(surfaceId)}"`

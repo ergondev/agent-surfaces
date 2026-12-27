@@ -392,7 +392,10 @@ export function toA2uiStatusViewMessages(
   const safeSurfaceId = assertSafeSurfaceId(spec.surface_id);
   const rootId = options?.rootId?.trim() || 'root';
   const catalogId = options?.catalogId?.trim() || A2UI_CATALOG_ID;
-  const sanitizedSpec = sanitizeStatusViewSpecForTransport(spec, options);
+  const sanitizedSpec: StatusViewSpecV1 = {
+    ...sanitizeStatusViewSpecForTransport(spec, options),
+    surface_id: safeSurfaceId,
+  };
 
   const sectionIds: string[] = [];
   const sectionNodes: A2UiComponentNode[] = sanitizedSpec.sections.map((section, idx) => {

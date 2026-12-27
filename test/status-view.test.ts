@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createElement } from 'react';
+import { act, createElement } from 'react';
+import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it, vi } from 'vitest';
 import {
@@ -263,5 +264,240 @@ describe('status-view Web DOM and React renderers', () => {
   it('renders React StatusView wrapper cleanly on SSR', () => {
     const markup = renderToStaticMarkup(createElement(StatusView, { spec: sampleSpec(), theme: 'dark' }));
     expect(markup).toContain('data-as-react-status-view="true"');
+  });
+
+  it('replaces React image policy atomically when props are removed', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const spec = sampleSpec();
+
+    act(() => {
+      root.render(createElement(StatusView, { spec }));
+    });
+    expect(host.querySelectorAll('img')).toHaveLength(0);
+
+    act(() => {
+      root.render(
+        createElement(StatusView, {
+          spec,
+          allowedImageOrigins: ['https://example.org'],
+        }),
+      );
+    });
+    expect(host.querySelectorAll('img')).toHaveLength(2);
+
+    act(() => {
+      root.render(createElement(StatusView, { spec }));
+    });
+    expect(host.querySelectorAll('img')).toHaveLength(0);
+
+    act(() => {
+      root.render(
+        createElement(StatusView, {
+          spec,
+          resolveImageUrl: (url: string) => url,
+        }),
+      );
+    });
+    expect(host.querySelectorAll('img')).toHaveLength(2);
+
+    act(() => {
+      root.render(
+        createElement(StatusView, {
+          spec,
+          allowedImageOrigins: [],
+        }),
+      );
+    });
+    expect(host.querySelectorAll('img')).toHaveLength(0);
+
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  });
+
+  it('does not preventDefault on React links unless onOpenLink is provided', () => {
+    const host = document.createElement('div');
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    const spec = sampleSpec();
+
+    act(() => {
+      root.render(createElement(StatusView, { spec }));
+    });
+    const link1 = host.querySelector<HTMLAnchorElement>('a.as-sv-link');
+    expect(link1).not.toBeNull();
+    const ev1 = new MouseEvent('click', { bubbles: true, cancelable: true });
+    link1!.dispatchEvent(ev1);
+    expect(ev1.defaultPrevented).toBe(false);
+
+    const onOpenLink = vi.fn();
+    act(() => {
+      root.render(createElement(StatusView, { spec, onOpenLink }));
+    });
+    const link2 = host.querySelector<HTMLAnchorElement>('a.as-sv-link');
+    const ev2 = new MouseEvent('click', { bubbles: true, cancelable: true });
+    link2!.dispatchEvent(ev2);
+    expect(ev2.defaultPrevented).toBe(true);
+    expect(onOpenLink).toHaveBeenCalledTimes(1);
+
+    act(() => {
+      root.render(createElement(StatusView, { spec }));
+    });
+    const link3 = host.querySelector<HTMLAnchorElement>('a.as-sv-link');
+    const ev3 = new MouseEvent('click', { bubbles: true, cancelable: true });
+    link3!.dispatchEvent(ev3);
+    expect(ev3.defaultPrevented).toBe(false);
+
+    act(() => {
+      root.unmount();
+    });
+    host.remove();
+  });
+
+  it('enforces exact extraction identity, MCP text blocks, escaped JSON, and A2UI paths', () => {
+    const spec = sampleSpec();
+
+    // Mismatched outer/inner surface_id must be rejected
+    expect(
+      extractStatusViewSpecV1({
+        schema: STATUS_VIEW_SCHEMA_ID,
+        surface_id: 'other-surface',
+        spec,
+      }),
+    ).toBeNull();
+
+    // Non-text MCP content block with text field must be rejected
+    expect(
+      extractStatusViewSpecV1({
+        content: [{ type: 'resource', text: JSON.stringify(spec) }],
+      }),
+    ).toBeNull();
+
+    // Valid MCP text block with escaped hyphen in schema must succeed
+    const escapedJson = JSON.stringify(spec).replace(
+      'agent-surfaces.status-view.v1',
+      'agent\\u002dsurfaces.status-view.v1',
+    );
+    expect(
+      extractStatusViewSpecV1({
+        content: [{ type: 'text', text: escapedJson }],
+      })?.surface_id,
+    ).toBe(spec.surface_id);
+
+    // Unrelated A2UI dataModelUpdate path must be rejected
+    const a2uiMsgs = toA2uiStatusViewMessages(spec);
+    const badPath = a2uiMsgs.map((m) =>
+      'dataModelUpdate' in m
+        ? { dataModelUpdate: { ...m.dataModelUpdate, path: '/unrelated' } }
+        : m,
+    );
+    expect(extractStatusViewSpecV1(badPath)).toBeNull();
+
+    // A2UI trims surface_id on sanitizedSpec to match AG-UI
+    const padded = { ...spec, surface_id: '  status-projects-001  ' };
+    const paddedA2ui = toA2uiStatusViewMessages(padded);
+    const dmu = paddedA2ui.find((m) => 'dataModelUpdate' in m);
+    expect(dmu && 'dataModelUpdate' in dmu ? dmu.dataModelUpdate.surfaceId : '').toBe('status-projects-001');
+    const innerSpec =
+      dmu && 'dataModelUpdate' in dmu
+        ? (dmu.dataModelUpdate.contents as { spec: StatusViewSpecV1 }).spec
+        : null;
+    expect(innerSpec?.surface_id).toBe('status-projects-001');
+  });
+
+  it('resets state across surfaces, disposes stale listeners, restores focus, and wires progress actions', () => {
+    const onAction = vi.fn();
+
+    const specA: StatusViewSpecV1 = {
+      ...sampleSpec(),
+      surface_id: 'surface-a',
+      sections: [
+        ...sampleSpec().sections.slice(0, 2),
+        {
+          kind: 'progress',
+          id: 'sec-progress',
+          title: 'Delivery Progress',
+          items: [
+            {
+              id: 'p-1',
+              label: 'acme/surfaces',
+              action_ref: 'open-progress-1',
+              progress: { done: 8, total: 12, unit: 'issues' },
+            },
+          ],
+        },
+      ],
+    };
+
+    const controller = createStatusViewRenderer({ onAction });
+    const root = controller.element;
+    document.body.appendChild(root);
+    controller.update(specA);
+
+    // Progress action_ref button triggers onAction
+    const progressActionBtn = root.querySelector<HTMLButtonElement>('.as-sv-progress-item .as-sv-action-btn');
+    expect(progressActionBtn).not.toBeNull();
+    progressActionBtn!.click();
+    expect(onAction).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actionRef: 'open-progress-1',
+        sectionId: 'sec-progress',
+        itemId: 'p-1',
+      }),
+    );
+    onAction.mockClear();
+
+    // Retain detached action button reference before re-render
+    const staleBtn = progressActionBtn!;
+
+    // Toggle tree node and verify focus is restored to the new toggle button
+    const toggleBtn = root.querySelector<HTMLButtonElement>('.as-sv-tree-toggle');
+    expect(toggleBtn).not.toBeNull();
+    toggleBtn!.focus();
+    toggleBtn!.click();
+    const afterToggleBtn = root.querySelector<HTMLButtonElement>('.as-sv-tree-toggle');
+    const afterTreeItem = root.querySelector<HTMLLIElement>('li[role="treeitem"]');
+    expect(afterTreeItem?.getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(afterToggleBtn);
+
+    // Stale detached button must NOT fire onAction after re-render
+    staleBtn.click();
+    expect(onAction).not.toHaveBeenCalled();
+
+    // Switching to another surface with same section/node IDs resets collapsed state
+    const specB: StatusViewSpecV1 = { ...specA, surface_id: 'surface-b' };
+    controller.update(specB);
+    const treeItemB = root.querySelector<HTMLLIElement>('li[role="treeitem"]');
+    expect(treeItemB?.getAttribute('aria-expanded')).toBe('true');
+
+    // Detached button after destroy must NOT fire onAction
+    const actionBtnB = root.querySelector<HTMLButtonElement>('.as-sv-progress-item .as-sv-action-btn');
+    controller.destroy();
+    actionBtnB?.click();
+    expect(onAction).not.toHaveBeenCalled();
+
+    root.remove();
+  });
+
+  it('does not duplicate title/subtitle in OpenUI document rendering', () => {
+    const spec = sampleSpec();
+    const html = renderOpenUiSurfaceDocument(spec);
+    const titleMatches = html.match(/Workspace Status Breakdown/g) ?? [];
+    const subtitleMatches = html.match(/2 projects · active tasks/g) ?? [];
+    // Bare StatusView renders title/subtitle once inside the status-view header
+    expect(titleMatches.length).toBe(1);
+    expect(subtitleMatches.length).toBe(1);
+
+    // Explicit OpenUI header suppresses duplicate inner status-view header
+    const withOuterHeader = renderOpenUiSurfaceDocument(spec, {
+      title: 'Outer Title',
+      subtitle: 'Outer Subtitle',
+    });
+    expect(withOuterHeader).toContain('Outer Title');
+    expect(withOuterHeader).toContain('Outer Subtitle');
+    expect(withOuterHeader).not.toContain('class="as-sv-header"');
   });
 });

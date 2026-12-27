@@ -38,6 +38,10 @@ export function StatusView(props: StatusViewProps): ReactElement {
     callbacksRef.current = { onAction, onOpenLink, onOpenThread };
   });
 
+  const hasOnAction = onAction !== undefined;
+  const hasOnOpenLink = onOpenLink !== undefined;
+  const hasOnOpenThread = onOpenThread !== undefined;
+
   useCommitEffect(() => {
     const container = containerRef.current;
     if (!container) return;
@@ -47,9 +51,13 @@ export function StatusView(props: StatusViewProps): ReactElement {
       ...(theme !== undefined ? { theme } : {}),
       ...(allowedImageOrigins !== undefined ? { allowedImageOrigins } : {}),
       ...(resolveImageUrl !== undefined ? { resolveImageUrl } : {}),
-      onAction: (event) => callbacksRef.current.onAction?.(event),
-      onOpenLink: (href, ctx) => callbacksRef.current.onOpenLink?.(href, ctx),
-      onOpenThread: (link, ctx) => callbacksRef.current.onOpenThread?.(link, ctx),
+      ...(hasOnAction ? { onAction: (event) => callbacksRef.current.onAction?.(event) } : {}),
+      ...(hasOnOpenLink
+        ? { onOpenLink: (href, ctx) => callbacksRef.current.onOpenLink?.(href, ctx) }
+        : {}),
+      ...(hasOnOpenThread
+        ? { onOpenThread: (link, ctx) => callbacksRef.current.onOpenThread?.(link, ctx) }
+        : {}),
     };
 
     if (!controllerRef.current) {
@@ -60,7 +68,15 @@ export function StatusView(props: StatusViewProps): ReactElement {
       controllerRef.current.setOptions(opts);
     }
     controllerRef.current.update(spec);
-  }, [spec, theme, allowedImageOrigins, resolveImageUrl]);
+  }, [
+    spec,
+    theme,
+    allowedImageOrigins,
+    resolveImageUrl,
+    hasOnAction,
+    hasOnOpenLink,
+    hasOnOpenThread,
+  ]);
 
   useEffect(
     () => () => {
