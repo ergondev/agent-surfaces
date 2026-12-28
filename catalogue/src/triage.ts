@@ -342,7 +342,7 @@ export class Triage {
             h('strong', { 'aria-live': 'polite' }, `${selected.length} selected`),
             picked.some(canApprove)
               ? this.hooks.openPill
-                ? p('button', { label: 'Open in pill', kind: 'quiet' }, { key: 'open-pill', on: { press: () => this.hooks.openPill?.(selected) } })
+                ? p('button', { label: 'Open in pill', kind: 'quiet' }, { key: 'open-pill', on: { press: () => this.hooks.openPill?.(picked.filter(canApprove).map((item) => item.id)) } })
                 : h('span', { class: 'as-status' }, 'Needs approval')
               : null,
             p('button', { label: 'Defer', locked: !picked.some(canDefer) }, { key: 'defer', on: { press: () => void this.defer(selected) } }),

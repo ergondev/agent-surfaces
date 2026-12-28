@@ -389,10 +389,17 @@ export class BottomPill {
     this.hooks.changed();
   }
 
-  /** Syncs triage approval states after an action in the pill or transcript. */
-  updateTriageApproval(id: string, state: 'pending' | 'approved' | 'deferred'): void {
-    this.triageApprovals = this.triageApprovals.map((a) => (a.id === id ? { ...a, state } : a));
-    this.hooks.changed();
+  /** Syncs triage approval states from the live findings map without overriding refused actions. */
+  syncTriageApprovals(states: ReadonlyMap<string, 'pending' | 'approved' | 'deferred'>): void {
+    if (this.triageApprovals.length === 0) return;
+    let changed = false;
+    this.triageApprovals = this.triageApprovals.map((a) => {
+      const next = states.get(a.id);
+      if (!next || next === a.state) return a;
+      changed = true;
+      return { ...a, state: next };
+    });
+    if (changed) this.hooks.changed();
   }
 
   reset(): void {

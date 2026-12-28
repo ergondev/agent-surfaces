@@ -1444,7 +1444,7 @@ export function renderRunPlan(plan: RunPlan, options: RunPlanOptions = {}): Rich
   function createStepRow(stepId: string) {
     const mark = createLiveMark(doc);
     const label = make(doc, 'span', 'as-rt-step-label');
-    const srState = make(doc, 'span', 'as-sr-only');
+    const srState = make(doc, 'span', 'as-sr');
     const detail = make(doc, 'span', 'as-rt-step-detail');
     const stateNote = make(doc, 'span', 'as-rt-note');
     const time = make(doc, 'span', 'as-rt-time');
@@ -1689,6 +1689,30 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
   let chipMap = new Map<string, ReturnType<typeof createChipEntry>>();
   let extMap = new Map<string, ReturnType<typeof createExtEntry>>();
 
+  // Persistent source card elements so hover/update never drops focus inside the open card.
+  const cardBadge = make(doc, 'span', 'as-rt-cite-num');
+  const cardDomain = make(doc, 'span', 'as-rt-time');
+  const cardClose = button(doc, 'as-rt-action as-press', icon(doc, 'close'));
+  cardClose.setAttribute('aria-label', 'Close source passage');
+  cardClose.addEventListener('click', () => {
+    const prevId = activeId;
+    activeId = null;
+    drawHighlight();
+    if (prevId) {
+      root.querySelector<HTMLElement>(`.as-rt-cite-chip[data-as-source-id="${CSS.escape(prevId)}"]`)?.focus({ preventScroll: true });
+    }
+  });
+  const cardLink = Object.assign(make(doc, 'a', 'as-rt-link'), {
+    target: '_blank',
+    rel: 'noopener noreferrer',
+  });
+  const cardTitleSpan = make(doc, 'span', 'as-rt-cite-title');
+  const cardHead = make(doc, 'div', 'as-rt-cite-card-head');
+  const cardQuote = make(doc, 'blockquote', 'as-rt-cite-quote');
+  const card = make(doc, 'div', 'as-rt-cite-card as-rt-object', cardHead, cardQuote);
+  revealBody.append(card);
+  let lastQuoteKey = '';
+
   const drawHighlight = (): void => {
     for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-as-source-id]'))) {
       const isMatch = activeId !== null && el.getAttribute('data-as-source-id') === activeId;
@@ -1703,37 +1727,42 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
       revealPanel.toggleAttribute('inert', true);
       return;
     }
-    const head = make(doc, 'div', 'as-rt-cite-card-head');
     const num = data.sources.indexOf(active);
-    const badge = make(doc, 'span', 'as-rt-cite-num', `[${active.index ?? num + 1}]`);
+    setTextIfChanged(cardBadge, `[${active.index ?? num + 1}]`);
     const safeUrl = resolveSafeLinkUrl(active.url);
-    const titleNode: HTMLElement = safeUrl
-      ? Object.assign(make(doc, 'a', 'as-rt-link', revealBidiControls(active.title)), {
-          href: safeUrl,
-          target: '_blank',
-          rel: 'noopener noreferrer',
-        })
-      : make(doc, 'span', 'as-rt-cite-title', revealBidiControls(active.title));
-    head.append(badge, titleNode);
-    if (active.domain) head.append(make(doc, 'span', 'as-rt-time', revealBidiControls(active.domain)));
-    const closeBtn = button(doc, 'as-rt-action as-press', icon(doc, 'close'));
-    closeBtn.setAttribute('aria-label', 'Close source passage');
-    closeBtn.addEventListener('click', () => {
-      activeId = null;
-      drawHighlight();
-    });
-    head.append(closeBtn);
-
-    const card = make(doc, 'div', 'as-rt-cite-card as-rt-object', head);
-    if (active.quote) {
-      const quoteEl = make(doc, 'blockquote', 'as-rt-cite-quote');
-      quoteEl.append(...buildHighlightedQuote(doc, active.quote, active.matchedSpan));
-      card.append(quoteEl);
+    const shownTitle = revealBidiControls(active.title);
+    let titleNode: HTMLElement;
+    if (safeUrl) {
+      setAttrIfChanged(cardLink, 'href', safeUrl);
+      setTextIfChanged(cardLink, shownTitle);
+      titleNode = cardLink;
+    } else {
+      cardLink.removeAttribute('href');
+      setTextIfChanged(cardTitleSpan, shownTitle);
+      titleNode = cardTitleSpan;
     }
-    revealBody.replaceChildren(card);
+    const headChildren: HTMLElement[] = [cardBadge, titleNode];
+    if (active.domain) {
+      setTextIfChanged(cardDomain, revealBidiControls(active.domain));
+      headChildren.push(cardDomain);
+    }
+    headChildren.push(cardClose);
+    placeChildren(cardHead, headChildren, getActiveElementInRoot(cardHead, doc));
+
+    if (active.quote) {
+      const nextQuoteKey = `${active.quote}\u0000${active.matchedSpan ?? ''}`;
+      if (nextQuoteKey !== lastQuoteKey) {
+        lastQuoteKey = nextQuoteKey;
+        cardQuote.replaceChildren(...buildHighlightedQuote(doc, active.quote, active.matchedSpan));
+      }
+      cardQuote.hidden = false;
+    } else {
+      lastQuoteKey = '';
+      cardQuote.hidden = true;
+    }
     revealPanel.setAttribute('data-as-open', 'true');
     revealPanel.toggleAttribute('inert', false);
-    setTextIfChanged(speaker, `Source ${active.index ?? num + 1}: ${revealBidiControls(active.title)}`);
+    setTextIfChanged(speaker, `Source ${active.index ?? num + 1}: ${shownTitle}`);
   };
 
   function createChipEntry(sourceId: string) {

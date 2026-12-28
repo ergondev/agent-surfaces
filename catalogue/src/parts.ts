@@ -57,8 +57,20 @@ export class ThreadSurfaces {
 
   private fresh(): readonly [Triage, Choice, Results] {
     const { id, wire, hooks } = this;
+    const pillStateOf = (status: string): 'pending' | 'approved' | 'deferred' =>
+      status === 'deferred' || status === 'parked'
+        ? 'deferred'
+        : status === 'needs_decision' || status === 'open'
+          ? 'pending'
+          : 'approved';
+    const syncPill = (triage: Triage): void => {
+      this.pill.syncTriageApprovals(new Map(triage.findings.map((f) => [f.id, pillStateOf(f.status)])));
+    };
     const triage = new Triage(id, wire, {
-      changed: () => hooks.changed('triage'),
+      changed: () => {
+        syncPill(triage);
+        hooks.changed('triage');
+      },
       compose: hooks.compose,
       openPill: (findingIds) => {
         const items = findingIds
@@ -68,14 +80,12 @@ export class ThreadSurfaces {
             id: f.id,
             title: f.title,
             ...(f.summary ? { summary: f.summary } : {}),
-            state: 'pending' as const,
+            state: pillStateOf(f.status),
             onApprove: () => {
-              this.pill.updateTriageApproval(f.id, 'approved');
-              void triage.approve([f.id]);
+              void triage.approve([f.id]).finally(() => syncPill(triage));
             },
             onDefer: () => {
-              this.pill.updateTriageApproval(f.id, 'deferred');
-              void triage.defer([f.id]);
+              void triage.defer([f.id]).finally(() => syncPill(triage));
             },
           }));
         if (items.length > 0) {

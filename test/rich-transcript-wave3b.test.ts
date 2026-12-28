@@ -385,13 +385,14 @@ describe('PR #33 review regression tests', () => {
     view.destroy();
   });
 
-  it('exposes screen-reader state text and aria-current="step" in renderRunPlan', () => {
+  it('exposes screen-reader state text with .as-sr and aria-current="step" in renderRunPlan', () => {
     const view = show(renderRunPlan(SAMPLE_PLAN));
     const steps = all(view.element, '.as-rt-step');
-    expect(steps[0]!.textContent).toContain('Done');
-    expect(steps[1]!.textContent).toContain('In progress');
+    expect(steps[0]!.querySelector('.as-sr')?.textContent).toContain('Done');
+    expect(steps[0]!.querySelector('.as-sr-only')).toBeNull();
+    expect(steps[1]!.querySelector('.as-sr')?.textContent).toContain('In progress');
     expect(steps[1]!.getAttribute('aria-current')).toBe('step');
-    expect(steps[3]!.textContent).toContain('Pending');
+    expect(steps[3]!.querySelector('.as-sr')?.textContent).toContain('Pending');
     view.destroy();
   });
 
@@ -420,11 +421,42 @@ describe('PR #33 review regression tests', () => {
     });
     expect(document.activeElement).toBe(chip);
 
+    // Focus inside the open source card is preserved across update and chip mouseleave
+    const cardLink = get(view.element, '.as-rt-cite-card a');
+    cardLink.focus();
+    expect(document.activeElement).toBe(cardLink);
+    view.update({ ...SAMPLE_CITATIONS });
+    expect(document.activeElement).toBe(cardLink);
+    chip.dispatchEvent(new Event('mouseleave', { bubbles: true }));
+    expect(document.activeElement).toBe(cardLink);
+
     // Second click closes the fold
     chip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     chip.click();
     expect(fold.getAttribute('data-as-open')).toBe('false');
     expect(fold.hasAttribute('inert')).toBe(true);
     view.destroy();
+  });
+
+  it('keeps triage pill approval pending when host refuses and filters bulk selection to approvable findings', async () => {
+    const parts = new ThreadSurfaces('pill-refusal-test', {
+      changed: () => undefined,
+      compose: () => undefined,
+    });
+    vi.spyOn(parts.triage, 'approve').mockResolvedValue(undefined);
+    // Select one approvable ('address') and one already-resolved ('library') finding
+    parts.triage.select(['address', 'library']);
+    const bulkEl = parts.triage.draw();
+    document.body.append(bulkEl);
+    const bulkOpenBtn = get(bulkEl, '.triage-bulk button');
+    bulkOpenBtn.click();
+
+    expect(parts.pill.triageApprovals.map((a) => a.id)).toEqual(['address']);
+    const pillEl = parts.pill.draw(null, null, false);
+    get(pillEl, 'button[data-k="triage-approve"]').click();
+    await Promise.resolve();
+    // Because approve was mocked as a refusal/no-op, status stays awaiting_decision -> pill stays pending
+    expect(parts.pill.triageApprovals[0]?.state).toBe('pending');
+    parts.stop();
   });
 });
