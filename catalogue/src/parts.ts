@@ -57,7 +57,36 @@ export class ThreadSurfaces {
 
   private fresh(): readonly [Triage, Choice, Results] {
     const { id, wire, hooks } = this;
-    return [new Triage(id, wire, { changed: () => hooks.changed('triage'), compose: hooks.compose, openPill: () => { this.pill.panel = 'approvals'; hooks.changed(); } }), new Choice(wire, () => hooks.changed('choice')), new Results(`${id}-results`, () => hooks.changed('results'))];
+    const triage = new Triage(id, wire, {
+      changed: () => hooks.changed('triage'),
+      compose: hooks.compose,
+      openPill: (findingIds) => {
+        const items = findingIds
+          .map((fid) => triage.findings.find((f) => f.id === fid))
+          .filter((f): f is NonNullable<typeof f> => f !== undefined)
+          .map((f) => ({
+            id: f.id,
+            title: f.title,
+            ...(f.summary ? { summary: f.summary } : {}),
+            state: 'pending' as const,
+            onApprove: () => {
+              this.pill.updateTriageApproval(f.id, 'approved');
+              void triage.approve([f.id]);
+            },
+            onDefer: () => {
+              this.pill.updateTriageApproval(f.id, 'deferred');
+              void triage.defer([f.id]);
+            },
+          }));
+        if (items.length > 0) {
+          this.pill.openTriageApprovals(items, items.length === 1 ? items[0]!.id : undefined);
+        } else {
+          this.pill.panel = 'approvals';
+          hooks.changed();
+        }
+      },
+    });
+    return [triage, new Choice(wire, () => hooks.changed('choice')), new Results(`${id}-results`, () => hooks.changed('results'))];
   }
 
   /** Every surface as it is when the thread opens. */

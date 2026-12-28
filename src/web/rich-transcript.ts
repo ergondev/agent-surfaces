@@ -1206,9 +1206,11 @@ export function renderDelegationRun(run: DelegationRun, options: DelegationRunOp
   });
 
   const clock = createClock(root, () => {
-    for (const agent of data.agents) {
+    const keys = uniqueKeys(data.agents);
+    for (let i = 0; i < data.agents.length; i++) {
+      const agent = data.agents[i]!;
       if (agent.state === 'running' && isTime(agent.startedAt)) {
-        const entry = laneMap.get(agent.id);
+        const entry = laneMap.get(keys[i]!);
         if (entry) setTextIfChanged(entry.time, formatElapsed(Math.max(0, Date.now() - agent.startedAt)));
       }
     }
@@ -1299,15 +1301,20 @@ export function renderDelegationRun(run: DelegationRun, options: DelegationRunOp
       const label = make(doc, 'span', 'as-rt-swim-label', revealBidiControls(agent.name));
       const track = make(doc, 'div', 'as-rt-swim-track');
       track.style.setProperty('--as-rt-lane-color', color);
+      track.setAttribute('role', 'img');
+      const trackParts: string[] = [];
 
       for (const span of agent.spans) {
         const start = clamp(isTime(span.startMs) ? span.startMs : 0, 0, totalMs);
         const width = clamp(isTime(span.durationMs) ? span.durationMs : 0, 0, totalMs - start);
         const bar = make(doc, 'span', 'as-rt-span');
         bar.setAttribute('data-as-kind', span.kind);
+        bar.setAttribute('aria-hidden', 'true');
         bar.style.insetInlineStart = `${(start / totalMs) * 100}%`;
         bar.style.width = `${Math.max(1.5, (width / totalMs) * 100)}%`;
-        if (span.label) bar.title = revealBidiControls(span.label);
+        const spanText = span.label ? revealBidiControls(span.label) : span.kind;
+        if (span.label) bar.title = spanText;
+        trackParts.push(`${spanText} ${formatElapsed(start)} to ${formatElapsed(start + width)}`);
         track.append(bar);
       }
 
@@ -1319,11 +1326,20 @@ export function renderDelegationRun(run: DelegationRun, options: DelegationRunOp
             const connector = make(doc, 'span', 'as-rt-handoff');
             connector.style.insetInlineStart = `${clamp((h.atMs / totalMs) * 100, 0, 100)}%`;
             connector.setAttribute('data-as-edge', h.fromAgentId === agent.id ? 'from' : 'to');
-            if (h.label) connector.title = revealBidiControls(h.label);
+            connector.setAttribute('aria-hidden', 'true');
+            const handoffText = h.label ? revealBidiControls(h.label) : 'handoff';
+            if (h.label) connector.title = handoffText;
+            trackParts.push(`${handoffText} at ${formatElapsed(clamp(h.atMs, 0, totalMs))}`);
             track.append(connector);
           }
         }
       }
+      track.setAttribute(
+        'aria-label',
+        trackParts.length > 0
+          ? `${revealBidiControls(agent.name)} timeline: ${trackParts.join(', ')}`
+          : `${revealBidiControls(agent.name)} timeline: no activity`,
+      );
 
       const playhead = make(doc, 'span', 'as-rt-playhead');
       playhead.setAttribute('aria-hidden', 'true');
@@ -1428,6 +1444,7 @@ export function renderRunPlan(plan: RunPlan, options: RunPlanOptions = {}): Rich
   function createStepRow(stepId: string) {
     const mark = createLiveMark(doc);
     const label = make(doc, 'span', 'as-rt-step-label');
+    const srState = make(doc, 'span', 'as-sr-only');
     const detail = make(doc, 'span', 'as-rt-step-detail');
     const stateNote = make(doc, 'span', 'as-rt-note');
     const time = make(doc, 'span', 'as-rt-time');
@@ -1435,9 +1452,9 @@ export function renderRunPlan(plan: RunPlan, options: RunPlanOptions = {}): Rich
     pill.addEventListener('click', () => options.onOpenPill?.(stepId));
     const meta = make(doc, 'div', 'as-rt-step-meta', stateNote, time);
     const node = make(doc, 'div', 'as-rt-step-node', mark.el);
-    const body = make(doc, 'div', 'as-rt-step-body', label, detail, meta);
+    const body = make(doc, 'div', 'as-rt-step-body', label, srState, detail, meta);
     const el = make(doc, 'li', 'as-rt-step', node, body);
-    return { el, mark, label, detail, stateNote, time, pill, meta };
+    return { el, mark, label, srState, detail, stateNote, time, pill, meta };
   }
 
   function update(next: RunPlan): void {
@@ -1461,12 +1478,15 @@ export function renderRunPlan(plan: RunPlan, options: RunPlanOptions = {}): Rich
       const words = planWordsOf(step.state);
       setAttrIfChanged(row.el, 'data-as-state', step.state);
       setAttrIfChanged(row.el, 'data-as-gate', step.isGate ? 'true' : null);
+      setAttrIfChanged(row.el, 'aria-current', step.state === 'active' ? 'step' : null);
       row.mark.set(words.mark);
       setTextIfChanged(row.label, revealBidiControls(step.label));
       row.label.classList.toggle('as-shimmer', step.state === 'active');
       setTextIfChanged(row.detail, revealBidiControls(step.detail ?? ''));
       row.detail.hidden = !step.detail;
-      setTextIfChanged(row.stateNote, step.state === 'needs_approval' || step.state === 'failed' || step.state === 'skipped' ? words.label : '');
+      const showVisibleState = step.state === 'needs_approval' || step.state === 'failed' || step.state === 'skipped';
+      setTextIfChanged(row.stateNote, showVisibleState ? words.label : '');
+      setTextIfChanged(row.srState, showVisibleState ? '' : ` (${words.label})`);
       const elapsed = step.state === 'active' && isTime(step.startedAt) ? Math.max(0, Date.now() - step.startedAt) : isTime(step.durationMs) ? step.durationMs : null;
       setTextIfChanged(row.time, elapsed === null ? '' : formatElapsed(elapsed));
       const canOpen = step.state === 'needs_approval' && options.onOpenPill !== undefined;
@@ -1651,13 +1671,14 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
   const root = createRoot(doc, 'section', 'as-rt-citations', options);
   const speaker = createSpeaker(doc);
 
-  const chipRow = make(doc, 'div', 'as-rt-cite-strip');
-  chipRow.setAttribute('role', 'list');
+  const chipRow = make(doc, 'ul', 'as-rt-cite-strip');
   chipRow.setAttribute('aria-label', 'Sources');
   const overflowBtn = button(doc, 'as-rt-cite-overflow as-press');
-  const revealBody = make(doc, 'div', 'as-rt-cite-reveal-body');
-  const revealPanel = make(doc, 'div', 'as-rt-fold', revealBody);
+  const overflowItem = make(doc, 'li', 'as-rt-cite-item', overflowBtn);
+  const revealBody = make(doc, 'div', 'as-fold-body as-rt-cite-reveal-body');
+  const revealPanel = make(doc, 'div', 'as-fold', revealBody);
   revealPanel.setAttribute('data-as-open', 'false');
+  revealPanel.toggleAttribute('inert', true);
   const extractionsList = make(doc, 'ul', 'as-rt-extractions');
 
   root.append(chipRow, revealPanel, extractionsList, speaker);
@@ -1665,6 +1686,8 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
   let data = strip;
   let activeId: string | null = null;
   let expanded = false;
+  let chipMap = new Map<string, ReturnType<typeof createChipEntry>>();
+  let extMap = new Map<string, ReturnType<typeof createExtEntry>>();
 
   const drawHighlight = (): void => {
     for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-as-source-id]'))) {
@@ -1677,6 +1700,7 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
     const active = activeId ? data.sources.find((s) => s.id === activeId) : undefined;
     if (!active) {
       revealPanel.setAttribute('data-as-open', 'false');
+      revealPanel.toggleAttribute('inert', true);
       return;
     }
     const head = make(doc, 'div', 'as-rt-cite-card-head');
@@ -1708,8 +1732,81 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
     }
     revealBody.replaceChildren(card);
     revealPanel.setAttribute('data-as-open', 'true');
+    revealPanel.toggleAttribute('inert', false);
     setTextIfChanged(speaker, `Source ${active.index ?? num + 1}: ${revealBidiControls(active.title)}`);
   };
+
+  function createChipEntry(sourceId: string) {
+    const numEl = make(doc, 'span', 'as-rt-cite-num');
+    const labelEl = make(doc, 'span', 'as-rt-cite-chip-label');
+    const chip = button(doc, 'as-rt-cite-chip as-press', numEl, labelEl);
+    chip.setAttribute('data-as-source-id', sourceId);
+    let openedByPointerFocus = false;
+    chip.addEventListener('pointerdown', () => {
+      openedByPointerFocus = activeId !== sourceId;
+    });
+    chip.addEventListener('mousedown', () => {
+      if (activeId !== sourceId) openedByPointerFocus = true;
+    });
+    chip.addEventListener('focus', () => {
+      if (activeId !== sourceId) {
+        activeId = sourceId;
+        drawHighlight();
+      }
+    });
+    chip.addEventListener('blur', () => {
+      openedByPointerFocus = false;
+    });
+    chip.addEventListener('click', () => {
+      if (openedByPointerFocus) {
+        openedByPointerFocus = false;
+        if (activeId !== sourceId) {
+          activeId = sourceId;
+          drawHighlight();
+        }
+        return;
+      }
+      activeId = activeId === sourceId ? null : sourceId;
+      drawHighlight();
+    });
+    chip.addEventListener('mouseenter', () => {
+      chip.setAttribute('data-as-hover', 'true');
+      for (const row of Array.from(extractionsList.querySelectorAll<HTMLElement>(`[data-as-source-id]`))) {
+        row.toggleAttribute('data-as-active', row.getAttribute('data-as-source-id') === sourceId || row.getAttribute('data-as-source-id') === activeId);
+      }
+    });
+    chip.addEventListener('mouseleave', () => {
+      chip.removeAttribute('data-as-hover');
+      drawHighlight();
+    });
+    const item = make(doc, 'li', 'as-rt-cite-item', chip);
+    return { item, chip, numEl, labelEl };
+  }
+
+  function createExtEntry() {
+    let currentSourceId = '';
+    const fieldEl = make(doc, 'span', 'as-rt-extraction-field');
+    const valueEl = make(doc, 'span', 'as-rt-extraction-value');
+    const refBtn = button(doc, 'as-rt-cite-ref as-press');
+    const confEl = make(doc, 'span', 'as-rt-time as-rt-confidence');
+    refBtn.addEventListener('click', () => {
+      if (!currentSourceId || !data.sources.some((s) => s.id === currentSourceId)) return;
+      activeId = currentSourceId;
+      drawHighlight();
+    });
+    const row = make(doc, 'li', 'as-rt-extraction', fieldEl, valueEl, refBtn, confEl);
+    return {
+      row,
+      fieldEl,
+      valueEl,
+      refBtn,
+      confEl,
+      setSourceId(id: string) {
+        currentSourceId = id;
+        setAttrIfChanged(row, 'data-as-source-id', id);
+      },
+    };
+  }
 
   overflowBtn.addEventListener('click', () => {
     expanded = !expanded;
@@ -1727,80 +1824,63 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
     const visibleSources = expanded ? next.sources : next.sources.slice(0, maxVisible);
     const hiddenCount = Math.max(0, next.sources.length - visibleSources.length);
 
-    const chipNodes: HTMLElement[] = visibleSources.map((source, idx) => {
+    const chipKeys = uniqueKeys(visibleSources);
+    const nextChipMap = new Map<string, ReturnType<typeof createChipEntry>>();
+    const chipItems: HTMLElement[] = visibleSources.map((source, idx) => {
+      const key = chipKeys[idx]!;
+      const entry = chipMap.get(key) ?? createChipEntry(source.id);
+      nextChipMap.set(key, entry);
       const num = source.index ?? idx + 1;
-      const chip = button(
-        doc,
-        'as-rt-cite-chip as-press',
-        make(doc, 'span', 'as-rt-cite-num', `[${num}]`),
-        make(doc, 'span', 'as-rt-cite-chip-label', revealBidiControls(source.domain ?? source.title)),
-      );
-      chip.setAttribute('role', 'listitem');
-      chip.setAttribute('data-as-source-id', source.id);
-      chip.setAttribute('aria-pressed', String(activeId === source.id));
-      chip.addEventListener('click', () => {
-        activeId = activeId === source.id ? null : source.id;
-        drawHighlight();
-      });
-      chip.addEventListener('focus', () => {
-        if (activeId !== source.id) {
-          activeId = source.id;
-          drawHighlight();
-        }
-      });
-      chip.addEventListener('mouseenter', () => {
-        chip.setAttribute('data-as-hover', 'true');
-        for (const row of Array.from(extractionsList.querySelectorAll<HTMLElement>(`[data-as-source-id]`))) {
-          row.toggleAttribute('data-as-active', row.getAttribute('data-as-source-id') === source.id || row.getAttribute('data-as-source-id') === activeId);
-        }
-      });
-      chip.addEventListener('mouseleave', () => {
-        chip.removeAttribute('data-as-hover');
-        drawHighlight();
-      });
-      return chip;
+      setTextIfChanged(entry.numEl, `[${num}]`);
+      setTextIfChanged(entry.labelEl, revealBidiControls(source.domain ?? source.title));
+      setAttrIfChanged(entry.chip, 'aria-pressed', String(activeId === source.id));
+      return entry.item;
     });
+    chipMap = nextChipMap;
 
     if (hiddenCount > 0) {
       setTextIfChanged(overflowBtn, `+${hiddenCount} more`);
       overflowBtn.setAttribute('aria-expanded', 'false');
-      chipNodes.push(overflowBtn);
+      chipItems.push(overflowItem);
     } else if (expanded && next.sources.length > maxVisible) {
       setTextIfChanged(overflowBtn, 'Show fewer');
       overflowBtn.setAttribute('aria-expanded', 'true');
-      chipNodes.push(overflowBtn);
+      chipItems.push(overflowItem);
     }
-    chipRow.replaceChildren(...chipNodes);
+    placeChildren(chipRow, chipItems, getActiveElementInRoot(chipRow, doc));
 
     const extractions = next.extractions ?? [];
     extractionsList.hidden = extractions.length === 0;
-    const extNodes = extractions.map((ext) => {
+    const extKeys = uniqueKeys(extractions);
+    const nextExtMap = new Map<string, ReturnType<typeof createExtEntry>>();
+    const extRows = extractions.map((ext, idx) => {
+      const key = extKeys[idx]!;
+      const entry = extMap.get(key) ?? createExtEntry();
+      nextExtMap.set(key, entry);
       const sourceIdx = next.sources.findIndex((s) => s.id === ext.sourceId);
       const source = sourceIdx >= 0 ? next.sources[sourceIdx] : undefined;
       const numLabel = source ? `[${source.index ?? sourceIdx + 1}]` : '[\u2014]';
-      const refBtn = button(doc, 'as-rt-cite-ref as-press', numLabel);
-      refBtn.setAttribute('aria-label', source ? `Open source ${source.index ?? sourceIdx + 1}: ${revealBidiControls(source.title)}` : 'Source unavailable');
-      refBtn.addEventListener('click', () => {
-        if (!source) return;
-        activeId = source.id;
-        drawHighlight();
-      });
-      const row = make(
-        doc,
-        'li',
-        'as-rt-extraction',
-        make(doc, 'span', 'as-rt-extraction-field', revealBidiControls(ext.field)),
-        make(doc, 'span', 'as-rt-extraction-value', revealBidiControls(ext.value)),
-        refBtn,
+      setTextIfChanged(entry.fieldEl, revealBidiControls(ext.field));
+      setTextIfChanged(entry.valueEl, revealBidiControls(ext.value));
+      setTextIfChanged(entry.refBtn, numLabel);
+      setAttrIfChanged(
+        entry.refBtn,
+        'aria-label',
+        source ? `Open source ${source.index ?? sourceIdx + 1}: ${revealBidiControls(source.title)}` : 'Source unavailable',
       );
-      row.setAttribute('data-as-source-id', ext.sourceId);
+      entry.setSourceId(ext.sourceId);
       if (typeof ext.confidence === 'number' && Number.isFinite(ext.confidence)) {
         const pct = Math.round(clamp(ext.confidence, 0, 1) * 100);
-        row.append(make(doc, 'span', 'as-rt-time as-rt-confidence', `${pct}%`));
+        setTextIfChanged(entry.confEl, `${pct}%`);
+        entry.confEl.hidden = false;
+      } else {
+        setTextIfChanged(entry.confEl, '');
+        entry.confEl.hidden = true;
       }
-      return row;
+      return entry.row;
     });
-    extractionsList.replaceChildren(...extNodes);
+    extMap = nextExtMap;
+    placeChildren(extractionsList, extRows, getActiveElementInRoot(extractionsList, doc));
     if (activeId && !next.sources.some((s) => s.id === activeId)) activeId = null;
     drawHighlight();
   }

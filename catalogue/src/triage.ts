@@ -269,7 +269,11 @@ export class Triage {
 
   private use(key: RowKey, item: TriageItemV1, row: HTMLElement): void {
     if (key === 'select') return this.toggle(item.id);
-    if (key === 'approve') return void (this.hooks.openPill ? this.hooks.openPill([item.id]) : this.approve([item.id]));
+    if (key === 'approve') {
+      if (!canApprove(item)) return;
+      if (this.hooks.openPill) this.hooks.openPill([item.id]);
+      return;
+    }
     if (key === 'defer') return void this.defer([item.id]);
     if (key === 'clear') return void this.controller.clearSelection();
     const rows = [...(row.closest('.triage')?.querySelectorAll<HTMLElement>('.finding') ?? [])],

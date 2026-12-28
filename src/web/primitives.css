@@ -3968,6 +3968,13 @@
   flex-wrap: wrap;
   align-items: center;
   gap: var(--as-space-1);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.as-rt-cite-item {
+  display: inline-flex;
 }
 
 .as-rt-cite-chip,

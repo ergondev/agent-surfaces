@@ -13,6 +13,7 @@ import {
   type RunPlan,
   type UsageMeter,
 } from '../src/web/index.js';
+import { ThreadSurfaces } from '../catalogue/src/parts.js';
 import { Triage } from '../catalogue/src/triage.js';
 import { Wire } from '../catalogue/src/wire.js';
 
@@ -320,5 +321,110 @@ describe('triage inline approval cleanup', () => {
     const bulkEl = triage.draw();
     assertNoInlineApprovalButtons(bulkEl);
     triage.stop();
+  });
+
+  it('does not approve inline on A key when openPill hook is absent', () => {
+    const triage = new Triage('test-no-pill', new Wire(() => undefined), {
+      changed: () => undefined,
+      compose: () => undefined,
+    });
+    const approveSpy = vi.spyOn(triage, 'approve');
+    const el = triage.draw();
+    document.body.append(el);
+    const firstRow = get(el, '.finding');
+    firstRow.dispatchEvent(new KeyboardEvent('keydown', { key: 'a', bubbles: true }));
+    expect(approveSpy).not.toHaveBeenCalled();
+    triage.stop();
+  });
+
+  it('routes Open in pill through Parts into BottomPill so the finding can be approved inside the pill', () => {
+    const parts = new ThreadSurfaces('pill-route-test', {
+      changed: () => undefined,
+      compose: () => undefined,
+    });
+    const approveSpy = vi.spyOn(parts.triage, 'approve');
+    const triageEl = parts.triage.draw();
+    document.body.append(triageEl);
+    const openBtn = get(triageEl, '.finding-acts button');
+    openBtn.click();
+
+    expect(parts.pill.panel).toBe('approvals');
+    expect(parts.pill.triageApprovals).toHaveLength(1);
+    const pillEl = parts.pill.draw(null, null, false);
+    const pillApprove = get(pillEl, 'button[data-k="triage-approve"]');
+    pillApprove.click();
+    expect(approveSpy).toHaveBeenCalledTimes(1);
+    parts.stop();
+  });
+});
+
+describe('PR #33 review regression tests', () => {
+  it('ticks running lane timers live in renderDelegationRun and exposes swimlane aria-label', () => {
+    vi.setSystemTime(10_000);
+    const run: DelegationRun = {
+      ...SAMPLE_DELEGATION,
+      agents: [
+        {
+          id: 'runner-1',
+          name: 'Test runner',
+          state: 'running',
+          startedAt: 9_000,
+          spans: [{ id: 's1', kind: 'work', startMs: 0, durationMs: 1000, label: 'Run suite' }],
+        },
+      ],
+    };
+    const view = show(renderDelegationRun(run));
+    const timeEl = get(view.element, '.as-rt-lane .as-rt-time');
+    expect(timeEl.textContent).toBe('1.0s');
+    vi.advanceTimersByTime(1000);
+    expect(timeEl.textContent).toBe('2.0s');
+
+    const track = get(view.element, '.as-rt-swim-track');
+    expect(track.getAttribute('role')).toBe('img');
+    expect(track.getAttribute('aria-label')).toContain('Run suite');
+    view.destroy();
+  });
+
+  it('exposes screen-reader state text and aria-current="step" in renderRunPlan', () => {
+    const view = show(renderRunPlan(SAMPLE_PLAN));
+    const steps = all(view.element, '.as-rt-step');
+    expect(steps[0]!.textContent).toContain('Done');
+    expect(steps[1]!.textContent).toContain('In progress');
+    expect(steps[1]!.getAttribute('aria-current')).toBe('step');
+    expect(steps[3]!.textContent).toContain('Pending');
+    view.destroy();
+  });
+
+  it('opens citation card on mouse pointerdown+focus+click without closing, closes on second click, uses .as-fold, keeps button role, and preserves focus on update', () => {
+    const view = show(renderCitationStrip(SAMPLE_CITATIONS));
+    const fold = get(view.element, '.as-fold');
+    expect(fold.getAttribute('data-as-open')).toBe('false');
+    expect(fold.hasAttribute('inert')).toBe(true);
+
+    const chip = all(view.element, '.as-rt-cite-chip')[0]!;
+    expect(chip.getAttribute('role')).toBeNull();
+    expect(chip.parentElement?.tagName).toBe('LI');
+
+    // Simulate real mouse click sequence: pointerdown -> focus -> click
+    chip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    chip.focus();
+    chip.click();
+    expect(fold.getAttribute('data-as-open')).toBe('true');
+    expect(fold.hasAttribute('inert')).toBe(false);
+    expect(chip.getAttribute('aria-pressed')).toBe('true');
+
+    // Update preserves focus on the chip
+    view.update({
+      ...SAMPLE_CITATIONS,
+      extractions: [{ id: 'e1', field: 'Resume key', value: 'updatedKey', sourceId: 'c1', confidence: 0.99 }],
+    });
+    expect(document.activeElement).toBe(chip);
+
+    // Second click closes the fold
+    chip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    chip.click();
+    expect(fold.getAttribute('data-as-open')).toBe('false');
+    expect(fold.hasAttribute('inert')).toBe(true);
+    view.destroy();
   });
 });
