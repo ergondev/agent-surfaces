@@ -306,6 +306,12 @@ describe('renderBatchTriage', () => {
     tabs[3]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
     expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
     expect(document.activeElement).toBe(tabs[0]);
+
+    // Modified shortcuts like Alt+ArrowRight must not hijack browser navigation
+    const altEvent = new KeyboardEvent('keydown', { key: 'ArrowRight', altKey: true, bubbles: true, cancelable: true });
+    tabs[0]!.dispatchEvent(altEvent);
+    expect(altEvent.defaultPrevented).toBe(false);
+    expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
     view.destroy();
   });
 
@@ -366,6 +372,28 @@ describe('renderBatchTriage', () => {
       ],
     });
     expect(document.activeElement).toBe(get(view.element, '.as-rt-gate-fold-toggle'));
+
+    // Also preserve focus when a waiting gate's "Open in pill" button has focus and the gate passes
+    const waitView = show(
+      renderReleasePipeline(
+        {
+          id: 'pipe-wait-focus',
+          gates: [
+            { id: 'g-wait', name: 'Deploy sign-off', state: 'waiting', note: 'Needs approval' },
+          ],
+        },
+        { onOpenPill: () => undefined },
+      ),
+    );
+    const pillBtn = get(waitView.element, '.as-rt-gate-open button.as-rt-link');
+    pillBtn.focus();
+    expect(document.activeElement).toBe(pillBtn);
+    waitView.update({
+      id: 'pipe-wait-focus',
+      gates: [{ id: 'g-wait', name: 'Deploy sign-off', state: 'passed', durationMs: 3000 }],
+    });
+    expect(document.activeElement).toBe(get(waitView.element, '.as-rt-gate-fold-toggle'));
+    waitView.destroy();
     view.destroy();
   });
 });

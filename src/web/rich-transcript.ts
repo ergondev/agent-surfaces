@@ -2158,6 +2158,7 @@ export function renderReleasePipeline(
       const key = keys[index]!;
       const row = rowMap.get(key) ?? createGateRow(gate.id);
       row.setGateId(gate.id);
+      const hadFocus = activeInOpen !== null && row.el.contains(activeInOpen);
       nextMap.set(key, row);
 
       const meta = gateMetaOf(gate.state);
@@ -2213,7 +2214,7 @@ export function renderReleasePipeline(
       placeChildren(row.actions, actionNodes, getActiveElementInRoot(row.actions, doc));
 
       if (gate.state === 'passed') {
-        if (activeInOpen && row.el.contains(activeInOpen) && !greenFold.isOpen()) {
+        if (hadFocus && !greenFold.isOpen()) {
           focusedMovedToCollapsed = true;
         }
         passedRows.push(row.el);
@@ -2394,6 +2395,7 @@ export function renderBatchTriage(
     btn.setAttribute('role', 'tab');
     btn.addEventListener('click', () => selectFilter(f.value));
     btn.addEventListener('keydown', (event: KeyboardEvent) => {
+      if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
       let nextIdx = -1;
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
         nextIdx = (i + 1) % filterDefs.length;
