@@ -123,11 +123,21 @@ const quietMotion = (): boolean =>
   (document.documentElement.dataset['motion'] === 'off' ||
     (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches));
 
+export interface PillTriageApproval {
+  readonly id: string;
+  readonly title: string;
+  readonly summary?: string;
+  readonly state: 'pending' | 'approved' | 'deferred';
+  readonly onApprove: () => void;
+  readonly onDefer: () => void;
+}
+
 export class BottomPill {
   private shown: PillPanel = 'collapsed';
   /** The approval or the question that is open in a list. Null: the list itself. */
   item: string | null = null;
   questions: readonly PillQuestion[];
+  triageApprovals: readonly PillTriageApproval[] = [];
   paused = false;
   voiceListening = true;
   voiceInserted = false;
@@ -368,6 +378,30 @@ export class BottomPill {
     this.hooks.changed();
   }
 
+  /** Opens the approvals panel focused on one or more triage findings routed from the transcript. */
+  openTriageApprovals(items: readonly PillTriageApproval[], focusId?: string): void {
+    const map = new Map(this.triageApprovals.map((a) => [a.id, a]));
+    for (const next of items) map.set(next.id, next);
+    this.triageApprovals = Array.from(map.values());
+    const targetItem = focusId ? `triage:${focusId}` : items.length === 1 ? `triage:${items[0]!.id}` : null;
+    this.panel = 'approvals';
+    this.item = targetItem;
+    this.hooks.changed();
+  }
+
+  /** Syncs triage approval states from the live findings map without overriding refused actions. */
+  syncTriageApprovals(states: ReadonlyMap<string, 'pending' | 'approved' | 'deferred'>): void {
+    if (this.triageApprovals.length === 0) return;
+    let changed = false;
+    this.triageApprovals = this.triageApprovals.map((a) => {
+      const next = states.get(a.id);
+      if (!next || next === a.state) return a;
+      changed = true;
+      return { ...a, state: next };
+    });
+    if (changed) this.hooks.changed();
+  }
+
   reset(): void {
     clearTimeout(this.morphTimer);
     clearTimeout(this.swapTimer);
@@ -376,6 +410,7 @@ export class BottomPill {
     this.panel = 'collapsed';
     this.item = null;
     this.questions = this.ask();
+    this.triageApprovals = [];
     this.paused = false;
     this.voiceListening = true;
     this.voiceInserted = false;
@@ -386,7 +421,7 @@ export class BottomPill {
     const isOpen = this.panel !== 'collapsed';
     const activeCount = busy && !this.paused ? ACTIVE_ROWS.length : 0;
     const pendingCount = PENDING_ROWS.length + (this.paused && busy ? ACTIVE_ROWS.length : 0);
-    const approvalCount = approvalEl && approvalState === 'pending' ? 1 : 0;
+    const approvalCount = (approvalEl && approvalState === 'pending' ? 1 : 0) + this.triageApprovals.filter((a) => a.state === 'pending').length;
     const needsCount = approvalCount + this.questions.filter(({ answer }) => answer === null).length;
     const focusTabId: TabId = isTab(this.panel) ? this.panel : 'active';
 
@@ -543,14 +578,28 @@ export class BottomPill {
   private drawListPanel(panel: 'approvals' | 'needs', approvalEl: HTMLElement | null, approvalState: ApprovalState | null): HTMLElement {
     const question = panel === 'needs' && this.item !== null ? this.question(this.item) : undefined;
     if (this.item === 'approval' && approvalEl) return this.drawItem(panel, h('div', { class: 'as-pill-needs-card', 'data-k': 'needs-approval', 'data-state': approvalState ?? 'pending' }, approvalEl));
+    if (this.item?.startsWith('triage:')) {
+      const tid = this.item.slice('triage:'.length);
+      const triageItem = this.triageApprovals.find((a) => a.id === tid);
+      if (triageItem) return this.drawItem(panel, this.drawTriageApproval(triageItem));
+    }
     if (question) return this.drawItem(panel, h('div', { class: 'as-pill-needs-card', 'data-k': `needs-${question.spec.id}` }, this.drawQuestion(question)));
 
     const approval = approvalEl ? this.approvalRow(approvalState ?? 'pending') : null,
+      triagePending = this.triageApprovals.filter((a) => a.state === 'pending').map((a) => this.triageApprovalRow(a)),
+      triageDone = this.triageApprovals.filter((a) => a.state !== 'pending').map((a) => this.triageApprovalRow(a)),
       questions = panel === 'needs' ? this.questions : [],
       waits = questions.filter(({ answer }) => answer === null),
       done = questions.filter(({ answer }) => answer !== null);
     // What still waits stands first.
-    const rows = [approvalState === 'pending' ? approval : null, ...waits.map(this.questionRow), approvalState === 'pending' ? null : approval, ...done.map(this.questionRow)].filter((row) => row !== null);
+    const rows = [
+      approvalState === 'pending' ? approval : null,
+      ...triagePending,
+      ...waits.map(this.questionRow),
+      approvalState === 'pending' ? null : approval,
+      ...triageDone,
+      ...done.map(this.questionRow),
+    ].filter((row) => row !== null);
     return h(
       'div',
       { class: 'as-pill-body', 'data-k': 'list' },
@@ -586,6 +635,44 @@ export class BottomPill {
   private approvalRow(state: ApprovalState): HTMLElement {
     const sign = { pending: () => mark('warning', 'warning'), 'no-permission': () => icon('lock'), approved: () => mark('check', 'success'), rejected: () => mark('cross', 'danger'), expired: () => mark('minus', 'neutral') }[state]();
     return this.row('approval', sign, APPROVAL_TITLE, state === 'pending' ? `Approval · ${APPROVAL_FROM}` : `Approval · ${APPROVAL_LABELS[state]}`);
+  }
+
+  private triageApprovalRow(item: PillTriageApproval): HTMLElement {
+    const sign = item.state === 'approved' ? mark('check', 'success') : item.state === 'deferred' ? mark('minus', 'neutral') : mark('warning', 'warning');
+    const detail = item.state === 'pending' ? 'Finding · Needs approval' : item.state === 'approved' ? 'Finding · Approved' : 'Finding · Deferred';
+    return this.row(`triage:${item.id}`, sign, item.title, detail);
+  }
+
+  private drawTriageApproval(item: PillTriageApproval): HTMLElement {
+    return h(
+      'div',
+      { class: 'as-pill-needs-card', 'data-k': `needs-triage-${item.id}`, 'data-state': item.state },
+      h(
+        'div',
+        { class: 'pill-sheet-head' },
+        h('div', { class: 'pill-sheet-title' }, icon('shield', item.state === 'pending' ? 'warning' : 'neutral'), h('strong', null, item.title)),
+        h('span', { class: 'pill-sheet-meta' }, item.summary ?? 'Triage finding routed from transcript'),
+      ),
+      item.state === 'pending'
+        ? h(
+            'div',
+            { class: 'pill-answered' },
+            h('button', { type: 'button', class: 'pill-inline-btn', 'data-k': 'triage-approve', onclick: () => item.onApprove() }, 'Approve'),
+            h('button', { type: 'button', class: 'pill-inline-btn', 'data-k': 'triage-defer', onclick: () => item.onDefer() }, 'Defer'),
+          )
+        : item.state === 'deferred'
+          ? h(
+              'div',
+              { class: 'pill-answered' },
+              h('span', { class: 'as-status' }, mark('minus', 'neutral'), h('span', null, 'Deferred')),
+              h('button', { type: 'button', class: 'pill-inline-btn', 'data-k': 'triage-approve', onclick: () => item.onApprove() }, 'Approve'),
+            )
+          : h(
+              'div',
+              { class: 'pill-answered' },
+              h('span', { class: 'as-status' }, mark('check', 'success'), h('span', null, 'Approved')),
+            ),
+    );
   }
 
   private questionRow = ({ spec, answer }: PillQuestion): HTMLElement =>

@@ -1,6 +1,16 @@
 // What the page of the rich transcript shows. The live parts are a pure function of the time, so a test and a person who
 // holds the time see the same picture.
-import type { DiffReview, StructuredError, ThinkingStatus, ToolCall, ToolCallTrace } from '../../src/web/index.js';
+import type {
+  CitationStrip,
+  DelegationRun,
+  DiffReview,
+  RunPlan,
+  StructuredError,
+  ThinkingStatus,
+  ToolCall,
+  ToolCallTrace,
+  UsageMeter,
+} from '../../src/web/index.js';
 
 interface Step extends Omit<ToolCall, 'state' | 'durationMs'> {
   readonly takes: number;
@@ -119,4 +129,142 @@ export const FAILURE: StructuredError = {
     at runSuite (node_modules/runner/dist/suite.js:88:5)\u001b[39m
 
 \u001b[33mThe storage container is not running.\u001b[39m Start it with pnpm storage.`,
+};
+
+export const DELEGATION: DelegationRun = {
+  id: 'delegation-upload',
+  title: 'Parallel upload repair',
+  plan: 'Four specialist agents inspect the queue, write regression tests, verify security bounds, and await rollout sign-off.',
+  totalMs: 6000,
+  playheadMs: 3600,
+  agents: [
+    {
+      id: 'queue',
+      name: 'Queue worker',
+      role: 'Core logic',
+      state: 'succeeded',
+      slot: 1,
+      summary: 'Tracks last good part offset.',
+      durationMs: 3400,
+      spans: [
+        { id: 'q-t', kind: 'think', startMs: 0, durationMs: 700, label: 'Read retry queue' },
+        { id: 'q-w', kind: 'work', startMs: 700, durationMs: 2700, label: 'Patch sendFile()' },
+      ],
+    },
+    {
+      id: 'tests',
+      name: 'Test runner',
+      role: 'Integration',
+      state: 'running',
+      slot: 2,
+      summary: 'Running interrupted upload suite.',
+      durationMs: 4200,
+      spans: [
+        { id: 't-wait', kind: 'wait', startMs: 1200, durationMs: 1100, label: 'Wait for patch' },
+        { id: 't-w', kind: 'work', startMs: 2300, durationMs: 2600, label: 'Run integration tests' },
+      ],
+    },
+    {
+      id: 'sec',
+      name: 'Security check',
+      role: 'Audit',
+      state: 'succeeded',
+      slot: 3,
+      summary: 'Validated signed part expiry.',
+      durationMs: 2900,
+      spans: [
+        { id: 's-t', kind: 'think', startMs: 200, durationMs: 600, label: 'Inspect URL policy' },
+        { id: 's-w', kind: 'work', startMs: 800, durationMs: 2100, label: 'Check bounds' },
+      ],
+    },
+    {
+      id: 'deploy',
+      name: 'Rollout gate',
+      role: 'Release',
+      state: 'waiting',
+      slot: 4,
+      summary: 'Ready for preview deploy sign-off.',
+      spans: [
+        { id: 'd-wait', kind: 'wait', startMs: 2900, durationMs: 2400, label: 'Awaiting approval' },
+      ],
+    },
+  ],
+  handoffs: [
+    { id: 'h1', fromAgentId: 'queue', toAgentId: 'tests', atMs: 2300, label: 'Queue patch ready' },
+    { id: 'h2', fromAgentId: 'sec', toAgentId: 'deploy', atMs: 2900, label: 'Security audit passed' },
+  ],
+};
+
+export const RUN_PLAN: RunPlan = {
+  id: 'plan-rollout',
+  title: 'Rollout plan',
+  steps: [
+    { id: 's1', label: 'Inspect queue', detail: 'Read upload and retry modules.', state: 'done', durationMs: 1400 },
+    { id: 's2', label: 'Patch client', detail: 'Persist last good part number.', state: 'done', durationMs: 2800 },
+    { id: 's3', label: 'Verify tests', detail: 'Running integration suite.', state: 'active', durationMs: 3600 },
+    { id: 's4', label: 'Promote release', detail: 'Requires owner sign-off in pill.', state: 'needs_approval', isGate: true },
+  ],
+};
+
+export const USAGE: UsageMeter = {
+  id: 'usage-main',
+  label: 'Context window',
+  limitTokens: 128_000,
+  compactAtTokens: 96_000,
+  cachedTokens: 24_000,
+  totalCostUsd: 0.18,
+  segments: [
+    { id: 'sys', label: 'System prompt', tokens: 12_400, slot: 1, costUsd: 0.02 },
+    { id: 'tools', label: 'Tool schemas', tokens: 18_200, slot: 2, costUsd: 0.04 },
+    { id: 'files', label: 'Attached files', tokens: 29_500, slot: 3, costUsd: 0.07 },
+    { id: 'mem', label: 'Memory', tokens: 8_100, slot: 4, costUsd: 0.02 },
+    { id: 'msgs', label: 'Messages', tokens: 14_600, slot: 5, costUsd: 0.03 },
+  ],
+};
+
+export const CITATIONS: CitationStrip = {
+  id: 'cite-upload',
+  maxVisible: 3,
+  sources: [
+    {
+      id: 'src-queue',
+      index: 1,
+      title: 'src/upload/queue.ts',
+      domain: 'repo',
+      url: 'https://github.com/ergondev/agent-surfaces',
+      quote: 'A lost part starts the whole file again when the queue keeps no place between retries.',
+      matchedSpan: 'keeps no place between retries',
+    },
+    {
+      id: 'src-retry',
+      index: 2,
+      title: 'Exponential backoff spec',
+      domain: 'docs.example.com',
+      url: 'https://example.com/backoff',
+      quote: 'Cap retry delay at 30 seconds so long outages do not stall the client indefinitely.',
+      matchedSpan: 'Cap retry delay at 30 seconds',
+    },
+    {
+      id: 'src-rfc',
+      index: 3,
+      title: 'Resumable uploads draft',
+      domain: 'ietf.org',
+      url: 'https://datatracker.ietf.org/',
+      quote: 'Clients should persist the last acknowledged byte offset before sending the next chunk.',
+      matchedSpan: 'persist the last acknowledged byte offset',
+    },
+    {
+      id: 'src-audit',
+      index: 4,
+      title: 'Security review checklist',
+      domain: 'repo',
+      quote: 'Signed upload URLs must expire within one hour for single-part transfers.',
+      matchedSpan: 'expire within one hour',
+    },
+  ],
+  extractions: [
+    { id: 'e1', field: 'Max retry delay', value: '30 seconds', sourceId: 'src-retry', confidence: 0.96 },
+    { id: 'e2', field: 'Signed URL TTL', value: '1 hour', sourceId: 'src-audit', confidence: 0.91 },
+    { id: 'e3', field: 'Checkpoint key', value: 'lastGoodPart', sourceId: 'src-queue', confidence: 0.88 },
+  ],
 };

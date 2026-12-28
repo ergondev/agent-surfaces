@@ -993,3 +993,934 @@ export function renderStructuredError(error: StructuredError, options: Structure
 }
 
 const isExit = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value);
+
+// ---------------------------------------------------------------- 5. multi-agent delegation tree & swimlane run
+
+export type DelegationAgentState = 'queued' | 'running' | 'waiting' | 'succeeded' | 'failed' | 'blocked' | 'cancelled';
+
+export interface DelegationSpan {
+  readonly id: string;
+  readonly kind: 'think' | 'work' | 'wait';
+  readonly startMs: number;
+  readonly durationMs: number;
+  readonly label?: string;
+}
+
+export interface DelegationHandoff {
+  readonly id: string;
+  readonly fromAgentId: string;
+  readonly toAgentId: string;
+  readonly atMs: number;
+  readonly label?: string;
+}
+
+export interface DelegationAgent {
+  readonly id: string;
+  readonly name: string;
+  readonly role?: string;
+  readonly state: DelegationAgentState;
+  readonly slot?: number;
+  readonly summary?: string;
+  readonly startedAt?: number;
+  readonly durationMs?: number;
+  readonly spans: readonly DelegationSpan[];
+}
+
+export interface DelegationRun {
+  readonly id: string;
+  readonly title: string;
+  readonly plan?: string;
+  readonly totalMs?: number;
+  readonly playheadMs?: number;
+  readonly live?: boolean;
+  readonly agents: readonly DelegationAgent[];
+  readonly handoffs?: readonly DelegationHandoff[];
+}
+
+export interface DelegationRunOptions extends RichTranscriptOptions {
+  /** Opens the host attention pill for a waiting or blocked agent. */
+  readonly onOpenPill?: (agentId: string) => void;
+  /** Called whenever the user scrubs, steps, or plays the replay playhead. */
+  readonly onPlayheadChange?: (ms: number) => void;
+  /** Step increment in milliseconds for Step Back / Step Forward. */
+  readonly replayStepMs?: number;
+}
+
+const DELEGATION_STATE_WORDS: Readonly<Record<DelegationAgentState, { readonly mark: LiveMark; readonly label: string }>> = {
+  queued: { mark: 'idle', label: 'Queued' },
+  running: { mark: 'live', label: 'Running' },
+  waiting: { mark: 'waiting', label: 'Waiting for approval' },
+  succeeded: { mark: 'done', label: 'Done' },
+  failed: { mark: 'failed', label: 'Failed' },
+  blocked: { mark: 'waiting', label: 'Blocked' },
+  cancelled: { mark: 'stopped', label: 'Cancelled' },
+};
+
+const delegationWordsOf = (state: unknown): { readonly mark: LiveMark; readonly label: string } =>
+  typeof state === 'string' && Object.hasOwn(DELEGATION_STATE_WORDS, state)
+    ? DELEGATION_STATE_WORDS[state as DelegationAgentState]
+    : { mark: 'idle', label: 'Unknown' };
+
+const participantVar = (slot: number): string => `var(--as-participant-${((Math.max(1, Math.floor(slot)) - 1) % 8) + 1})`;
+
+const clamp = (value: number, min: number, max: number): number => Math.min(max, Math.max(min, value));
+
+function computeDelegationTotalMs(run: DelegationRun): number {
+  if (isTime(run.totalMs) && run.totalMs > 0) return run.totalMs;
+  let max = 0;
+  for (const agent of run.agents) {
+    for (const span of agent.spans) {
+      const end = (isTime(span.startMs) ? span.startMs : 0) + (isTime(span.durationMs) ? span.durationMs : 0);
+      if (end > max) max = end;
+    }
+    if (isTime(agent.durationMs) && agent.durationMs > max) max = agent.durationMs;
+  }
+  for (const handoff of run.handoffs ?? []) {
+    if (isTime(handoff.atMs) && handoff.atMs > max) max = handoff.atMs;
+  }
+  return max > 0 ? max : 1000;
+}
+
+/** Parallel agent lane cards with shared-axis swimlanes, handoff connectors, and interactive replay controls. */
+export function renderDelegationRun(run: DelegationRun, options: DelegationRunOptions = {}): RichTranscriptView<DelegationRun> {
+  const doc = documentOf(options);
+  const root = createRoot(doc, 'section', 'as-rt-delegation', options);
+  const speaker = createSpeaker(doc);
+
+  const titleEl = make(doc, 'h3', 'as-rt-delegation-title');
+  const planEl = make(doc, 'p', 'as-rt-delegation-plan');
+  const metaEl = make(doc, 'span', 'as-rt-time');
+  const head = make(doc, 'div', 'as-rt-delegation-head', make(doc, 'div', 'as-rt-delegation-heading', titleEl, planEl), metaEl);
+
+  const topRail = make(doc, 'div', 'as-rt-rail as-rt-rail-top');
+  topRail.setAttribute('aria-hidden', 'true');
+  const lanes = make(doc, 'div', 'as-rt-lanes');
+  lanes.setAttribute('role', 'list');
+  lanes.setAttribute('aria-label', 'Parallel agent lanes');
+  const bottomRail = make(doc, 'div', 'as-rt-rail as-rt-rail-bottom');
+  bottomRail.setAttribute('aria-hidden', 'true');
+
+  const swimHeader = make(doc, 'div', 'as-rt-swim-header');
+  const swimAxis = make(doc, 'div', 'as-rt-swim-axis');
+  const tickStart = make(doc, 'span', 'as-rt-time', '0.0s');
+  const tickMid = make(doc, 'span', 'as-rt-time');
+  const tickEnd = make(doc, 'span', 'as-rt-time');
+  swimAxis.append(tickStart, tickMid, tickEnd);
+  swimHeader.append(make(doc, 'span', 'as-rt-swim-axis-label', 'Timeline'), swimAxis);
+  const swimRows = make(doc, 'div', 'as-rt-swim-rows');
+  const swimWrap = make(doc, 'div', 'as-rt-swimlanes', swimHeader, swimRows);
+
+  // Interactive replay controls
+  const playBtn = button(doc, 'as-rt-action as-press as-rt-replay-btn', icon(doc, 'play'));
+  playBtn.setAttribute('aria-label', 'Play timeline replay');
+  playBtn.setAttribute('aria-pressed', 'false');
+  const stepBackBtn = button(doc, 'as-rt-action as-press as-rt-replay-btn', icon(doc, 'chevron-right', 'as-rt-icon as-rt-icon-flip'));
+  stepBackBtn.setAttribute('aria-label', 'Step back');
+  const stepFwdBtn = button(doc, 'as-rt-action as-press as-rt-replay-btn', icon(doc, 'chevron-right'));
+  stepFwdBtn.setAttribute('aria-label', 'Step forward');
+  const scrub = doc.createElement('input');
+  scrub.type = 'range';
+  scrub.className = 'as-rt-scrub';
+  scrub.min = '0';
+  scrub.setAttribute('aria-label', 'Replay timeline position');
+  const readout = make(doc, 'span', 'as-rt-time as-rt-playhead-readout');
+  const replayBar = make(doc, 'div', 'as-rt-replay', stepBackBtn, playBtn, stepFwdBtn, scrub, readout);
+  replayBar.setAttribute('role', 'group');
+  replayBar.setAttribute('aria-label', 'Timeline replay controls');
+
+  root.append(head, topRail, lanes, bottomRail, swimWrap, replayBar, speaker);
+
+  let data = run;
+  let totalMs = computeDelegationTotalMs(run);
+  let playheadMs = isTime(run.playheadMs) ? clamp(run.playheadMs, 0, totalMs) : run.live ? totalMs : 0;
+  let playing = false;
+  let replayTimer: ReturnType<typeof setInterval> | undefined;
+  let laneMap = new Map<string, ReturnType<typeof createLaneCard>>();
+  const playheadEls: HTMLElement[] = [];
+
+  const stepSize = (): number => (isTime(options.replayStepMs) && options.replayStepMs > 0 ? options.replayStepMs : Math.max(100, Math.round(totalMs / 10)));
+
+  const updatePlayheadVisuals = (notify: boolean): void => {
+    const pct = totalMs > 0 ? clamp((playheadMs / totalMs) * 100, 0, 100) : 0;
+    scrub.max = String(totalMs);
+    scrub.step = String(Math.max(50, Math.round(totalMs / 100)));
+    scrub.value = String(Math.round(playheadMs));
+    setTextIfChanged(readout, `${formatElapsed(playheadMs)} / ${formatElapsed(totalMs)}`);
+    scrub.setAttribute('aria-valuetext', `${formatElapsed(playheadMs)} of ${formatElapsed(totalMs)}`);
+    for (const el of playheadEls) {
+      el.style.insetInlineStart = `${pct}%`;
+    }
+    if (notify) options.onPlayheadChange?.(playheadMs);
+  };
+
+  const stopReplay = (): void => {
+    if (replayTimer !== undefined) {
+      clearInterval(replayTimer);
+      replayTimer = undefined;
+    }
+    playing = false;
+    playBtn.setAttribute('aria-pressed', 'false');
+    playBtn.setAttribute('aria-label', 'Play timeline replay');
+    playBtn.replaceChildren(icon(doc, 'play'));
+  };
+
+  const startReplay = (): void => {
+    if (playheadMs >= totalMs) playheadMs = 0;
+    playing = true;
+    playBtn.setAttribute('aria-pressed', 'true');
+    playBtn.setAttribute('aria-label', 'Pause timeline replay');
+    playBtn.replaceChildren(icon(doc, 'pause'));
+    const isReduced = root.closest('[data-as-motion="reduced"]') !== null || doc.defaultView?.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+    const intervalMs = isReduced ? 450 : 100;
+    const delta = isReduced ? stepSize() : Math.max(50, Math.round(totalMs / 60));
+    clearInterval(replayTimer);
+    replayTimer = setInterval(() => {
+      playheadMs = clamp(playheadMs + delta, 0, totalMs);
+      updatePlayheadVisuals(true);
+      if (playheadMs >= totalMs) stopReplay();
+    }, intervalMs);
+    updatePlayheadVisuals(true);
+  };
+
+  playBtn.addEventListener('click', () => {
+    if (playing) stopReplay();
+    else startReplay();
+  });
+  stepBackBtn.addEventListener('click', () => {
+    stopReplay();
+    playheadMs = clamp(playheadMs - stepSize(), 0, totalMs);
+    updatePlayheadVisuals(true);
+  });
+  stepFwdBtn.addEventListener('click', () => {
+    stopReplay();
+    playheadMs = clamp(playheadMs + stepSize(), 0, totalMs);
+    updatePlayheadVisuals(true);
+  });
+  scrub.addEventListener('input', () => {
+    stopReplay();
+    const val = Number(scrub.value);
+    if (Number.isFinite(val)) {
+      playheadMs = clamp(val, 0, totalMs);
+      updatePlayheadVisuals(true);
+    }
+  });
+
+  const clock = createClock(root, () => {
+    const keys = uniqueKeys(data.agents);
+    for (let i = 0; i < data.agents.length; i++) {
+      const agent = data.agents[i]!;
+      if (agent.state === 'running' && isTime(agent.startedAt)) {
+        const entry = laneMap.get(keys[i]!);
+        if (entry) setTextIfChanged(entry.time, formatElapsed(Math.max(0, Date.now() - agent.startedAt)));
+      }
+    }
+  });
+
+  function createLaneCard(agentId: string) {
+    const dot = make(doc, 'span', 'as-rt-join-dot');
+    dot.setAttribute('aria-hidden', 'true');
+    const mark = createLiveMark(doc);
+    const name = make(doc, 'span', 'as-rt-lane-name');
+    const role = make(doc, 'span', 'as-rt-lane-role');
+    const stateText = make(doc, 'span', 'as-rt-note');
+    const summary = make(doc, 'p', 'as-rt-lane-summary');
+    const time = make(doc, 'span', 'as-rt-time');
+    const pill = button(doc, 'as-rt-link as-press', 'Open in pill');
+    pill.addEventListener('click', () => options.onOpenPill?.(agentId));
+    const aside = make(doc, 'div', 'as-rt-lane-foot', stateText);
+    const top = make(doc, 'div', 'as-rt-lane-head', dot, make(doc, 'div', 'as-rt-lane-id', name, role), mark.el);
+    const el = make(doc, 'article', 'as-rt-lane as-rt-object', top, summary, aside);
+    el.setAttribute('role', 'listitem');
+    return { el, dot, mark, name, role, stateText, summary, time, pill, aside };
+  }
+
+  function update(next: DelegationRun): void {
+    const idChanged = next.id !== data.id;
+    data = next;
+    totalMs = computeDelegationTotalMs(next);
+    if (isTime(next.playheadMs)) playheadMs = clamp(next.playheadMs, 0, totalMs);
+    else if (idChanged) playheadMs = next.live ? totalMs : 0;
+    else playheadMs = clamp(playheadMs, 0, totalMs);
+
+    const shownTitle = revealBidiControls(next.title);
+    root.setAttribute('aria-label', `Delegation run: ${shownTitle}`);
+    setTextIfChanged(titleEl, shownTitle);
+    setTextIfChanged(planEl, revealBidiControls(next.plan ?? ''));
+    planEl.hidden = !next.plan;
+
+    const doneCount = next.agents.filter((a) => a.state === 'succeeded').length;
+    setTextIfChanged(metaEl, `${doneCount} of ${next.agents.length} done \u00b7 ${formatElapsed(totalMs)}`);
+    setTextIfChanged(tickMid, formatElapsed(totalMs / 2));
+    setTextIfChanged(tickEnd, formatElapsed(totalMs));
+
+    const keys = uniqueKeys(next.agents);
+    const nextMap = new Map<string, ReturnType<typeof createLaneCard>>();
+    const laneIndexById = new Map<string, number>();
+
+    next.agents.forEach((agent, index) => {
+      const key = keys[index]!;
+      laneIndexById.set(agent.id, index);
+      const entry = laneMap.get(key) ?? createLaneCard(agent.id);
+      nextMap.set(key, entry);
+      const color = participantVar(agent.slot ?? index + 1);
+      const words = delegationWordsOf(agent.state);
+      entry.el.style.setProperty('--as-rt-lane-color', color);
+      setAttrIfChanged(entry.el, 'data-as-state', agent.state);
+      entry.mark.set(words.mark);
+      setTextIfChanged(entry.name, revealBidiControls(agent.name));
+      setTextIfChanged(entry.role, revealBidiControls(agent.role ?? ''));
+      entry.role.hidden = !agent.role;
+      setTextIfChanged(entry.stateText, words.label);
+      setTextIfChanged(entry.summary, revealBidiControls(agent.summary ?? ''));
+      entry.summary.hidden = !agent.summary;
+      const elapsed = agent.state === 'running' && isTime(agent.startedAt) ? Math.max(0, Date.now() - agent.startedAt) : isTime(agent.durationMs) ? agent.durationMs : null;
+      setTextIfChanged(entry.time, elapsed === null ? '' : formatElapsed(elapsed));
+      const canOpen = (agent.state === 'waiting' || agent.state === 'blocked') && options.onOpenPill !== undefined;
+      placeChildren(entry.aside, canOpen ? [entry.stateText, entry.time, entry.pill] : [entry.stateText, entry.time], getActiveElementInRoot(entry.aside, doc));
+    });
+    laneMap = nextMap;
+    placeChildren(lanes, Array.from(laneMap.values(), (entry) => entry.el), getActiveElementInRoot(lanes, doc));
+
+    // Draw top and bottom rail join dots
+    const makeDots = (): HTMLElement[] =>
+      next.agents.map((agent, index) => {
+        const dot = make(doc, 'span', 'as-rt-join-dot');
+        dot.style.setProperty('--as-rt-lane-color', participantVar(agent.slot ?? index + 1));
+        return dot;
+      });
+    topRail.replaceChildren(...makeDots());
+    bottomRail.replaceChildren(...makeDots());
+
+    // Draw shared-axis swimlanes
+    playheadEls.length = 0;
+    const rowNodes: HTMLElement[] = [];
+    const handoffs = next.handoffs ?? [];
+
+    next.agents.forEach((agent, index) => {
+      const color = participantVar(agent.slot ?? index + 1);
+      const label = make(doc, 'span', 'as-rt-swim-label', revealBidiControls(agent.name));
+      const track = make(doc, 'div', 'as-rt-swim-track');
+      track.style.setProperty('--as-rt-lane-color', color);
+      track.setAttribute('role', 'img');
+      const trackParts: string[] = [];
+
+      for (const span of agent.spans) {
+        const start = clamp(isTime(span.startMs) ? span.startMs : 0, 0, totalMs);
+        const width = clamp(isTime(span.durationMs) ? span.durationMs : 0, 0, totalMs - start);
+        const bar = make(doc, 'span', 'as-rt-span');
+        bar.setAttribute('data-as-kind', span.kind);
+        bar.setAttribute('aria-hidden', 'true');
+        bar.style.insetInlineStart = `${(start / totalMs) * 100}%`;
+        bar.style.width = `${Math.max(1.5, (width / totalMs) * 100)}%`;
+        const spanText = span.label ? revealBidiControls(span.label) : span.kind;
+        if (span.label) bar.title = spanText;
+        trackParts.push(`${spanText} ${formatElapsed(start)} to ${formatElapsed(start + width)}`);
+        track.append(bar);
+      }
+
+      for (const h of handoffs) {
+        if (h.fromAgentId === agent.id || h.toAgentId === agent.id) {
+          const fromIdx = laneIndexById.get(h.fromAgentId);
+          const toIdx = laneIndexById.get(h.toAgentId);
+          if (fromIdx !== undefined && toIdx !== undefined) {
+            const connector = make(doc, 'span', 'as-rt-handoff');
+            connector.style.insetInlineStart = `${clamp((h.atMs / totalMs) * 100, 0, 100)}%`;
+            connector.setAttribute('data-as-edge', h.fromAgentId === agent.id ? 'from' : 'to');
+            connector.setAttribute('aria-hidden', 'true');
+            const handoffText = h.label ? revealBidiControls(h.label) : 'handoff';
+            if (h.label) connector.title = handoffText;
+            trackParts.push(`${handoffText} at ${formatElapsed(clamp(h.atMs, 0, totalMs))}`);
+            track.append(connector);
+          }
+        }
+      }
+      track.setAttribute(
+        'aria-label',
+        trackParts.length > 0
+          ? `${revealBidiControls(agent.name)} timeline: ${trackParts.join(', ')}`
+          : `${revealBidiControls(agent.name)} timeline: no activity`,
+      );
+
+      const playhead = make(doc, 'span', 'as-rt-playhead');
+      playhead.setAttribute('aria-hidden', 'true');
+      playheadEls.push(playhead);
+      track.append(playhead);
+
+      const row = make(doc, 'div', 'as-rt-swim-row', label, track);
+      setAttrIfChanged(row, 'data-as-state', agent.state);
+      rowNodes.push(row);
+    });
+    swimRows.replaceChildren(...rowNodes);
+    updatePlayheadVisuals(false);
+
+    const anyWaiting = next.agents.find((a) => a.state === 'waiting' || a.state === 'blocked');
+    setTextIfChanged(
+      speaker,
+      anyWaiting ? `${revealBidiControls(anyWaiting.name)}: ${delegationWordsOf(anyWaiting.state).label}` : `${doneCount} of ${next.agents.length} agents done`,
+    );
+    clock.run(next.agents.some((a) => a.state === 'running' && isTime(a.startedAt)));
+  }
+
+  update(run);
+  return {
+    element: root,
+    update,
+    destroy() {
+      stopReplay();
+      clock.run(false);
+    },
+  };
+}
+
+// ---------------------------------------------------------------- 6. run plan & step timeline
+
+export type RunPlanStepState = 'done' | 'active' | 'pending' | 'failed' | 'needs_approval' | 'skipped';
+
+export interface RunPlanStep {
+  readonly id: string;
+  readonly label: string;
+  readonly detail?: string;
+  readonly state: RunPlanStepState;
+  readonly startedAt?: number;
+  readonly durationMs?: number;
+  readonly isGate?: boolean;
+}
+
+export interface RunPlan {
+  readonly id: string;
+  readonly title?: string;
+  readonly steps: readonly RunPlanStep[];
+}
+
+export interface RunPlanOptions extends RichTranscriptOptions {
+  /** Opens the host attention pill at a gate step that needs approval. */
+  readonly onOpenPill?: (stepId: string) => void;
+}
+
+const PLAN_STATE_WORDS: Readonly<Record<RunPlanStepState, { readonly mark: LiveMark; readonly label: string }>> = {
+  done: { mark: 'done', label: 'Done' },
+  active: { mark: 'live', label: 'In progress' },
+  pending: { mark: 'idle', label: 'Pending' },
+  failed: { mark: 'failed', label: 'Failed' },
+  needs_approval: { mark: 'waiting', label: 'Needs approval' },
+  skipped: { mark: 'stopped', label: 'Skipped' },
+};
+
+const planWordsOf = (state: unknown): { readonly mark: LiveMark; readonly label: string } =>
+  typeof state === 'string' && Object.hasOwn(PLAN_STATE_WORDS, state)
+    ? PLAN_STATE_WORDS[state as RunPlanStepState]
+    : { mark: 'idle', label: 'Pending' };
+
+/** Horizontal step hairline rail (wide) collapsing to vertical list (narrow via `@container`). */
+export function renderRunPlan(plan: RunPlan, options: RunPlanOptions = {}): RichTranscriptView<RunPlan> {
+  const doc = documentOf(options);
+  const root = createRoot(doc, 'section', 'as-rt-plan', options);
+  const speaker = createSpeaker(doc);
+
+  const titleEl = make(doc, 'h3', 'as-rt-plan-title');
+  const countEl = make(doc, 'span', 'as-rt-time');
+  const head = make(doc, 'div', 'as-rt-plan-head', titleEl, countEl);
+  const fill = make(doc, 'span', 'as-rt-plan-fill');
+  const progressTrack = make(doc, 'div', 'as-rt-plan-track', fill);
+  progressTrack.setAttribute('aria-hidden', 'true');
+  const list = make(doc, 'ol', 'as-rt-steps');
+  root.append(head, progressTrack, list, speaker);
+
+  let data = plan;
+  let stepRows = new Map<string, ReturnType<typeof createStepRow>>();
+
+  const tickTimers = (): void => {
+    for (let i = 0; i < data.steps.length; i++) {
+      const step = data.steps[i]!;
+      if (step.state === 'active' && isTime(step.startedAt)) {
+        const key = uniqueKeys(data.steps)[i]!;
+        const row = stepRows.get(key);
+        if (row) setTextIfChanged(row.time, formatElapsed(Math.max(0, Date.now() - step.startedAt)));
+      }
+    }
+  };
+  const clock = createClock(root, tickTimers);
+
+  function createStepRow(stepId: string) {
+    const mark = createLiveMark(doc);
+    const label = make(doc, 'span', 'as-rt-step-label');
+    const srState = make(doc, 'span', 'as-sr');
+    const detail = make(doc, 'span', 'as-rt-step-detail');
+    const stateNote = make(doc, 'span', 'as-rt-note');
+    const time = make(doc, 'span', 'as-rt-time');
+    const pill = button(doc, 'as-rt-link as-press', 'Open in pill');
+    pill.addEventListener('click', () => options.onOpenPill?.(stepId));
+    const meta = make(doc, 'div', 'as-rt-step-meta', stateNote, time);
+    const node = make(doc, 'div', 'as-rt-step-node', mark.el);
+    const body = make(doc, 'div', 'as-rt-step-body', label, srState, detail, meta);
+    const el = make(doc, 'li', 'as-rt-step', node, body);
+    return { el, mark, label, srState, detail, stateNote, time, pill, meta };
+  }
+
+  function update(next: RunPlan): void {
+    data = next;
+    const shownTitle = revealBidiControls(next.title ?? 'Run plan');
+    root.setAttribute('aria-label', shownTitle);
+    setTextIfChanged(titleEl, shownTitle);
+
+    const total = next.steps.length;
+    const done = next.steps.filter((s) => s.state === 'done' || s.state === 'skipped').length;
+    const pct = total > 0 ? Math.round((done / total) * 100) : 0;
+    fill.style.width = `${pct}%`;
+    setTextIfChanged(countEl, `${done} of ${total} steps`);
+
+    const keys = uniqueKeys(next.steps);
+    const nextMap = new Map<string, ReturnType<typeof createStepRow>>();
+    next.steps.forEach((step, index) => {
+      const key = keys[index]!;
+      const row = stepRows.get(key) ?? createStepRow(step.id);
+      nextMap.set(key, row);
+      const words = planWordsOf(step.state);
+      setAttrIfChanged(row.el, 'data-as-state', step.state);
+      setAttrIfChanged(row.el, 'data-as-gate', step.isGate ? 'true' : null);
+      setAttrIfChanged(row.el, 'aria-current', step.state === 'active' ? 'step' : null);
+      row.mark.set(words.mark);
+      setTextIfChanged(row.label, revealBidiControls(step.label));
+      row.label.classList.toggle('as-shimmer', step.state === 'active');
+      setTextIfChanged(row.detail, revealBidiControls(step.detail ?? ''));
+      row.detail.hidden = !step.detail;
+      const showVisibleState = step.state === 'needs_approval' || step.state === 'failed' || step.state === 'skipped';
+      setTextIfChanged(row.stateNote, showVisibleState ? words.label : '');
+      setTextIfChanged(row.srState, showVisibleState ? '' : ` (${words.label})`);
+      const elapsed = step.state === 'active' && isTime(step.startedAt) ? Math.max(0, Date.now() - step.startedAt) : isTime(step.durationMs) ? step.durationMs : null;
+      setTextIfChanged(row.time, elapsed === null ? '' : formatElapsed(elapsed));
+      const canOpen = step.state === 'needs_approval' && options.onOpenPill !== undefined;
+      placeChildren(row.meta, canOpen ? [row.stateNote, row.time, row.pill] : [row.stateNote, row.time], getActiveElementInRoot(row.meta, doc));
+    });
+    stepRows = nextMap;
+    placeChildren(list, Array.from(stepRows.values(), (row) => row.el), getActiveElementInRoot(list, doc));
+
+    const waiting = next.steps.find((s) => s.state === 'needs_approval');
+    setTextIfChanged(speaker, waiting ? `${revealBidiControls(waiting.label)}: Needs approval` : `${done} of ${total} steps done`);
+    clock.run(next.steps.some((s) => s.state === 'active' && isTime(s.startedAt)));
+  }
+
+  update(plan);
+  return { element: root, update, destroy: () => clock.run(false) };
+}
+
+// ---------------------------------------------------------------- 7. cost, token & context window meter
+
+export interface UsageSegment {
+  readonly id: string;
+  readonly label: string;
+  readonly tokens: number;
+  readonly slot?: number;
+  readonly costUsd?: number;
+}
+
+export interface UsageMeter {
+  readonly id: string;
+  readonly label?: string;
+  readonly segments: readonly UsageSegment[];
+  readonly limitTokens: number;
+  readonly compactAtTokens?: number;
+  readonly cachedTokens?: number;
+  readonly totalCostUsd?: number;
+}
+
+function formatTokens(value: number): string {
+  const safe = Number.isFinite(value) && value >= 0 ? value : 0;
+  if (safe >= 1_000_000) return `${(safe / 1_000_000).toFixed(1)}M`;
+  if (safe >= 1_000) return `${(safe / 1_000).toFixed(safe >= 100_000 ? 0 : 1)}k`;
+  return String(Math.round(safe));
+}
+
+function formatUsd(value: number): string {
+  const safe = Number.isFinite(value) && value >= 0 ? value : 0;
+  return safe < 0.01 && safe > 0 ? `<$0.01` : `$${safe.toFixed(2)}`;
+}
+
+/** Read-only segmented proportional context window meter with compaction threshold hairline and expandable breakdown. */
+export function renderUsageMeter(meter: UsageMeter, options: RichTranscriptOptions = {}): RichTranscriptView<UsageMeter> {
+  const doc = documentOf(options);
+  const root = createRoot(doc, 'section', 'as-rt-usage', options);
+
+  const labelEl = make(doc, 'span', 'as-rt-label');
+  const summaryEl = make(doc, 'span', 'as-rt-time as-rt-usage-summary');
+  const costEl = make(doc, 'span', 'as-rt-time as-rt-usage-cost');
+  const toggle = button(doc, 'as-rt-row as-rt-usage-head', labelEl, summaryEl, costEl, icon(doc, 'chevron-right', 'as-rt-chevron'));
+  const bar = make(doc, 'div', 'as-rt-usage-bar');
+  bar.setAttribute('role', 'img');
+  const compactLine = make(doc, 'span', 'as-rt-usage-compact');
+  compactLine.setAttribute('aria-hidden', 'true');
+  const fold = createFold(doc, toggle, false);
+  const partsList = make(doc, 'ul', 'as-rt-usage-parts');
+  const cacheNote = make(doc, 'p', 'as-rt-usage-cache');
+  fold.body.classList.add('as-rt-usage-detail');
+  fold.body.append(partsList, cacheNote);
+  root.append(make(doc, 'div', 'as-rt-line', toggle), bar, fold.panel);
+
+  let data = meter;
+
+  function update(next: UsageMeter): void {
+    const idChanged = next.id !== data.id;
+    data = next;
+    if (idChanged) fold.set(false);
+    const title = revealBidiControls(next.label ?? 'Context window');
+    const limit = Number.isFinite(next.limitTokens) && next.limitTokens > 0 ? next.limitTokens : 1;
+    const totalUsed = next.segments.reduce((sum, s) => sum + (Number.isFinite(s.tokens) && s.tokens > 0 ? s.tokens : 0), 0);
+    const pct = Math.min(100, Math.round((totalUsed / limit) * 100));
+
+    root.setAttribute('aria-label', `${title}: ${formatTokens(totalUsed)} of ${formatTokens(limit)} tokens (${pct}%)`);
+    setTextIfChanged(labelEl, title);
+    setTextIfChanged(summaryEl, `${formatTokens(totalUsed)} / ${formatTokens(limit)} \u00b7 ${pct}%`);
+    const cost = typeof next.totalCostUsd === 'number' && Number.isFinite(next.totalCostUsd)
+      ? next.totalCostUsd
+      : next.segments.some((s) => typeof s.costUsd === 'number')
+        ? next.segments.reduce((sum, s) => sum + (typeof s.costUsd === 'number' && Number.isFinite(s.costUsd) ? s.costUsd : 0), 0)
+        : null;
+    setTextIfChanged(costEl, cost === null ? '' : formatUsd(cost));
+    costEl.hidden = cost === null;
+
+    // Segmented bar
+    const segNodes: HTMLElement[] = next.segments.map((seg, index) => {
+      const safeTokens = Number.isFinite(seg.tokens) && seg.tokens > 0 ? seg.tokens : 0;
+      const segPct = Math.min(100, (safeTokens / limit) * 100);
+      const node = make(doc, 'span', 'as-rt-usage-seg');
+      node.style.width = `${segPct}%`;
+      node.style.backgroundColor = participantVar(seg.slot ?? index + 1);
+      node.title = `${revealBidiControls(seg.label)}: ${formatTokens(safeTokens)}`;
+      return node;
+    });
+    if (typeof next.compactAtTokens === 'number' && Number.isFinite(next.compactAtTokens) && next.compactAtTokens > 0) {
+      compactLine.style.insetInlineStart = `${clamp((next.compactAtTokens / limit) * 100, 0, 100)}%`;
+      compactLine.title = `Compaction threshold: ${formatTokens(next.compactAtTokens)}`;
+      segNodes.push(compactLine);
+    }
+    bar.replaceChildren(...segNodes);
+    bar.setAttribute('aria-label', `${formatTokens(totalUsed)} of ${formatTokens(limit)} tokens used (${pct}%)`);
+
+    // Per-part breakdown
+    const rowNodes = next.segments.map((seg, index) => {
+      const safeTokens = Number.isFinite(seg.tokens) && seg.tokens > 0 ? seg.tokens : 0;
+      const share = Math.round((safeTokens / limit) * 100);
+      const swatch = make(doc, 'span', 'as-rt-usage-swatch');
+      swatch.style.backgroundColor = participantVar(seg.slot ?? index + 1);
+      swatch.setAttribute('aria-hidden', 'true');
+      const name = make(doc, 'span', 'as-rt-usage-part-label', revealBidiControls(seg.label));
+      const nums = make(doc, 'span', 'as-rt-time', `${formatTokens(safeTokens)} \u00b7 ${share}%`);
+      const row = make(doc, 'li', 'as-rt-usage-part', swatch, name, nums);
+      if (typeof seg.costUsd === 'number' && Number.isFinite(seg.costUsd)) {
+        row.append(make(doc, 'span', 'as-rt-time', formatUsd(seg.costUsd)));
+      }
+      return row;
+    });
+    partsList.replaceChildren(...rowNodes);
+
+    if (typeof next.cachedTokens === 'number' && Number.isFinite(next.cachedTokens) && next.cachedTokens > 0) {
+      setTextIfChanged(cacheNote, `Prompt cache hit: ${formatTokens(next.cachedTokens)} tokens`);
+      cacheNote.hidden = false;
+    } else {
+      cacheNote.hidden = true;
+    }
+  }
+
+  update(meter);
+  return { element: root, update, destroy: () => undefined };
+}
+
+// ---------------------------------------------------------------- 8. citation & source strip
+
+export interface CitationSource {
+  readonly id: string;
+  readonly index?: number;
+  readonly title: string;
+  readonly domain?: string;
+  readonly url?: string;
+  readonly quote?: string;
+  readonly matchedSpan?: string;
+}
+
+export interface ExtractionField {
+  readonly id: string;
+  readonly field: string;
+  readonly value: string;
+  readonly sourceId: string;
+  readonly confidence?: number;
+}
+
+export interface CitationStrip {
+  readonly id: string;
+  readonly sources: readonly CitationSource[];
+  readonly maxVisible?: number;
+  readonly extractions?: readonly ExtractionField[];
+}
+
+function buildHighlightedQuote(doc: Document, quote: string, matchedSpan?: string): Node[] {
+  const safeQuote = revealBidiControls(quote);
+  if (!matchedSpan) return [doc.createTextNode(safeQuote)];
+  const safeSpan = revealBidiControls(matchedSpan);
+  const idx = safeQuote.indexOf(safeSpan);
+  if (idx < 0 || safeSpan.length === 0) return [doc.createTextNode(safeQuote)];
+  const parts: Node[] = [];
+  if (idx > 0) parts.push(doc.createTextNode(safeQuote.slice(0, idx)));
+  parts.push(make(doc, 'mark', 'as-rt-cite-match', safeQuote.slice(idx, idx + safeSpan.length)));
+  if (idx + safeSpan.length < safeQuote.length) parts.push(doc.createTextNode(safeQuote.slice(idx + safeSpan.length)));
+  return parts;
+}
+
+/** Inline `[n]` citation chips, overflow chip, click/focus quote reveal, and optional field extraction rows. */
+export function renderCitationStrip(strip: CitationStrip, options: RichTranscriptOptions = {}): RichTranscriptView<CitationStrip> {
+  const doc = documentOf(options);
+  const root = createRoot(doc, 'section', 'as-rt-citations', options);
+  const speaker = createSpeaker(doc);
+
+  const chipRow = make(doc, 'ul', 'as-rt-cite-strip');
+  chipRow.setAttribute('aria-label', 'Sources');
+  const overflowBtn = button(doc, 'as-rt-cite-overflow as-press');
+  const overflowItem = make(doc, 'li', 'as-rt-cite-item', overflowBtn);
+  const revealBody = make(doc, 'div', 'as-fold-body as-rt-cite-reveal-body');
+  const revealPanel = make(doc, 'div', 'as-fold', revealBody);
+  revealPanel.setAttribute('data-as-open', 'false');
+  revealPanel.toggleAttribute('inert', true);
+  const extractionsList = make(doc, 'ul', 'as-rt-extractions');
+
+  root.append(chipRow, revealPanel, extractionsList, speaker);
+
+  let data = strip;
+  let activeId: string | null = null;
+  let expanded = false;
+  let chipMap = new Map<string, ReturnType<typeof createChipEntry>>();
+  let extMap = new Map<string, ReturnType<typeof createExtEntry>>();
+
+  // Persistent source card elements so hover/update never drops focus inside the open card.
+  const cardBadge = make(doc, 'span', 'as-rt-cite-num');
+  const cardDomain = make(doc, 'span', 'as-rt-time');
+  const cardClose = button(doc, 'as-rt-action as-press', icon(doc, 'close'));
+  cardClose.setAttribute('aria-label', 'Close source passage');
+  let suppressNextChipFocus = false;
+  cardClose.addEventListener('click', () => {
+    const prevId = activeId;
+    activeId = null;
+    drawHighlight();
+    if (prevId) {
+      suppressNextChipFocus = true;
+      try {
+        root.querySelector<HTMLElement>(`.as-rt-cite-chip[data-as-source-id="${CSS.escape(prevId)}"]`)?.focus({ preventScroll: true });
+      } finally {
+        suppressNextChipFocus = false;
+      }
+    }
+  });
+  const cardLink = Object.assign(make(doc, 'a', 'as-rt-link'), {
+    target: '_blank',
+    rel: 'noopener noreferrer',
+  });
+  const cardTitleSpan = make(doc, 'span', 'as-rt-cite-title');
+  const cardHead = make(doc, 'div', 'as-rt-cite-card-head');
+  const cardQuote = make(doc, 'blockquote', 'as-rt-cite-quote');
+  const card = make(doc, 'div', 'as-rt-cite-card as-rt-object', cardHead, cardQuote);
+  revealBody.append(card);
+  let lastQuoteKey = '';
+
+  const drawHighlight = (): void => {
+    for (const el of Array.from(root.querySelectorAll<HTMLElement>('[data-as-source-id]'))) {
+      const isMatch = activeId !== null && el.getAttribute('data-as-source-id') === activeId;
+      el.toggleAttribute('data-as-active', isMatch);
+      if (el.classList.contains('as-rt-cite-chip')) {
+        setAttrIfChanged(el, 'aria-pressed', String(isMatch));
+      }
+    }
+    const active = activeId ? data.sources.find((s) => s.id === activeId) : undefined;
+    if (!active) {
+      revealPanel.setAttribute('data-as-open', 'false');
+      revealPanel.toggleAttribute('inert', true);
+      return;
+    }
+    const num = data.sources.indexOf(active);
+    setTextIfChanged(cardBadge, `[${active.index ?? num + 1}]`);
+    const safeUrl = resolveSafeLinkUrl(active.url);
+    const shownTitle = revealBidiControls(active.title);
+    let titleNode: HTMLElement;
+    if (safeUrl) {
+      setAttrIfChanged(cardLink, 'href', safeUrl);
+      setTextIfChanged(cardLink, shownTitle);
+      titleNode = cardLink;
+    } else {
+      cardLink.removeAttribute('href');
+      setTextIfChanged(cardTitleSpan, shownTitle);
+      titleNode = cardTitleSpan;
+    }
+    const headChildren: HTMLElement[] = [cardBadge, titleNode];
+    if (active.domain) {
+      setTextIfChanged(cardDomain, revealBidiControls(active.domain));
+      headChildren.push(cardDomain);
+    }
+    headChildren.push(cardClose);
+    placeChildren(cardHead, headChildren, getActiveElementInRoot(cardHead, doc));
+
+    if (active.quote) {
+      const nextQuoteKey = `${active.quote}\u0000${active.matchedSpan ?? ''}`;
+      if (nextQuoteKey !== lastQuoteKey) {
+        lastQuoteKey = nextQuoteKey;
+        cardQuote.replaceChildren(...buildHighlightedQuote(doc, active.quote, active.matchedSpan));
+      }
+      cardQuote.hidden = false;
+    } else {
+      lastQuoteKey = '';
+      cardQuote.hidden = true;
+    }
+    revealPanel.setAttribute('data-as-open', 'true');
+    revealPanel.toggleAttribute('inert', false);
+    setTextIfChanged(speaker, `Source ${active.index ?? num + 1}: ${shownTitle}`);
+  };
+
+  function createChipEntry(sourceId: string) {
+    const numEl = make(doc, 'span', 'as-rt-cite-num');
+    const labelEl = make(doc, 'span', 'as-rt-cite-chip-label');
+    const chip = button(doc, 'as-rt-cite-chip as-press', numEl, labelEl);
+    chip.setAttribute('data-as-source-id', sourceId);
+    let openedByPointerFocus = false;
+    chip.addEventListener('pointerdown', () => {
+      openedByPointerFocus = activeId !== sourceId;
+    });
+    chip.addEventListener('mousedown', () => {
+      if (activeId !== sourceId) openedByPointerFocus = true;
+    });
+    chip.addEventListener('focus', () => {
+      if (suppressNextChipFocus) return;
+      if (activeId !== sourceId) {
+        activeId = sourceId;
+        drawHighlight();
+      }
+    });
+    chip.addEventListener('blur', () => {
+      openedByPointerFocus = false;
+    });
+    chip.addEventListener('click', () => {
+      if (openedByPointerFocus) {
+        openedByPointerFocus = false;
+        if (activeId !== sourceId) {
+          activeId = sourceId;
+          drawHighlight();
+        }
+        return;
+      }
+      activeId = activeId === sourceId ? null : sourceId;
+      drawHighlight();
+    });
+    chip.addEventListener('mouseenter', () => {
+      chip.setAttribute('data-as-hover', 'true');
+      for (const row of Array.from(extractionsList.querySelectorAll<HTMLElement>(`[data-as-source-id]`))) {
+        row.toggleAttribute('data-as-active', row.getAttribute('data-as-source-id') === sourceId || row.getAttribute('data-as-source-id') === activeId);
+      }
+    });
+    chip.addEventListener('mouseleave', () => {
+      chip.removeAttribute('data-as-hover');
+      drawHighlight();
+    });
+    const item = make(doc, 'li', 'as-rt-cite-item', chip);
+    return { item, chip, numEl, labelEl };
+  }
+
+  function createExtEntry() {
+    let currentSourceId = '';
+    const fieldEl = make(doc, 'span', 'as-rt-extraction-field');
+    const valueEl = make(doc, 'span', 'as-rt-extraction-value');
+    const refBtn = button(doc, 'as-rt-cite-ref as-press');
+    const confEl = make(doc, 'span', 'as-rt-time as-rt-confidence');
+    refBtn.addEventListener('click', () => {
+      if (!currentSourceId || !data.sources.some((s) => s.id === currentSourceId)) return;
+      activeId = currentSourceId;
+      drawHighlight();
+    });
+    const row = make(doc, 'li', 'as-rt-extraction', fieldEl, valueEl, refBtn, confEl);
+    return {
+      row,
+      fieldEl,
+      valueEl,
+      refBtn,
+      confEl,
+      setSourceId(id: string) {
+        currentSourceId = id;
+        setAttrIfChanged(row, 'data-as-source-id', id);
+      },
+    };
+  }
+
+  overflowBtn.addEventListener('click', () => {
+    expanded = !expanded;
+    update(data);
+  });
+
+  function update(next: CitationStrip): void {
+    if (next.id !== data.id) {
+      activeId = null;
+      expanded = false;
+    }
+    data = next;
+    root.setAttribute('aria-label', `Citations (${next.sources.length})`);
+    const maxVisible = typeof next.maxVisible === 'number' && next.maxVisible > 0 ? Math.floor(next.maxVisible) : 4;
+    const visibleSources = expanded ? next.sources : next.sources.slice(0, maxVisible);
+    const hiddenCount = Math.max(0, next.sources.length - visibleSources.length);
+
+    const chipKeys = uniqueKeys(visibleSources);
+    const nextChipMap = new Map<string, ReturnType<typeof createChipEntry>>();
+    const chipItems: HTMLElement[] = visibleSources.map((source, idx) => {
+      const key = chipKeys[idx]!;
+      const entry = chipMap.get(key) ?? createChipEntry(source.id);
+      nextChipMap.set(key, entry);
+      const num = source.index ?? idx + 1;
+      setTextIfChanged(entry.numEl, `[${num}]`);
+      setTextIfChanged(entry.labelEl, revealBidiControls(source.domain ?? source.title));
+      setAttrIfChanged(entry.chip, 'aria-pressed', String(activeId === source.id));
+      return entry.item;
+    });
+    chipMap = nextChipMap;
+
+    if (hiddenCount > 0) {
+      setTextIfChanged(overflowBtn, `+${hiddenCount} more`);
+      overflowBtn.setAttribute('aria-expanded', 'false');
+      chipItems.push(overflowItem);
+    } else if (expanded && next.sources.length > maxVisible) {
+      setTextIfChanged(overflowBtn, 'Show fewer');
+      overflowBtn.setAttribute('aria-expanded', 'true');
+      chipItems.push(overflowItem);
+    }
+    placeChildren(chipRow, chipItems, getActiveElementInRoot(chipRow, doc));
+
+    const extractions = next.extractions ?? [];
+    extractionsList.hidden = extractions.length === 0;
+    const extKeys = uniqueKeys(extractions);
+    const nextExtMap = new Map<string, ReturnType<typeof createExtEntry>>();
+    const extRows = extractions.map((ext, idx) => {
+      const key = extKeys[idx]!;
+      const entry = extMap.get(key) ?? createExtEntry();
+      nextExtMap.set(key, entry);
+      const sourceIdx = next.sources.findIndex((s) => s.id === ext.sourceId);
+      const source = sourceIdx >= 0 ? next.sources[sourceIdx] : undefined;
+      const numLabel = source ? `[${source.index ?? sourceIdx + 1}]` : '[\u2014]';
+      setTextIfChanged(entry.fieldEl, revealBidiControls(ext.field));
+      setTextIfChanged(entry.valueEl, revealBidiControls(ext.value));
+      setTextIfChanged(entry.refBtn, numLabel);
+      setAttrIfChanged(
+        entry.refBtn,
+        'aria-label',
+        source ? `Open source ${source.index ?? sourceIdx + 1}: ${revealBidiControls(source.title)}` : 'Source unavailable',
+      );
+      entry.setSourceId(ext.sourceId);
+      if (typeof ext.confidence === 'number' && Number.isFinite(ext.confidence)) {
+        const pct = Math.round(clamp(ext.confidence, 0, 1) * 100);
+        setTextIfChanged(entry.confEl, `${pct}%`);
+        entry.confEl.hidden = false;
+      } else {
+        setTextIfChanged(entry.confEl, '');
+        entry.confEl.hidden = true;
+      }
+      return entry.row;
+    });
+    extMap = nextExtMap;
+    placeChildren(extractionsList, extRows, getActiveElementInRoot(extractionsList, doc));
+    if (activeId && !next.sources.some((s) => s.id === activeId)) activeId = null;
+    drawHighlight();
+  }
+
+  update(strip);
+  return { element: root, update, destroy: () => undefined };
+}

@@ -57,7 +57,46 @@ export class ThreadSurfaces {
 
   private fresh(): readonly [Triage, Choice, Results] {
     const { id, wire, hooks } = this;
-    return [new Triage(id, wire, { changed: () => hooks.changed('triage'), compose: hooks.compose }), new Choice(wire, () => hooks.changed('choice')), new Results(`${id}-results`, () => hooks.changed('results'))];
+    const pillStateOf = (status: string): 'pending' | 'approved' | 'deferred' =>
+      status === 'deferred' || status === 'parked'
+        ? 'deferred'
+        : status === 'needs_decision' || status === 'open'
+          ? 'pending'
+          : 'approved';
+    const syncPill = (triage: Triage): void => {
+      this.pill.syncTriageApprovals(new Map(triage.findings.map((f) => [f.id, pillStateOf(f.status)])));
+    };
+    const triage = new Triage(id, wire, {
+      changed: () => {
+        syncPill(triage);
+        hooks.changed('triage');
+      },
+      compose: hooks.compose,
+      openPill: (findingIds) => {
+        const items = findingIds
+          .map((fid) => triage.findings.find((f) => f.id === fid))
+          .filter((f): f is NonNullable<typeof f> => f !== undefined)
+          .map((f) => ({
+            id: f.id,
+            title: f.title,
+            ...(f.summary ? { summary: f.summary } : {}),
+            state: pillStateOf(f.status),
+            onApprove: () => {
+              void triage.approve([f.id]).finally(() => syncPill(triage));
+            },
+            onDefer: () => {
+              void triage.defer([f.id]).finally(() => syncPill(triage));
+            },
+          }));
+        if (items.length > 0) {
+          this.pill.openTriageApprovals(items, items.length === 1 ? items[0]!.id : undefined);
+        } else {
+          this.pill.panel = 'approvals';
+          hooks.changed();
+        }
+      },
+    });
+    return [triage, new Choice(wire, () => hooks.changed('choice')), new Results(`${id}-results`, () => hooks.changed('results'))];
   }
 
   /** Every surface as it is when the thread opens. */
