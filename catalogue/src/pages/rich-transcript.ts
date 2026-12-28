@@ -2,9 +2,11 @@
 // parts live in a shadow root. Their stylesheet is the published one, and the colours of the stage come in through the tokens.
 import primitives from '../../../src/web/primitives.css?inline';
 import {
+  renderBatchTriage,
   renderCitationStrip,
   renderDelegationRun,
   renderDiffReviewBlock,
+  renderReleasePipeline,
   renderRunPlan,
   renderStructuredError,
   renderThinkingStatus,
@@ -15,10 +17,12 @@ import {
 import { h } from '../dom.js';
 import { FIRST, history, type Ctx, type Page } from '../page.js';
 import {
+  BATCH_TRIAGE,
   CITATIONS,
   DELEGATION,
   FAILURE,
   MIXED_TRACE,
+  RELEASE_PIPELINE,
   REVIEW,
   RUN_PLAN,
   STORY_END,
@@ -135,6 +139,8 @@ class RichDemo {
     const says = h('p', { class: 'rich-says', role: 'status' });
     const delegationSays = h('p', { class: 'rich-says', role: 'status' });
     const planSays = h('p', { class: 'rich-says', role: 'status' });
+    const pipelineSays = h('p', { class: 'rich-says', role: 'status' });
+    const batchSays = h('p', { class: 'rich-says', role: 'status' });
     const errorSays = h('p', { class: 'rich-says', role: 'status' });
     const options: RichTranscriptOptions = {};
     const thinking = renderThinkingStatus(thinkingAt(0), options);
@@ -153,6 +159,14 @@ class RichDemo {
     });
     const usage = renderUsageMeter(USAGE, options);
     const citations = renderCitationStrip(CITATIONS, options);
+    const pipeline = renderReleasePipeline(RELEASE_PIPELINE, {
+      ...options,
+      onOpenPill: (gateId) => (pipelineSays.textContent = `The host opened its pill for gate ${gateId}.`),
+    });
+    const batch = renderBatchTriage(BATCH_TRIAGE, {
+      ...options,
+      onOpenPill: (findingId) => (batchSays.textContent = `The host opened its pill for finding ${findingId}.`),
+    });
 
     this.play = h('button', { type: 'button', class: 'as-button', 'data-as-kind': 'quiet', onclick: this.toggle }) as HTMLButtonElement;
     const again = h('button', { type: 'button', class: 'as-button', 'data-as-kind': 'quiet', onclick: this.restart }, 'Start again');
@@ -169,11 +183,13 @@ class RichDemo {
       part('plan', 'Run plan', 'Horizontal step rail collapsing to a vertical list. Gate steps route to the pill.', plan.element, planSays),
       part('usage', 'Context window and cost', 'Segmented proportional bar with compaction threshold hairline and expandable breakdown.', usage.element),
       part('citations', 'Citations and sources', 'Inline source chips cross-highlight quotes and extracted fields with safe URLs.', citations.element),
+      part('pipeline', 'Release / CI gate pipeline', 'Per-gate rows with duration bars and commit SHA chip. Passing gates fold away; sign-off routes to the pill.', pipeline.element, pipelineSays),
+      part('batch', 'Batch triage and findings', 'Four equal-height summary tiles over a sortable, expandable findings table.', batch.element, batchSays),
       part('review', 'Diff and review', 'Open a finding to mark its line.', review.element),
       part('error', 'Structured error', 'What failed, the command and its exit code. The stack waits behind one press.', failure.element, errorSays),
     );
     root.replaceChildren(this.motion);
-    const all = [thinking, live, waiting, mixed, delegation, plan, usage, citations, review, failure];
+    const all = [thinking, live, waiting, mixed, delegation, plan, usage, citations, pipeline, batch, review, failure];
     let findings = true;
     this.views = {
       draw: (view) => {

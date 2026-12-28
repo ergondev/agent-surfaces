@@ -108,9 +108,11 @@ export type {
 } from './status-view.js';
 
 export {
+  renderBatchTriage,
   renderCitationStrip,
   renderDelegationRun,
   renderDiffReviewBlock,
+  renderReleasePipeline,
   renderRunPlan,
   renderStructuredError,
   renderThinkingStatus,
@@ -118,6 +120,10 @@ export {
   renderUsageMeter,
 } from './rich-transcript.js';
 export type {
+  BatchFindingRow,
+  BatchSortKey,
+  BatchTriageOptions,
+  BatchTriageSummary,
   CitationSource,
   CitationStrip,
   DelegationAgent,
@@ -130,6 +136,10 @@ export type {
   DiffReview,
   ExtractionField,
   FindingSeverity,
+  PipelineGate,
+  PipelineGateState,
+  ReleasePipeline,
+  ReleasePipelineOptions,
   RichTranscriptOptions,
   RichTranscriptView,
   RunPlan,
@@ -143,6 +153,7 @@ export type {
   ToolCallState,
   ToolCallTrace,
   ToolCallTraceOptions,
+  TriageTile,
   UsageMeter,
   UsageSegment,
 } from './rich-transcript.js';
