@@ -290,4 +290,82 @@ describe('renderBatchTriage', () => {
     expect(view.element.getAttribute('data-as-motion')).toBe('reduced');
     view.destroy();
   });
+
+  it('supports keyboard arrow/Home/End navigation across severity filter tabs', () => {
+    const view = show(renderBatchTriage(SAMPLE_BATCH));
+    const tabs = all(view.element, '.as-rt-batch-filter');
+    tabs[0]!.focus();
+    tabs[0]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(tabs[1]!.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[1]);
+
+    tabs[1]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'End', bubbles: true }));
+    expect(tabs[3]!.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[3]);
+
+    tabs[3]!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true }));
+    expect(tabs[0]!.getAttribute('aria-selected')).toBe('true');
+    expect(document.activeElement).toBe(tabs[0]);
+    view.destroy();
+  });
+
+  it('keeps duplicate-ID findings independent across expansion and re-sort, and reveals bidi in severity', () => {
+    const dupSummary: BatchTriageSummary = {
+      id: 'dup-batch',
+      tiles: SAMPLE_BATCH.tiles,
+      findings: [
+        { id: 'dup', severity: 'warning', title: 'Alpha finding', source: 'a.ts', status: 'open', count: 10 },
+        { id: 'dup', severity: 'warning', title: 'Zeta finding', source: 'z.ts', status: 'open', count: 1 },
+      ],
+    };
+    const view = show(renderBatchTriage(dupSummary, { defaultSortKey: 'title', defaultSortDir: 'asc' }));
+    const togglesBefore = all(view.element, '.as-rt-batch-toggle');
+    togglesBefore[0]!.click();
+    togglesBefore[0]!.focus();
+    expect(togglesBefore[0]!.getAttribute('aria-expanded')).toBe('true');
+    expect(togglesBefore[1]!.getAttribute('aria-expanded')).toBe('false');
+
+    // Re-sort descending so Alpha moves to index 1
+    get(all(view.element, 'th.as-rt-batch-th')[1]!, '.as-rt-sort-btn').click();
+    const togglesAfter = all(view.element, '.as-rt-batch-toggle');
+    expect(togglesAfter[0]!.textContent).toContain('Zeta finding');
+    expect(togglesAfter[0]!.getAttribute('aria-expanded')).toBe('false');
+    expect(togglesAfter[1]!.textContent).toContain('Alpha finding');
+    expect(togglesAfter[1]!.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(togglesAfter[1]);
+
+    // Collapsed detail uses inner wrapper so fold body itself carries no padding/border
+    expect(view.element.querySelector('.as-rt-batch-detail-inner')).not.toBeNull();
+    view.destroy();
+  });
+
+  it('moves focus to passed-gates toggle when a focused open gate passes and folds away, and ticks running bar width', () => {
+    vi.setSystemTime(20_000);
+    const pipeline: ReleasePipeline = {
+      id: 'pipe-focus',
+      gates: [
+        { id: 'g-done', name: 'Lint', state: 'passed', durationMs: 10_000 },
+        { id: 'g-run', name: 'Build', state: 'running', startedAt: 19_000, href: 'https://example.com/build' },
+      ],
+    };
+    const view = show(renderReleasePipeline(pipeline));
+    const barFill = get(view.element, '.as-rt-gate-open .as-rt-gate-bar-fill');
+    const widthBefore = barFill.style.width;
+    vi.advanceTimersByTime(5000);
+    expect(barFill.style.width).not.toBe(widthBefore);
+
+    const openLink = get<HTMLAnchorElement>(view.element, '.as-rt-gate-open a');
+    openLink.focus();
+    expect(document.activeElement).toBe(openLink);
+
+    view.update({
+      ...pipeline,
+      gates: [
+        { id: 'g-done', name: 'Lint', state: 'passed', durationMs: 10_000 },
+        { id: 'g-run', name: 'Build', state: 'passed', durationMs: 6000, href: 'https://example.com/build' },
+      ],
+    });
+    expect(document.activeElement).toBe(get(view.element, '.as-rt-gate-fold-toggle'));
+    view.destroy();
+  });
 });

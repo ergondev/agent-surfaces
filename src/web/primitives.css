@@ -3364,6 +3364,8 @@
 
 /* The word beside the title says the same, so the colour is never alone. */
 .as-rt-severity {
+  display: inline-block;
+  vertical-align: middle;
   flex: none;
   width: 10px;
   height: 10px;
@@ -4206,7 +4208,7 @@
 }
 
 .as-rt-gate[data-as-state="passed"] .as-rt-gate-bar-fill {
-  background-color: var(--as-tone-positive, var(--as-accent));
+  background-color: var(--as-tone-success, var(--as-accent));
 }
 
 .as-rt-gate[data-as-state="failed"] .as-rt-gate-bar-fill {
@@ -4292,8 +4294,10 @@
 }
 
 .as-rt-batch-filter {
-  min-height: 32px;
-  padding: 4px var(--as-space-2);
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--as-size-target, 44px);
+  padding: 0 var(--as-space-3);
   border: 0;
   border-radius: var(--as-radius-pill);
   background-color: transparent;
@@ -4364,7 +4368,7 @@
 }
 
 .as-rt-batch-tile[data-as-tone="positive"] .as-rt-batch-tile-value {
-  color: var(--as-tone-positive, var(--as-text-primary));
+  color: var(--as-tone-success, var(--as-text-primary));
 }
 
 .as-rt-batch-tile-hint {
@@ -4473,6 +4477,11 @@
 }
 
 .as-rt-batch-detail-body {
+  padding: 0;
+  border: 0;
+}
+
+.as-rt-batch-detail-inner {
   display: grid;
   gap: var(--as-space-2);
   padding: var(--as-space-2) var(--as-space-3) var(--as-space-3);

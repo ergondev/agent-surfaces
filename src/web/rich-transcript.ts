@@ -2040,6 +2040,32 @@ export function renderReleasePipeline(
     return parts.join(' \u00b7 ');
   };
 
+  const computeMaxDurationMs = (gates: readonly PipelineGate[]): number =>
+    Math.max(
+      1,
+      ...gates.map((g) => {
+        if (g.state === 'running' && isTime(g.startedAt)) return Math.max(0, Date.now() - g.startedAt);
+        return isTime(g.durationMs) ? g.durationMs : 0;
+      }),
+    );
+
+  const syncDurationBars = (gates: readonly PipelineGate[], keys: readonly string[]): void => {
+    const maxDurationMs = computeMaxDurationMs(gates);
+    gates.forEach((gate, index) => {
+      const row = rowMap.get(keys[index]!);
+      if (!row) return;
+      const elapsed =
+        gate.state === 'running' && isTime(gate.startedAt)
+          ? Math.max(0, Date.now() - gate.startedAt)
+          : isTime(gate.durationMs)
+            ? gate.durationMs
+            : null;
+      const pct = elapsed !== null && elapsed > 0 ? Math.max(4, Math.min(100, Math.round((elapsed / maxDurationMs) * 100))) : 0;
+      row.barFill.style.width = `${pct}%`;
+      row.barTrack.hidden = elapsed === null;
+    });
+  };
+
   const tickTimers = (): void => {
     const keys = uniqueKeys(data.gates);
     let hasRunning = false;
@@ -2050,7 +2076,10 @@ export function renderReleasePipeline(
         if (row) setTextIfChanged(row.time, formatElapsed(Math.max(0, Date.now() - gate.startedAt)));
       }
     });
-    if (hasRunning) setTextIfChanged(rollupEl, computeRollup(data.gates));
+    if (hasRunning) {
+      syncDurationBars(data.gates, keys);
+      setTextIfChanged(rollupEl, computeRollup(data.gates));
+    }
   };
   const clock = createClock(root, tickTimers);
 
@@ -2116,18 +2145,14 @@ export function renderReleasePipeline(
     }
     setTextIfChanged(rollupEl, computeRollup(next.gates));
 
-    const maxDurationMs = Math.max(
-      1,
-      ...next.gates.map((g) => {
-        if (g.state === 'running' && isTime(g.startedAt)) return Math.max(0, Date.now() - g.startedAt);
-        return isTime(g.durationMs) ? g.durationMs : 0;
-      }),
-    );
+    const maxDurationMs = computeMaxDurationMs(next.gates);
 
+    const activeInOpen = getActiveElementInRoot(openList, doc);
     const keys = uniqueKeys(next.gates);
     const nextMap = new Map<string, ReturnType<typeof createGateRow>>();
     const openRows: HTMLElement[] = [];
     const passedRows: HTMLElement[] = [];
+    let focusedMovedToCollapsed = false;
 
     next.gates.forEach((gate, index) => {
       const key = keys[index]!;
@@ -2187,8 +2212,14 @@ export function renderReleasePipeline(
       row.actions.hidden = actionNodes.length === 0;
       placeChildren(row.actions, actionNodes, getActiveElementInRoot(row.actions, doc));
 
-      if (gate.state === 'passed') passedRows.push(row.el);
-      else openRows.push(row.el);
+      if (gate.state === 'passed') {
+        if (activeInOpen && row.el.contains(activeInOpen) && !greenFold.isOpen()) {
+          focusedMovedToCollapsed = true;
+        }
+        passedRows.push(row.el);
+      } else {
+        openRows.push(row.el);
+      }
     });
 
     rowMap = nextMap;
@@ -2204,6 +2235,9 @@ export function renderReleasePipeline(
       setTextIfChanged(greenSummary, passedMs > 0 ? formatElapsed(passedMs) : '');
     }
     placeChildren(greenList, passedRows, getActiveElementInRoot(greenList, doc));
+    if (focusedMovedToCollapsed && !greenWrap.hidden) {
+      greenToggle.focus({ preventScroll: true });
+    }
 
     const waiting = next.gates.find((g) => g.state === 'waiting');
     const failed = next.gates.find((g) => g.state === 'failed');
@@ -2306,7 +2340,7 @@ export function renderBatchTriage(
   let activeFilter: 'all' | FindingSeverity = 'all';
   let sortKey: BatchSortKey = options.defaultSortKey ?? 'severity';
   let sortDir: 'asc' | 'desc' = options.defaultSortDir ?? (sortKey === 'severity' || sortKey === 'count' ? 'desc' : 'asc');
-  const expandedIds = new Set<string>();
+  const expandedKeys = new Set<string>();
 
   const columns: readonly { readonly key: BatchSortKey; readonly label: string }[] = [
     { key: 'severity', label: 'Severity' },
@@ -2345,14 +2379,35 @@ export function renderBatchTriage(
     { value: 'note', label: 'Note' },
   ];
   const filterBtnMap = new Map<'all' | FindingSeverity, HTMLButtonElement>();
-  for (const f of filterDefs) {
+  const selectFilter = (value: 'all' | FindingSeverity, focusBtn = false): void => {
+    const def = filterDefs.find((d) => d.value === value);
+    if (!def) return;
+    activeFilter = value;
+    updateFilterButtons();
+    renderTable();
+    setTextIfChanged(speaker, `Showing ${def.label.toLowerCase()} findings`);
+    if (focusBtn) filterBtnMap.get(value)?.focus({ preventScroll: true });
+  };
+  for (let i = 0; i < filterDefs.length; i += 1) {
+    const f = filterDefs[i]!;
     const btn = button(doc, 'as-rt-batch-filter as-press', f.label);
     btn.setAttribute('role', 'tab');
-    btn.addEventListener('click', () => {
-      activeFilter = f.value;
-      updateFilterButtons();
-      renderTable();
-      setTextIfChanged(speaker, `Showing ${f.label.toLowerCase()} findings`);
+    btn.addEventListener('click', () => selectFilter(f.value));
+    btn.addEventListener('keydown', (event: KeyboardEvent) => {
+      let nextIdx = -1;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+        nextIdx = (i + 1) % filterDefs.length;
+      } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+        nextIdx = (i - 1 + filterDefs.length) % filterDefs.length;
+      } else if (event.key === 'Home') {
+        nextIdx = 0;
+      } else if (event.key === 'End') {
+        nextIdx = filterDefs.length - 1;
+      }
+      if (nextIdx >= 0) {
+        event.preventDefault();
+        selectFilter(filterDefs[nextIdx]!.value, true);
+      }
     });
     filterTabs.append(btn);
     filterBtnMap.set(f.value, btn);
@@ -2380,7 +2435,8 @@ export function renderBatchTriage(
     return { el, label, value, hint };
   }
 
-  function createFindingPair(rowId: string) {
+  function createFindingPair(rowKey: string, rowId: string) {
+    const currentRowKey = rowKey;
     let currentRowId = rowId;
     const sevMark = make(doc, 'span', 'as-rt-severity');
     sevMark.setAttribute('aria-hidden', 'true');
@@ -2414,15 +2470,16 @@ export function renderBatchTriage(
     pillBtn.addEventListener('click', () => options.onOpenPill?.(currentRowId));
     const detailActions = make(doc, 'div', 'as-rt-batch-detail-actions');
     const fold = createFold(doc, toggleBtn, false, (open) => {
-      if (open) expandedIds.add(currentRowId);
-      else expandedIds.delete(currentRowId);
+      if (open) expandedKeys.add(currentRowKey);
+      else expandedKeys.delete(currentRowKey);
       fold.panel.toggleAttribute('inert', !open);
       setAttrIfChanged(mainRow, 'data-as-expanded', String(open));
       setAttrIfChanged(detailRow, 'data-as-expanded', String(open));
     });
     fold.panel.toggleAttribute('inert', true);
+    const detailInner = make(doc, 'div', 'as-rt-batch-detail-inner', detailText, detailActions);
     fold.body.classList.add('as-rt-batch-detail-body');
-    fold.body.append(detailText, detailActions);
+    fold.body.append(detailInner);
     detailCell.append(fold.panel);
     const detailRow = make(doc, 'tr', 'as-rt-batch-detail-row', detailCell);
     setAttrIfChanged(mainRow, 'data-as-expanded', 'false');
@@ -2461,8 +2518,12 @@ export function renderBatchTriage(
       }
     }
 
-    const filtered = activeFilter === 'all' ? data.findings : data.findings.filter((r) => r.severity === activeFilter);
-    const sorted = [...filtered].sort((a, b) => {
+    const allKeys = uniqueKeys(data.findings);
+    const keyed = data.findings.map((row, index) => ({ row, key: allKeys[index]! }));
+    const filtered = activeFilter === 'all' ? keyed : keyed.filter((entry) => entry.row.severity === activeFilter);
+    const sorted = [...filtered].sort((ea, eb) => {
+      const a = ea.row;
+      const b = eb.row;
       let cmp = 0;
       switch (sortKey) {
         case 'severity':
@@ -2484,18 +2545,16 @@ export function renderBatchTriage(
       return sortDir === 'asc' ? cmp : -cmp;
     });
 
-    const keys = uniqueKeys(sorted);
     const nextRowMap = new Map<string, ReturnType<typeof createFindingPair>>();
     const trNodes: HTMLElement[] = [];
 
-    sorted.forEach((row, index) => {
-      const key = keys[index]!;
-      const pair = rowMap.get(key) ?? createFindingPair(row.id);
+    for (const { row, key } of sorted) {
+      const pair = rowMap.get(key) ?? createFindingPair(key, row.id);
       pair.setRowId(row.id);
       nextRowMap.set(key, pair);
 
       setAttrIfChanged(pair.sevMark, 'data-as-severity', row.severity);
-      setTextIfChanged(pair.sevText, row.severity);
+      setTextIfChanged(pair.sevText, revealBidiControls(String(row.severity)));
       setTextIfChanged(pair.titleText, revealBidiControls(row.title));
       setTextIfChanged(pair.sourceEl, revealBidiControls(row.source));
       setTextIfChanged(pair.countEl, typeof row.count === 'number' && Number.isFinite(row.count) ? String(row.count) : '\u2014');
@@ -2519,14 +2578,14 @@ export function renderBatchTriage(
       pair.detailActions.hidden = actionNodes.length === 0;
       placeChildren(pair.detailActions, actionNodes, getActiveElementInRoot(pair.detailActions, doc));
 
-      const isOpen = expandedIds.has(row.id);
+      const isOpen = expandedKeys.has(key);
       pair.fold.set(isOpen);
       pair.fold.panel.toggleAttribute('inert', !isOpen);
       setAttrIfChanged(pair.mainRow, 'data-as-expanded', String(isOpen));
       setAttrIfChanged(pair.detailRow, 'data-as-expanded', String(isOpen));
 
       trNodes.push(pair.mainRow, pair.detailRow);
-    });
+    }
 
     rowMap = nextRowMap;
     placeChildren(tbody, trNodes, getActiveElementInRoot(tbody, doc));
@@ -2536,7 +2595,7 @@ export function renderBatchTriage(
     const idChanged = next.id !== data.id;
     data = next;
     if (idChanged) {
-      expandedIds.clear();
+      expandedKeys.clear();
       activeFilter = 'all';
     }
     const shownTitle = revealBidiControls(next.title ?? 'Batch triage summary');
