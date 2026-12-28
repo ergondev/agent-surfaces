@@ -660,11 +660,18 @@ export class BottomPill {
             h('button', { type: 'button', class: 'pill-inline-btn', 'data-k': 'triage-approve', onclick: () => item.onApprove() }, 'Approve'),
             h('button', { type: 'button', class: 'pill-inline-btn', 'data-k': 'triage-defer', onclick: () => item.onDefer() }, 'Defer'),
           )
-        : h(
-            'div',
-            { class: 'pill-answered' },
-            h('span', { class: 'as-status' }, item.state === 'approved' ? mark('check', 'success') : mark('minus', 'neutral'), h('span', null, item.state === 'approved' ? 'Approved' : 'Deferred')),
-          ),
+        : item.state === 'deferred'
+          ? h(
+              'div',
+              { class: 'pill-answered' },
+              h('span', { class: 'as-status' }, mark('minus', 'neutral'), h('span', null, 'Deferred')),
+              h('button', { type: 'button', class: 'pill-inline-btn', 'data-k': 'triage-approve', onclick: () => item.onApprove() }, 'Approve'),
+            )
+          : h(
+              'div',
+              { class: 'pill-answered' },
+              h('span', { class: 'as-status' }, mark('check', 'success'), h('span', null, 'Approved')),
+            ),
     );
   }
 

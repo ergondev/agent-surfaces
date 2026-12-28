@@ -430,7 +430,17 @@ describe('PR #33 review regression tests', () => {
     chip.dispatchEvent(new Event('mouseleave', { bubbles: true }));
     expect(document.activeElement).toBe(cardLink);
 
-    // Second click closes the fold
+    // Close button closes the fold, returns focus to the chip, and does not reopen it
+    get(view.element, 'button[aria-label="Close source passage"]').click();
+    expect(fold.getAttribute('data-as-open')).toBe('false');
+    expect(fold.hasAttribute('inert')).toBe(true);
+    expect(chip.getAttribute('aria-pressed')).toBe('false');
+    expect(document.activeElement).toBe(chip);
+
+    // Re-clicking the chip opens it again, and a second click closes it
+    chip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
+    chip.click();
+    expect(fold.getAttribute('data-as-open')).toBe('true');
     chip.dispatchEvent(new Event('pointerdown', { bubbles: true }));
     chip.click();
     expect(fold.getAttribute('data-as-open')).toBe('false');
@@ -438,12 +448,12 @@ describe('PR #33 review regression tests', () => {
     view.destroy();
   });
 
-  it('keeps triage pill approval pending when host refuses and filters bulk selection to approvable findings', async () => {
+  it('keeps triage pill approval pending when host refuses, filters bulk selection, and allows approving deferred findings in the pill', async () => {
     const parts = new ThreadSurfaces('pill-refusal-test', {
       changed: () => undefined,
       compose: () => undefined,
     });
-    vi.spyOn(parts.triage, 'approve').mockResolvedValue(undefined);
+    const approveSpy = vi.spyOn(parts.triage, 'approve').mockResolvedValue(undefined);
     // Select one approvable ('address') and one already-resolved ('library') finding
     parts.triage.select(['address', 'library']);
     const bulkEl = parts.triage.draw();
@@ -455,8 +465,20 @@ describe('PR #33 review regression tests', () => {
     const pillEl = parts.pill.draw(null, null, false);
     get(pillEl, 'button[data-k="triage-approve"]').click();
     await Promise.resolve();
-    // Because approve was mocked as a refusal/no-op, status stays awaiting_decision -> pill stays pending
+    // Because approve was mocked as a refusal/no-op, status stays needs_decision -> pill stays pending
     expect(parts.pill.triageApprovals[0]?.state).toBe('pending');
+
+    // Deferred/parked finding opened in the pill still exposes an Approve button
+    const deferredFinding = parts.triage.findings.find((f) => f.status === 'parked' || f.status === 'deferred');
+    expect(deferredFinding).toBeDefined();
+    parts.triage.select([deferredFinding!.id]);
+    const deferredBulkEl = parts.triage.draw();
+    document.body.append(deferredBulkEl);
+    get(deferredBulkEl, '.triage-bulk button').click();
+    const deferredPillEl = parts.pill.draw(null, null, false);
+    const deferredApproveBtn = get(deferredPillEl, 'button[data-k="triage-approve"]');
+    deferredApproveBtn.click();
+    expect(approveSpy).toHaveBeenCalledWith([deferredFinding!.id]);
     parts.stop();
   });
 });

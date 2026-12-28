@@ -1694,12 +1694,18 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
   const cardDomain = make(doc, 'span', 'as-rt-time');
   const cardClose = button(doc, 'as-rt-action as-press', icon(doc, 'close'));
   cardClose.setAttribute('aria-label', 'Close source passage');
+  let suppressNextChipFocus = false;
   cardClose.addEventListener('click', () => {
     const prevId = activeId;
     activeId = null;
     drawHighlight();
     if (prevId) {
-      root.querySelector<HTMLElement>(`.as-rt-cite-chip[data-as-source-id="${CSS.escape(prevId)}"]`)?.focus({ preventScroll: true });
+      suppressNextChipFocus = true;
+      try {
+        root.querySelector<HTMLElement>(`.as-rt-cite-chip[data-as-source-id="${CSS.escape(prevId)}"]`)?.focus({ preventScroll: true });
+      } finally {
+        suppressNextChipFocus = false;
+      }
     }
   });
   const cardLink = Object.assign(make(doc, 'a', 'as-rt-link'), {
@@ -1778,6 +1784,7 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
       if (activeId !== sourceId) openedByPointerFocus = true;
     });
     chip.addEventListener('focus', () => {
+      if (suppressNextChipFocus) return;
       if (activeId !== sourceId) {
         activeId = sourceId;
         drawHighlight();
