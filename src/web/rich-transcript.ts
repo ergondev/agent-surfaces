@@ -1924,3 +1924,644 @@ export function renderCitationStrip(strip: CitationStrip, options: RichTranscrip
   update(strip);
   return { element: root, update, destroy: () => undefined };
 }
+
+// ---------------------------------------------------------------- 9. release / CI gate pipeline
+
+export type PipelineGateState =
+  | 'passed'
+  | 'running'
+  | 'failed'
+  | 'waiting'
+  | 'skipped'
+  | 'cancelled';
+
+export interface PipelineGate {
+  readonly id: string;
+  readonly name: string;
+  readonly state: PipelineGateState;
+  /** Optional short commit SHA (shown in mono tabular chip). */
+  readonly sha?: string;
+  /** Start time in ms since epoch for live elapsed timer on running gates. */
+  readonly startedAt?: number;
+  readonly durationMs?: number;
+  /** Optional external link (sanitised with `resolveSafeLinkUrl`). */
+  readonly href?: string;
+  readonly hrefLabel?: string;
+  /** Optional concise status note or failure reason. */
+  readonly note?: string;
+}
+
+export interface ReleasePipeline {
+  readonly id: string;
+  readonly title?: string;
+  /** Optional short commit SHA for the pipeline run header. */
+  readonly sha?: string;
+  readonly gates: readonly PipelineGate[];
+}
+
+export interface ReleasePipelineOptions extends RichTranscriptOptions {
+  /** Opens the host pill for a waiting/sign-off gate. Never renders inline Approve/Deny buttons. */
+  readonly onOpenPill?: (gateId: string) => void;
+}
+
+const GATE_STATE_META: Readonly<Record<PipelineGateState, { readonly mark: LiveMark; readonly label: string }>> = {
+  passed: { mark: 'done', label: 'Passed' },
+  running: { mark: 'live', label: 'Running' },
+  failed: { mark: 'failed', label: 'Failed' },
+  waiting: { mark: 'waiting', label: 'Waiting for approval' },
+  skipped: { mark: 'stopped', label: 'Skipped' },
+  cancelled: { mark: 'stopped', label: 'Cancelled' },
+};
+
+const gateMetaOf = (state: unknown): { readonly mark: LiveMark; readonly label: string } =>
+  typeof state === 'string' && Object.hasOwn(GATE_STATE_META, state)
+    ? GATE_STATE_META[state as PipelineGateState]
+    : { mark: 'idle', label: 'Pending' };
+
+/**
+ * Release / CI gate pipeline with hairline rows, proportional duration bars, commit SHA mono chip,
+ * safe external links, and live check rollup. Passing gates fold into a summary line while failed,
+ * running, or waiting gates remain visibly open. Zero inline approval buttons.
+ */
+export function renderReleasePipeline(
+  pipeline: ReleasePipeline,
+  options: ReleasePipelineOptions = {},
+): RichTranscriptView<ReleasePipeline> {
+  const doc = documentOf(options);
+  const root = createRoot(doc, 'section', 'as-rt-pipeline', options);
+  const speaker = createSpeaker(doc);
+
+  const titleEl = make(doc, 'h3', 'as-rt-pipeline-title');
+  const shaChip = make(doc, 'code', 'as-rt-sha');
+  const rollupEl = make(doc, 'span', 'as-rt-time as-rt-pipeline-rollup');
+  const headLeft = make(doc, 'div', 'as-rt-pipeline-heading', titleEl, shaChip);
+  const head = make(doc, 'div', 'as-rt-pipeline-head', headLeft, rollupEl);
+
+  const openList = make(doc, 'ul', 'as-rt-gate-list as-rt-gate-open');
+
+  const greenLabel = make(doc, 'span', 'as-rt-label');
+  const greenSummary = make(doc, 'span', 'as-rt-time');
+  const greenToggle = button(
+    doc,
+    'as-rt-row as-rt-gate-fold-toggle',
+    createLiveMark(doc).el,
+    greenLabel,
+    greenSummary,
+    icon(doc, 'chevron-right', 'as-rt-chevron'),
+  );
+  const greenMark = greenToggle.querySelector<HTMLElement>('.as-live-mark')!;
+  setAttrIfChanged(greenMark, 'data-as-mark', 'done');
+  const greenFold = createFold(doc, greenToggle, false);
+  const greenList = make(doc, 'ul', 'as-rt-gate-list as-rt-gate-passed');
+  greenFold.body.append(greenList);
+  const greenWrap = make(doc, 'div', 'as-rt-line as-rt-gate-fold-wrap', greenToggle, greenFold.panel);
+
+  root.append(head, openList, greenWrap, speaker);
+
+  let data = pipeline;
+  let rowMap = new Map<string, ReturnType<typeof createGateRow>>();
+
+  const syncFoldInert = (): void => {
+    greenFold.panel.toggleAttribute('inert', !greenFold.isOpen());
+  };
+  syncFoldInert();
+  greenToggle.addEventListener('click', syncFoldInert);
+
+  const computeRollup = (gates: readonly PipelineGate[]): string => {
+    const total = gates.length;
+    const passed = gates.filter((g) => g.state === 'passed').length;
+    const totalMs = gates.reduce((sum, g) => {
+      if (g.state === 'running' && isTime(g.startedAt)) return sum + Math.max(0, Date.now() - g.startedAt);
+      if (isTime(g.durationMs)) return sum + g.durationMs;
+      return sum;
+    }, 0);
+    const parts = [`${passed}/${total} gates passed`];
+    if (totalMs > 0) parts.push(formatElapsed(totalMs));
+    return parts.join(' \u00b7 ');
+  };
+
+  const tickTimers = (): void => {
+    const keys = uniqueKeys(data.gates);
+    let hasRunning = false;
+    data.gates.forEach((gate, index) => {
+      if (gate.state === 'running' && isTime(gate.startedAt)) {
+        hasRunning = true;
+        const row = rowMap.get(keys[index]!);
+        if (row) setTextIfChanged(row.time, formatElapsed(Math.max(0, Date.now() - gate.startedAt)));
+      }
+    });
+    if (hasRunning) setTextIfChanged(rollupEl, computeRollup(data.gates));
+  };
+  const clock = createClock(root, tickTimers);
+
+  function createGateRow(gateId: string) {
+    let currentGateId = gateId;
+    const mark = createLiveMark(doc);
+    const nameEl = make(doc, 'span', 'as-rt-gate-name');
+    const srState = make(doc, 'span', 'as-sr');
+    const noteEl = make(doc, 'span', 'as-rt-gate-note');
+    const shaEl = make(doc, 'code', 'as-rt-sha');
+    const barFill = make(doc, 'span', 'as-rt-gate-bar-fill');
+    const barTrack = make(doc, 'span', 'as-rt-gate-bar', barFill);
+    barTrack.setAttribute('aria-hidden', 'true');
+    const time = make(doc, 'span', 'as-rt-time');
+    const linkEl = Object.assign(make(doc, 'a', 'as-rt-link'), {
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
+    const pillBtn = button(doc, 'as-rt-link as-press', 'Open in pill');
+    pillBtn.addEventListener('click', () => options.onOpenPill?.(currentGateId));
+
+    const main = make(doc, 'div', 'as-rt-gate-main', mark.el, nameEl, srState, shaEl);
+    const meta = make(doc, 'div', 'as-rt-gate-meta', barTrack, time);
+    const actions = make(doc, 'div', 'as-rt-gate-actions');
+    const el = make(doc, 'li', 'as-rt-gate', main, meta, noteEl, actions);
+
+    return {
+      el,
+      mark,
+      nameEl,
+      srState,
+      noteEl,
+      shaEl,
+      barFill,
+      barTrack,
+      time,
+      linkEl,
+      pillBtn,
+      actions,
+      setGateId(id: string) {
+        currentGateId = id;
+      },
+    };
+  }
+
+  function update(next: ReleasePipeline): void {
+    const idChanged = next.id !== data.id;
+    data = next;
+    if (idChanged) {
+      greenFold.set(false);
+      syncFoldInert();
+    }
+
+    const shownTitle = revealBidiControls(next.title ?? 'Release pipeline');
+    root.setAttribute('aria-label', shownTitle);
+    setTextIfChanged(titleEl, shownTitle);
+    if (next.sha) {
+      setTextIfChanged(shaChip, revealBidiControls(next.sha));
+      shaChip.hidden = false;
+    } else {
+      setTextIfChanged(shaChip, '');
+      shaChip.hidden = true;
+    }
+    setTextIfChanged(rollupEl, computeRollup(next.gates));
+
+    const maxDurationMs = Math.max(
+      1,
+      ...next.gates.map((g) => {
+        if (g.state === 'running' && isTime(g.startedAt)) return Math.max(0, Date.now() - g.startedAt);
+        return isTime(g.durationMs) ? g.durationMs : 0;
+      }),
+    );
+
+    const keys = uniqueKeys(next.gates);
+    const nextMap = new Map<string, ReturnType<typeof createGateRow>>();
+    const openRows: HTMLElement[] = [];
+    const passedRows: HTMLElement[] = [];
+
+    next.gates.forEach((gate, index) => {
+      const key = keys[index]!;
+      const row = rowMap.get(key) ?? createGateRow(gate.id);
+      row.setGateId(gate.id);
+      nextMap.set(key, row);
+
+      const meta = gateMetaOf(gate.state);
+      setAttrIfChanged(row.el, 'data-as-state', gate.state);
+      row.mark.set(meta.mark);
+      setTextIfChanged(row.nameEl, revealBidiControls(gate.name));
+      row.nameEl.classList.toggle('as-shimmer', gate.state === 'running');
+      setTextIfChanged(row.srState, ` (${meta.label})`);
+
+      if (gate.sha) {
+        setTextIfChanged(row.shaEl, revealBidiControls(gate.sha));
+        row.shaEl.hidden = false;
+      } else {
+        setTextIfChanged(row.shaEl, '');
+        row.shaEl.hidden = true;
+      }
+
+      const elapsed =
+        gate.state === 'running' && isTime(gate.startedAt)
+          ? Math.max(0, Date.now() - gate.startedAt)
+          : isTime(gate.durationMs)
+            ? gate.durationMs
+            : null;
+      setTextIfChanged(row.time, elapsed === null ? '' : formatElapsed(elapsed));
+      const pct = elapsed !== null && elapsed > 0 ? Math.max(4, Math.min(100, Math.round((elapsed / maxDurationMs) * 100))) : 0;
+      row.barFill.style.width = `${pct}%`;
+      row.barTrack.hidden = elapsed === null;
+
+      const noteText =
+        gate.state === 'waiting'
+          ? gate.note
+            ? `${meta.label} \u00b7 ${revealBidiControls(gate.note)}`
+            : meta.label
+          : gate.note
+            ? revealBidiControls(gate.note)
+            : '';
+      setTextIfChanged(row.noteEl, noteText);
+      row.noteEl.hidden = noteText.length === 0;
+
+      const actionNodes: HTMLElement[] = [];
+      const safeUrl = resolveSafeLinkUrl(gate.href);
+      if (safeUrl) {
+        setAttrIfChanged(row.linkEl, 'href', safeUrl);
+        setTextIfChanged(row.linkEl, revealBidiControls(gate.hrefLabel ?? 'Details'));
+        actionNodes.push(row.linkEl);
+      } else {
+        row.linkEl.removeAttribute('href');
+      }
+      if (gate.state === 'waiting' && options.onOpenPill !== undefined) {
+        actionNodes.push(row.pillBtn);
+      }
+      row.actions.hidden = actionNodes.length === 0;
+      placeChildren(row.actions, actionNodes, getActiveElementInRoot(row.actions, doc));
+
+      if (gate.state === 'passed') passedRows.push(row.el);
+      else openRows.push(row.el);
+    });
+
+    rowMap = nextMap;
+    openList.hidden = openRows.length === 0;
+    placeChildren(openList, openRows, getActiveElementInRoot(openList, doc));
+
+    const passedMs = next.gates
+      .filter((g) => g.state === 'passed' && isTime(g.durationMs))
+      .reduce((sum, g) => sum + g.durationMs!, 0);
+    greenWrap.hidden = passedRows.length === 0;
+    if (passedRows.length > 0) {
+      setTextIfChanged(greenLabel, `${plural(passedRows.length, 'passed gate')}`);
+      setTextIfChanged(greenSummary, passedMs > 0 ? formatElapsed(passedMs) : '');
+    }
+    placeChildren(greenList, passedRows, getActiveElementInRoot(greenList, doc));
+
+    const waiting = next.gates.find((g) => g.state === 'waiting');
+    const failed = next.gates.find((g) => g.state === 'failed');
+    if (failed) {
+      setTextIfChanged(speaker, `${revealBidiControls(failed.name)}: Failed`);
+    } else if (waiting) {
+      setTextIfChanged(speaker, `${revealBidiControls(waiting.name)}: Waiting for approval`);
+    } else {
+      setTextIfChanged(speaker, computeRollup(next.gates));
+    }
+
+    clock.run(next.gates.some((g) => g.state === 'running' && isTime(g.startedAt)));
+  }
+
+  update(pipeline);
+  return { element: root, update, destroy: () => clock.run(false) };
+}
+
+// ---------------------------------------------------------------- 10. batch triage & findings summary
+
+export interface TriageTile {
+  readonly id: string;
+  readonly label: string;
+  readonly value: string;
+  readonly tone?: 'neutral' | 'positive' | 'warning' | 'danger';
+  readonly hint?: string;
+}
+
+export interface BatchFindingRow {
+  readonly id: string;
+  readonly severity: FindingSeverity;
+  readonly title: string;
+  readonly source: string;
+  readonly status: string;
+  readonly count?: number;
+  readonly detail?: string;
+  readonly href?: string;
+  readonly hrefLabel?: string;
+  /** When true and `onOpenPill` is provided, shows a quiet `Open in pill` link. */
+  readonly needsDecision?: boolean;
+}
+
+export type BatchSortKey = 'severity' | 'title' | 'source' | 'count' | 'status';
+
+export interface BatchTriageSummary {
+  readonly id: string;
+  readonly title?: string;
+  /** Up to 4 equal-height summary tiles. */
+  readonly tiles: readonly TriageTile[];
+  readonly findings: readonly BatchFindingRow[];
+}
+
+export interface BatchTriageOptions extends RichTranscriptOptions {
+  /** Routes an item needing a decision to the host pill. Zero inline approval buttons. */
+  readonly onOpenPill?: (findingId: string) => void;
+  /** Initial sort column. Defaults to `severity`. */
+  readonly defaultSortKey?: BatchSortKey;
+  /** Initial sort direction. Defaults to `desc` for severity/count, `asc` for text columns. */
+  readonly defaultSortDir?: 'asc' | 'desc';
+}
+
+const SEVERITY_RANK: Readonly<Record<FindingSeverity, number>> = {
+  critical: 3,
+  warning: 2,
+  note: 1,
+};
+
+/**
+ * 4-up equal-height summary tiles over a hairline-divided sortable findings table. Clicking or
+ * activating a row expands its detail panel in place via `.as-fold` (`aria-expanded`, `inert` when
+ * closed). Supports optional `Open in pill` routing with zero inline approval buttons.
+ */
+export function renderBatchTriage(
+  summary: BatchTriageSummary,
+  options: BatchTriageOptions = {},
+): RichTranscriptView<BatchTriageSummary> {
+  const doc = documentOf(options);
+  const root = createRoot(doc, 'section', 'as-rt-batch', options);
+  const speaker = createSpeaker(doc);
+
+  const titleEl = make(doc, 'h3', 'as-rt-batch-title');
+  const filterTabs = make(doc, 'div', 'as-rt-batch-filters');
+  filterTabs.setAttribute('role', 'tablist');
+  filterTabs.setAttribute('aria-label', 'Filter findings by severity');
+  const head = make(doc, 'div', 'as-rt-batch-head', titleEl, filterTabs);
+
+  const tilesGrid = make(doc, 'div', 'as-rt-batch-tiles');
+  const tableWrap = make(doc, 'div', 'as-rt-batch-table-wrap');
+  const table = make(doc, 'table', 'as-rt-batch-table');
+  const thead = make(doc, 'thead', '');
+  const headerRow = make(doc, 'tr', '');
+  thead.append(headerRow);
+  const tbody = make(doc, 'tbody', '');
+  table.append(thead, tbody);
+  tableWrap.append(table);
+
+  root.append(head, tilesGrid, tableWrap, speaker);
+
+  let data = summary;
+  let activeFilter: 'all' | FindingSeverity = 'all';
+  let sortKey: BatchSortKey = options.defaultSortKey ?? 'severity';
+  let sortDir: 'asc' | 'desc' = options.defaultSortDir ?? (sortKey === 'severity' || sortKey === 'count' ? 'desc' : 'asc');
+  const expandedIds = new Set<string>();
+
+  const columns: readonly { readonly key: BatchSortKey; readonly label: string }[] = [
+    { key: 'severity', label: 'Severity' },
+    { key: 'title', label: 'Finding' },
+    { key: 'source', label: 'Source' },
+    { key: 'count', label: 'Count' },
+    { key: 'status', label: 'Status' },
+  ];
+
+  const headerButtons = new Map<BatchSortKey, { th: HTMLTableCellElement; btn: HTMLButtonElement; dirIcon: HTMLElement }>();
+  for (const col of columns) {
+    const th = make(doc, 'th', 'as-rt-batch-th');
+    th.scope = 'col';
+    const dirIcon = make(doc, 'span', 'as-rt-sort-ind');
+    dirIcon.setAttribute('aria-hidden', 'true');
+    const btn = button(doc, 'as-rt-sort-btn as-press', col.label, dirIcon);
+    btn.addEventListener('click', () => {
+      if (sortKey === col.key) {
+        sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+      } else {
+        sortKey = col.key;
+        sortDir = col.key === 'severity' || col.key === 'count' ? 'desc' : 'asc';
+      }
+      renderTable();
+      setTextIfChanged(speaker, `Sorted by ${col.label}, ${sortDir === 'asc' ? 'ascending' : 'descending'}`);
+    });
+    th.append(btn);
+    headerRow.append(th);
+    headerButtons.set(col.key, { th, btn, dirIcon });
+  }
+
+  const filterDefs: readonly { readonly value: 'all' | FindingSeverity; readonly label: string }[] = [
+    { value: 'all', label: 'All' },
+    { value: 'critical', label: 'Critical' },
+    { value: 'warning', label: 'Warning' },
+    { value: 'note', label: 'Note' },
+  ];
+  const filterBtnMap = new Map<'all' | FindingSeverity, HTMLButtonElement>();
+  for (const f of filterDefs) {
+    const btn = button(doc, 'as-rt-batch-filter as-press', f.label);
+    btn.setAttribute('role', 'tab');
+    btn.addEventListener('click', () => {
+      activeFilter = f.value;
+      updateFilterButtons();
+      renderTable();
+      setTextIfChanged(speaker, `Showing ${f.label.toLowerCase()} findings`);
+    });
+    filterTabs.append(btn);
+    filterBtnMap.set(f.value, btn);
+  }
+
+  const updateFilterButtons = (): void => {
+    for (const f of filterDefs) {
+      const btn = filterBtnMap.get(f.value)!;
+      const selected = activeFilter === f.value;
+      setAttrIfChanged(btn, 'aria-selected', String(selected));
+      btn.setAttribute('tabindex', selected ? '0' : '-1');
+      const count = f.value === 'all' ? data.findings.length : data.findings.filter((r) => r.severity === f.value).length;
+      setTextIfChanged(btn, `${f.label} (${count})`);
+    }
+  };
+
+  let tileMap = new Map<string, ReturnType<typeof createTile>>();
+  let rowMap = new Map<string, ReturnType<typeof createFindingPair>>();
+
+  function createTile() {
+    const label = make(doc, 'span', 'as-rt-batch-tile-label');
+    const value = make(doc, 'span', 'as-rt-batch-tile-value');
+    const hint = make(doc, 'span', 'as-rt-batch-tile-hint');
+    const el = make(doc, 'div', 'as-rt-batch-tile as-rt-object', label, value, hint);
+    return { el, label, value, hint };
+  }
+
+  function createFindingPair(rowId: string) {
+    let currentRowId = rowId;
+    const sevMark = make(doc, 'span', 'as-rt-severity');
+    sevMark.setAttribute('aria-hidden', 'true');
+    const sevText = make(doc, 'span', 'as-rt-batch-sev-text');
+    const sevCell = make(doc, 'td', 'as-rt-batch-td as-rt-batch-td-sev', sevMark, sevText);
+
+    const chev = icon(doc, 'chevron-right', 'as-rt-chevron');
+    const titleText = make(doc, 'span', 'as-rt-batch-row-title');
+    const toggleBtn = button(doc, 'as-rt-batch-toggle as-press', chev, titleText);
+    const titleCell = make(doc, 'td', 'as-rt-batch-td as-rt-batch-td-title', toggleBtn);
+
+    const sourceEl = make(doc, 'span', 'as-rt-batch-source');
+    const sourceCell = make(doc, 'td', 'as-rt-batch-td', sourceEl);
+
+    const countEl = make(doc, 'span', 'as-rt-time');
+    const countCell = make(doc, 'td', 'as-rt-batch-td as-rt-batch-td-num', countEl);
+
+    const statusEl = make(doc, 'span', 'as-rt-batch-status');
+    const statusCell = make(doc, 'td', 'as-rt-batch-td', statusEl);
+
+    const mainRow = make(doc, 'tr', 'as-rt-batch-row', sevCell, titleCell, sourceCell, countCell, statusCell);
+
+    const detailCell = make(doc, 'td', 'as-rt-batch-detail-cell');
+    detailCell.colSpan = columns.length;
+    const detailText = make(doc, 'p', 'as-rt-batch-detail-text');
+    const linkEl = Object.assign(make(doc, 'a', 'as-rt-link'), {
+      target: '_blank',
+      rel: 'noopener noreferrer',
+    });
+    const pillBtn = button(doc, 'as-rt-link as-press', 'Open in pill');
+    pillBtn.addEventListener('click', () => options.onOpenPill?.(currentRowId));
+    const detailActions = make(doc, 'div', 'as-rt-batch-detail-actions');
+    const fold = createFold(doc, toggleBtn, false, (open) => {
+      if (open) expandedIds.add(currentRowId);
+      else expandedIds.delete(currentRowId);
+      fold.panel.toggleAttribute('inert', !open);
+      setAttrIfChanged(mainRow, 'data-as-expanded', String(open));
+      setAttrIfChanged(detailRow, 'data-as-expanded', String(open));
+    });
+    fold.panel.toggleAttribute('inert', true);
+    fold.body.classList.add('as-rt-batch-detail-body');
+    fold.body.append(detailText, detailActions);
+    detailCell.append(fold.panel);
+    const detailRow = make(doc, 'tr', 'as-rt-batch-detail-row', detailCell);
+    setAttrIfChanged(mainRow, 'data-as-expanded', 'false');
+    setAttrIfChanged(detailRow, 'data-as-expanded', 'false');
+
+    return {
+      mainRow,
+      detailRow,
+      toggleBtn,
+      sevMark,
+      sevText,
+      titleText,
+      sourceEl,
+      countEl,
+      statusEl,
+      fold,
+      detailText,
+      linkEl,
+      pillBtn,
+      detailActions,
+      setRowId(id: string) {
+        currentRowId = id;
+      },
+    };
+  }
+
+  function renderTable(): void {
+    for (const col of columns) {
+      const entry = headerButtons.get(col.key)!;
+      if (sortKey === col.key) {
+        setAttrIfChanged(entry.th, 'aria-sort', sortDir === 'asc' ? 'ascending' : 'descending');
+        setTextIfChanged(entry.dirIcon, sortDir === 'asc' ? ' \u2191' : ' \u2193');
+      } else {
+        setAttrIfChanged(entry.th, 'aria-sort', 'none');
+        setTextIfChanged(entry.dirIcon, '');
+      }
+    }
+
+    const filtered = activeFilter === 'all' ? data.findings : data.findings.filter((r) => r.severity === activeFilter);
+    const sorted = [...filtered].sort((a, b) => {
+      let cmp = 0;
+      switch (sortKey) {
+        case 'severity':
+          cmp = (SEVERITY_RANK[a.severity] ?? 0) - (SEVERITY_RANK[b.severity] ?? 0);
+          break;
+        case 'count':
+          cmp = (a.count ?? 0) - (b.count ?? 0);
+          break;
+        case 'title':
+          cmp = a.title.localeCompare(b.title);
+          break;
+        case 'source':
+          cmp = a.source.localeCompare(b.source);
+          break;
+        case 'status':
+          cmp = a.status.localeCompare(b.status);
+          break;
+      }
+      return sortDir === 'asc' ? cmp : -cmp;
+    });
+
+    const keys = uniqueKeys(sorted);
+    const nextRowMap = new Map<string, ReturnType<typeof createFindingPair>>();
+    const trNodes: HTMLElement[] = [];
+
+    sorted.forEach((row, index) => {
+      const key = keys[index]!;
+      const pair = rowMap.get(key) ?? createFindingPair(row.id);
+      pair.setRowId(row.id);
+      nextRowMap.set(key, pair);
+
+      setAttrIfChanged(pair.sevMark, 'data-as-severity', row.severity);
+      setTextIfChanged(pair.sevText, row.severity);
+      setTextIfChanged(pair.titleText, revealBidiControls(row.title));
+      setTextIfChanged(pair.sourceEl, revealBidiControls(row.source));
+      setTextIfChanged(pair.countEl, typeof row.count === 'number' && Number.isFinite(row.count) ? String(row.count) : '\u2014');
+      setTextIfChanged(pair.statusEl, revealBidiControls(row.status));
+
+      const detailCopy = row.detail ? revealBidiControls(row.detail) : 'No extra detail recorded.';
+      setTextIfChanged(pair.detailText, detailCopy);
+
+      const actionNodes: HTMLElement[] = [];
+      const safeUrl = resolveSafeLinkUrl(row.href);
+      if (safeUrl) {
+        setAttrIfChanged(pair.linkEl, 'href', safeUrl);
+        setTextIfChanged(pair.linkEl, revealBidiControls(row.hrefLabel ?? 'Open source'));
+        actionNodes.push(pair.linkEl);
+      } else {
+        pair.linkEl.removeAttribute('href');
+      }
+      if (row.needsDecision && options.onOpenPill !== undefined) {
+        actionNodes.push(pair.pillBtn);
+      }
+      pair.detailActions.hidden = actionNodes.length === 0;
+      placeChildren(pair.detailActions, actionNodes, getActiveElementInRoot(pair.detailActions, doc));
+
+      const isOpen = expandedIds.has(row.id);
+      pair.fold.set(isOpen);
+      pair.fold.panel.toggleAttribute('inert', !isOpen);
+      setAttrIfChanged(pair.mainRow, 'data-as-expanded', String(isOpen));
+      setAttrIfChanged(pair.detailRow, 'data-as-expanded', String(isOpen));
+
+      trNodes.push(pair.mainRow, pair.detailRow);
+    });
+
+    rowMap = nextRowMap;
+    placeChildren(tbody, trNodes, getActiveElementInRoot(tbody, doc));
+  }
+
+  function update(next: BatchTriageSummary): void {
+    const idChanged = next.id !== data.id;
+    data = next;
+    if (idChanged) {
+      expandedIds.clear();
+      activeFilter = 'all';
+    }
+    const shownTitle = revealBidiControls(next.title ?? 'Batch triage summary');
+    root.setAttribute('aria-label', shownTitle);
+    setTextIfChanged(titleEl, shownTitle);
+    updateFilterButtons();
+
+    const tileKeys = uniqueKeys(next.tiles);
+    const nextTileMap = new Map<string, ReturnType<typeof createTile>>();
+    next.tiles.forEach((tile, index) => {
+      const key = tileKeys[index]!;
+      const entry = tileMap.get(key) ?? createTile();
+      nextTileMap.set(key, entry);
+      setAttrIfChanged(entry.el, 'data-as-tone', tile.tone ?? 'neutral');
+      setTextIfChanged(entry.label, revealBidiControls(tile.label));
+      setTextIfChanged(entry.value, revealBidiControls(tile.value));
+      setTextIfChanged(entry.hint, revealBidiControls(tile.hint ?? ''));
+      entry.hint.hidden = !tile.hint;
+    });
+    tileMap = nextTileMap;
+    placeChildren(tilesGrid, Array.from(tileMap.values(), (t) => t.el), getActiveElementInRoot(tilesGrid, doc));
+
+    renderTable();
+  }
+
+  update(summary);
+  return { element: root, update, destroy: () => undefined };
+}

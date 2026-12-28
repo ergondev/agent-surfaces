@@ -1,9 +1,11 @@
 // What the page of the rich transcript shows. The live parts are a pure function of the time, so a test and a person who
 // holds the time see the same picture.
 import type {
+  BatchTriageSummary,
   CitationStrip,
   DelegationRun,
   DiffReview,
+  ReleasePipeline,
   RunPlan,
   StructuredError,
   ThinkingStatus,
@@ -266,5 +268,70 @@ export const CITATIONS: CitationStrip = {
     { id: 'e1', field: 'Max retry delay', value: '30 seconds', sourceId: 'src-retry', confidence: 0.96 },
     { id: 'e2', field: 'Signed URL TTL', value: '1 hour', sourceId: 'src-audit', confidence: 0.91 },
     { id: 'e3', field: 'Checkpoint key', value: 'lastGoodPart', sourceId: 'src-queue', confidence: 0.88 },
+  ],
+};
+
+export const RELEASE_PIPELINE: ReleasePipeline = {
+  id: 'pipeline-upload',
+  title: 'Release pipeline',
+  sha: '940c2ae',
+  gates: [
+    { id: 'g-tokens', name: 'Design tokens check', state: 'passed', durationMs: 6_200, sha: '940c2ae' },
+    { id: 'g-types', name: 'Typecheck', state: 'passed', durationMs: 11_400, sha: '940c2ae' },
+    { id: 'g-build', name: 'Package build', state: 'passed', durationMs: 18_300, sha: '940c2ae' },
+    { id: 'g-unit', name: 'Unit & DOM tests', state: 'running', startedAt: Date.now() - 8_400, sha: '940c2ae', href: 'https://github.com/ergondev/agent-surfaces/actions', hrefLabel: 'View run' },
+    { id: 'g-prod', name: 'Production rollout gate', state: 'waiting', sha: '940c2ae', note: 'Owner sign-off required in the host pill.' },
+  ],
+};
+
+export const BATCH_TRIAGE: BatchTriageSummary = {
+  id: 'batch-inbox',
+  title: 'Batch triage results',
+  tiles: [
+    { id: 't-total', label: 'Items scanned', value: '240', tone: 'neutral', hint: 'Across 4 sources' },
+    { id: 't-passed', label: 'Sorted cleanly', value: '236', tone: 'positive', hint: '98.3% resolved' },
+    { id: 't-crit', label: 'Critical failures', value: '1', tone: 'danger', hint: 'Needs owner review' },
+    { id: 't-warn', label: 'Warnings', value: '3', tone: 'warning', hint: '2 auto-retriable' },
+  ],
+  findings: [
+    {
+      id: 'bf-timeout',
+      severity: 'critical',
+      title: 'Signed upload URL expired before retry',
+      source: 'upload-worker',
+      status: 'Needs decision',
+      count: 4,
+      detail: 'Four multipart chunks received 403 after backoff exceeded the 1h token TTL. Extend token refresh or lower max backoff.',
+      href: 'https://example.com/logs/upload-worker',
+      hrefLabel: 'Open log',
+      needsDecision: true,
+    },
+    {
+      id: 'bf-rate',
+      severity: 'warning',
+      title: 'Upstream rate limit hit during batch sync',
+      source: 'sync-job',
+      status: 'Retrying',
+      count: 12,
+      detail: 'Requests were throttled at 60 req/min and queued for exponential retry.',
+    },
+    {
+      id: 'bf-empty',
+      severity: 'warning',
+      title: 'Optional metadata header missing',
+      source: 'ingest-api',
+      status: 'Open',
+      count: 7,
+      detail: 'Payloads omitted X-Client-Version; fallback parser accepted all records.',
+    },
+    {
+      id: 'bf-cache',
+      severity: 'note',
+      title: 'Prompt cache hit ratio below baseline',
+      source: 'telemetry',
+      status: 'Observed',
+      count: 2,
+      detail: 'Warm cache dropped from 78% to 64% after schema reorder.',
+    },
   ],
 };

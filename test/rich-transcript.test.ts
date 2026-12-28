@@ -426,7 +426,8 @@ describe('the stylesheet of the transcript', () => {
   const override = css.slice(css.indexOf('@layer as.motion-override'));
 
   it('stops every motion for a person who wants less, through the system and through the attribute', () => {
-    const [system, attribute] = [override.slice(0, override.indexOf('data-as-motion')), override.slice(override.indexOf('data-as-motion') - 400)];
+    const attrStart = override.lastIndexOf(':is(.as-fold', override.indexOf('data-as-motion'));
+    const [system, attribute] = [override.slice(0, attrStart), override.slice(attrStart)];
     expect(override).toContain('@media (prefers-reduced-motion: reduce)');
     const moving = [...rich.slice(0, rich.indexOf('@layer')).matchAll(/([^{}]+)\{[^{}]*(?:transition|animation):[^{}]*\}/g)]
       .flatMap((match) => match[1]!.split(','))
