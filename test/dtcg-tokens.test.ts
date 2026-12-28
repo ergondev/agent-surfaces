@@ -579,6 +579,12 @@ describe('DTCG token source and deterministic multi-platform generator', () => {
         for (const nestedTheme of [theme, other]) {
           expect(glass({ a: { 'data-as-theme': nestedTheme }, parent: wrapper }), `${scheme} ${theme} > reduced > ${nestedTheme}`).toBe('1');
         }
+        // Also when theme and reduced transparency live on the same child element inside a scheme.
+        const schemeOnly: MockElement = { root: true, a: { 'data-as-scheme': scheme } };
+        expect(
+          glass({ a: { 'data-as-theme': theme, 'data-as-transparency': 'reduced' }, parent: schemeOnly }),
+          `${scheme} > [theme=${theme}][transparency=reduced]`,
+        ).toBe('1');
         // Nothing changes outside of the wrapper.
         expect(glass(root)).toBe(String(AGNOSTIC_TOKENS.schemes[scheme][theme]['glass.opacity' as never]?.['value'] ?? AGNOSTIC_TOKENS.modes[theme]['glass.opacity'].value));
       }
