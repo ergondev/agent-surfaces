@@ -1,10 +1,32 @@
 // The rich parts of a transcript, drawn by the package itself. The studio has styles of its own with the same class names, so the
 // parts live in a shadow root. Their stylesheet is the published one, and the colours of the stage come in through the tokens.
 import primitives from '../../../src/web/primitives.css?inline';
-import { renderDiffReviewBlock, renderStructuredError, renderThinkingStatus, renderToolCallTrace, type RichTranscriptOptions } from '../../../src/web/index.js';
+import {
+  renderCitationStrip,
+  renderDelegationRun,
+  renderDiffReviewBlock,
+  renderRunPlan,
+  renderStructuredError,
+  renderThinkingStatus,
+  renderToolCallTrace,
+  renderUsageMeter,
+  type RichTranscriptOptions,
+} from '../../../src/web/index.js';
 import { h } from '../dom.js';
 import { FIRST, history, type Ctx, type Page } from '../page.js';
-import { FAILURE, MIXED_TRACE, REVIEW, STORY_END, WAITING_TRACE, thinkingAt, traceAt } from '../rich-story.js';
+import {
+  CITATIONS,
+  DELEGATION,
+  FAILURE,
+  MIXED_TRACE,
+  REVIEW,
+  RUN_PLAN,
+  STORY_END,
+  USAGE,
+  WAITING_TRACE,
+  thinkingAt,
+  traceAt,
+} from '../rich-story.js';
 import styles from '../rich.css?inline';
 import type { View } from '../view.js';
 import { press } from './messages.js';
@@ -111,6 +133,8 @@ class RichDemo {
       return sheet;
     });
     const says = h('p', { class: 'rich-says', role: 'status' });
+    const delegationSays = h('p', { class: 'rich-says', role: 'status' });
+    const planSays = h('p', { class: 'rich-says', role: 'status' });
     const errorSays = h('p', { class: 'rich-says', role: 'status' });
     const options: RichTranscriptOptions = {};
     const thinking = renderThinkingStatus(thinkingAt(0), options);
@@ -119,6 +143,16 @@ class RichDemo {
     const mixed = renderToolCallTrace(MIXED_TRACE, options);
     const review = renderDiffReviewBlock(REVIEW, options);
     const failure = renderStructuredError(FAILURE, { ...options, onRetry: () => (errorSays.textContent = 'The host runs the command again.') });
+    const delegation = renderDelegationRun(DELEGATION, {
+      ...options,
+      onOpenPill: (agentId) => (delegationSays.textContent = `The host opened its pill for ${agentId}.`),
+    });
+    const plan = renderRunPlan(RUN_PLAN, {
+      ...options,
+      onOpenPill: (stepId) => (planSays.textContent = `The host opened its pill for step ${stepId}.`),
+    });
+    const usage = renderUsageMeter(USAGE, options);
+    const citations = renderCitationStrip(CITATIONS, options);
 
     this.play = h('button', { type: 'button', class: 'as-button', 'data-as-kind': 'quiet', onclick: this.toggle }) as HTMLButtonElement;
     const again = h('button', { type: 'button', class: 'as-button', 'data-as-kind': 'quiet', onclick: this.restart }, 'Start again');
@@ -131,11 +165,15 @@ class RichDemo {
       part('trace', 'Tool calls', 'Each call is one row. After the last one, the group folds into one line.', live.element),
       part('waiting', 'A call that waits', 'The row only says that it waits. The answer stands in the pill of the host.', waiting.element, says),
       part('mixed', 'A trace from the history', 'It opens folded, and says at once that one call failed.', mixed.element),
+      part('delegation', 'Delegation run and swimlanes', 'Parallel agent lanes with shared-axis timeline, handoffs, and replay controls.', delegation.element, delegationSays),
+      part('plan', 'Run plan', 'Horizontal step rail collapsing to a vertical list. Gate steps route to the pill.', plan.element, planSays),
+      part('usage', 'Context window and cost', 'Segmented proportional bar with compaction threshold hairline and expandable breakdown.', usage.element),
+      part('citations', 'Citations and sources', 'Inline source chips cross-highlight quotes and extracted fields with safe URLs.', citations.element),
       part('review', 'Diff and review', 'Open a finding to mark its line.', review.element),
       part('error', 'Structured error', 'What failed, the command and its exit code. The stack waits behind one press.', failure.element, errorSays),
     );
     root.replaceChildren(this.motion);
-    const all = [thinking, live, waiting, mixed, review, failure];
+    const all = [thinking, live, waiting, mixed, delegation, plan, usage, citations, review, failure];
     let findings = true;
     this.views = {
       draw: (view) => {
