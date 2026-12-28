@@ -1048,3 +1048,28 @@ describe('catalogue examples', () => {
     expect(resolveDocument(TOOLS_DOC, {}).diagnostics).toEqual([]);
   });
 });
+
+describe('viewport resize handle containment', () => {
+  it('reserves space for the 17px handle inside fluid rooms so it never causes horizontal overflow', () => {
+    const css = readFileSync(new URL('../catalogue/src/studio.css', import.meta.url), 'utf8');
+    const handleBlock = css.match(/\.viewport-handle\s*\{([^}]*)\}/)?.[1] ?? '';
+    const offsetPx = Number(handleBlock.match(/inset-inline-start:\s*calc\(100%\s*\+\s*(\d+)px\)/)?.[1]);
+    const widthPx = Number(handleBlock.match(/width:\s*(\d+)px/)?.[1]);
+    expect(offsetPx).toBeGreaterThan(0);
+    expect(widthPx).toBeGreaterThan(0);
+
+    const fluidRoomBlock = css.match(/\.room:not\(\[data-explicit\]\)\s*\{([^}]*)\}/)?.[1] ?? '';
+    const reservedPx = Number(fluidRoomBlock.match(/padding-inline-end:\s*(\d+)px/)?.[1]);
+    expect(reservedPx).toBeGreaterThanOrEqual(offsetPx + widthPx);
+
+    const roomBlock = css.match(/^\.room\s*\{([^}]*)\}/m)?.[1] ?? '';
+    expect(roomBlock).toMatch(/min-width:\s*0;/);
+    expect(roomBlock).toMatch(/overflow-x:\s*clip;/);
+
+    const studioFluidRoomBlock = css.match(/\.page-studio\s*>\s*\.canvas\s*>\s*\.room:not\(\[data-explicit\]\)\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(studioFluidRoomBlock).toMatch(/overflow-x:\s*clip;/);
+
+    const focusBlock = css.match(/\.viewport-handle:focus-visible\s*\{([^}]*)\}/)?.[1] ?? '';
+    expect(focusBlock).toMatch(/outline-offset:\s*-\d+px;/);
+  });
+});
