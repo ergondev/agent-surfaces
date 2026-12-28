@@ -108,17 +108,34 @@ export type {
 } from './status-view.js';
 
 export {
+  renderCitationStrip,
+  renderDelegationRun,
   renderDiffReviewBlock,
+  renderRunPlan,
   renderStructuredError,
   renderThinkingStatus,
   renderToolCallTrace,
+  renderUsageMeter,
 } from './rich-transcript.js';
 export type {
+  CitationSource,
+  CitationStrip,
+  DelegationAgent,
+  DelegationAgentState,
+  DelegationHandoff,
+  DelegationRun,
+  DelegationRunOptions,
+  DelegationSpan,
   DiffFinding,
   DiffReview,
+  ExtractionField,
   FindingSeverity,
   RichTranscriptOptions,
   RichTranscriptView,
+  RunPlan,
+  RunPlanOptions,
+  RunPlanStep,
+  RunPlanStepState,
   StructuredError,
   StructuredErrorOptions,
   ThinkingStatus,
@@ -126,4 +143,6 @@ export type {
   ToolCallState,
   ToolCallTrace,
   ToolCallTraceOptions,
+  UsageMeter,
+  UsageSegment,
 } from './rich-transcript.js';
