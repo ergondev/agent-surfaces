@@ -57,7 +57,7 @@ export class ThreadSurfaces {
 
   private fresh(): readonly [Triage, Choice, Results] {
     const { id, wire, hooks } = this;
-    return [new Triage(id, wire, { changed: () => hooks.changed('triage'), compose: hooks.compose }), new Choice(wire, () => hooks.changed('choice')), new Results(`${id}-results`, () => hooks.changed('results'))];
+    return [new Triage(id, wire, { changed: () => hooks.changed('triage'), compose: hooks.compose, openPill: () => { this.pill.panel = 'approvals'; hooks.changed(); } }), new Choice(wire, () => hooks.changed('choice')), new Results(`${id}-results`, () => hooks.changed('results'))];
   }
 
   /** Every surface as it is when the thread opens. */

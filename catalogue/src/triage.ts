@@ -75,6 +75,8 @@ export interface TriageHooks {
   readonly changed: () => void;
   /** A person wants to talk about a finding. The text goes into the composer, and the person can change it. */
   readonly compose: (text: string) => void;
+  /** Opens the host bottom attention pill for findings that need approval. */
+  readonly openPill?: (ids: readonly string[]) => void;
 }
 
 /** The time that the host needs for an answer, and the agent for one repair. */
@@ -267,7 +269,7 @@ export class Triage {
 
   private use(key: RowKey, item: TriageItemV1, row: HTMLElement): void {
     if (key === 'select') return this.toggle(item.id);
-    if (key === 'approve') return void this.approve([item.id]);
+    if (key === 'approve') return void (this.hooks.openPill ? this.hooks.openPill([item.id]) : this.approve([item.id]));
     if (key === 'defer') return void this.defer([item.id]);
     if (key === 'clear') return void this.controller.clearSelection();
     const rows = [...(row.closest('.triage')?.querySelectorAll<HTMLElement>('.finding') ?? [])],
@@ -317,7 +319,7 @@ export class Triage {
                   );
             })
           : list(rows),
-      h('p', { class: 'triage-keys', 'data-k': 'keys', 'aria-hidden': 'true' }, [['\u2191 \u2193', 'Move'], ['X', 'Select'], ['A', 'Approve'], ['D', 'Defer']].map(([key, does]) => h('span', null, h('kbd', null, key), does))),
+      h('p', { class: 'triage-keys', 'data-k': 'keys', 'aria-hidden': 'true' }, [['\u2191 \u2193', 'Move'], ['X', 'Select'], ['A', 'Open in pill'], ['D', 'Defer']].map(([key, does]) => h('span', null, h('kbd', null, key), does))),
     );
   }
 
@@ -334,7 +336,11 @@ export class Triage {
             'div',
             { class: 'triage-bulk', role: 'group', 'aria-label': 'Selected findings', 'data-k': 'bulk' },
             h('strong', { 'aria-live': 'polite' }, `${selected.length} selected`),
-            p('button', { label: 'Approve', kind: 'primary', locked: !picked.some(canApprove) }, { key: 'approve', on: { press: () => void this.approve(selected) } }),
+            picked.some(canApprove)
+              ? this.hooks.openPill
+                ? p('button', { label: 'Open in pill', kind: 'quiet' }, { key: 'open-pill', on: { press: () => this.hooks.openPill?.(selected) } })
+                : h('span', { class: 'as-status' }, 'Needs approval')
+              : null,
             p('button', { label: 'Defer', locked: !picked.some(canDefer) }, { key: 'defer', on: { press: () => void this.defer(selected) } }),
           )
         : p(
@@ -400,7 +406,11 @@ export class Triage {
       h(
         'div',
         { class: 'finding-acts', 'data-k': 'acts' },
-        canApprove(item) ? act('approve', 'Approve', () => void this.approve([id])) : null,
+        canApprove(item)
+          ? this.hooks.openPill
+            ? act('open-pill', 'Open in pill', () => this.hooks.openPill?.([id]), { kind: 'quiet' })
+            : h('span', { class: 'as-status' }, 'Needs approval')
+          : null,
         canDefer(item) ? act('defer', 'Defer', () => void this.defer([id]), { kind: 'quiet' }) : null,
         p('button', { label: `Talk about "${title}"`, icon: 'comment', iconOnly: true, kind: 'quiet' }, { key: 'talk', on: { press: () => void this.talk(id) } }),
       ),
