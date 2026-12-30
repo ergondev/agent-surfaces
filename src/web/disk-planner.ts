@@ -152,6 +152,13 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return node;
 }
 
+function cssEscape(value: string): string {
+  if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
+    return CSS.escape(value);
+  }
+  return value.replace(/[^a-zA-Z0-9_-]/g, '\\$&');
+}
+
 function makeButton(
   doc: Document,
   label: string,
@@ -160,16 +167,20 @@ function makeButton(
     icon?: string;
     disabled?: boolean;
     ariaLabel?: string;
+    action?: string;
     onClick?: () => void;
   } = {},
 ): HTMLButtonElement {
   const btn = el(doc, 'button', className);
   btn.type = 'button';
+  if (opts.action) {
+    btn.dataset['dpAction'] = opts.action;
+  }
   if (opts.disabled) {
     btn.disabled = true;
   }
   if (opts.ariaLabel) {
-    btn.setAttribute('aria-label', opts.ariaLabel);
+    btn.setAttribute('aria-label', revealBidiControls(opts.ariaLabel));
   }
   if (opts.icon) {
     const { svg } = createSvgIcon(doc, opts.icon);
@@ -232,8 +243,70 @@ export function renderDiskPartitionPlanner(
   let exportFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let exportFeedbackText = '';
   let activeDragCleanup: (() => void) | null = null;
+  let activeDragPointerId: number | null = null;
   let suppressNextClick = false;
   let destroyed = false;
+
+  type FocusKey =
+    | { kind: 'part-body'; id: string }
+    | { kind: 'handle'; id: string; edge: string }
+    | { kind: 'action'; action: string };
+
+  function captureFocusKey(): FocusKey | null {
+    const active = doc.activeElement as HTMLElement | null;
+    if (!active || !root.contains(active)) {
+      return null;
+    }
+    if (active.classList.contains('as-dp-part-body')) {
+      const id = active.dataset['partitionId'];
+      return id ? { kind: 'part-body', id } : null;
+    }
+    if (active.classList.contains('as-dp-handle')) {
+      const id = active.dataset['partitionId'];
+      const edge = active.dataset['edge'];
+      return id && edge ? { kind: 'handle', id, edge } : null;
+    }
+    const action = active.dataset['dpAction'];
+    if (action) {
+      return { kind: 'action', action };
+    }
+    return null;
+  }
+
+  function restoreFocusKey(key: FocusKey | null): void {
+    if (!key) {
+      return;
+    }
+    let target: HTMLElement | null = null;
+    if (key.kind === 'part-body') {
+      target = root.querySelector<HTMLElement>(
+        `.as-dp-part-body[data-partition-id="${cssEscape(key.id)}"]`,
+      );
+    } else if (key.kind === 'handle') {
+      target = root.querySelector<HTMLElement>(
+        `.as-dp-handle[data-partition-id="${cssEscape(key.id)}"][data-edge="${cssEscape(key.edge)}"]`,
+      );
+    } else if (key.kind === 'action') {
+      target = root.querySelector<HTMLElement>(
+        `[data-dp-action="${cssEscape(key.action)}"]`,
+      );
+      if (target && (target as HTMLButtonElement).disabled) {
+        // When a button becomes disabled after acting (e.g. Undo exhausted), fall back cleanly.
+        const fallbacks = ['redo', 'undo', 'reset', 'copy'];
+        target = null;
+        for (const name of fallbacks) {
+          const candidate = root.querySelector<HTMLButtonElement>(
+            `[data-dp-action="${cssEscape(name)}"]`,
+          );
+          if (candidate && !candidate.disabled) {
+            target = candidate;
+            break;
+          }
+        }
+      }
+    }
+    target?.focus();
+  }
 
   const root = el(doc, 'section', 'as-root as-dp');
   if (options.className) {
@@ -402,6 +475,7 @@ export function renderDiskPartitionPlanner(
   }
 
   function undo(): boolean {
+    activeDragCleanup?.();
     if (undoStack.length === 0) {
       return false;
     }
@@ -419,6 +493,7 @@ export function renderDiskPartitionPlanner(
   }
 
   function redo(): boolean {
+    activeDragCleanup?.();
     if (redoStack.length === 0) {
       return false;
     }
@@ -450,24 +525,43 @@ export function renderDiskPartitionPlanner(
     emitChange();
   }
 
-  function exportPlan(): DiskPlanExport {
-    const plan = buildDiskPlanExport(initialSnapshot, currentSnapshot, operations);
-    onExportPlan?.(plan);
-    const json = JSON.stringify(plan, null, 2);
-    if (doc.defaultView?.navigator?.clipboard?.writeText) {
-      void doc.defaultView.navigator.clipboard.writeText(json).catch(() => {});
-    }
-    exportFeedbackText = `Copied (${plan.operationCount} ops)`;
+  function setExportFeedback(text: string): void {
+    exportFeedbackText = text;
     if (exportFeedbackTimer) {
       clearTimeout(exportFeedbackTimer);
     }
     exportFeedbackTimer = setTimeout(() => {
       exportFeedbackText = '';
       if (!destroyed) {
+        const focusKey = captureFocusKey();
         renderFooter();
+        restoreFocusKey(focusKey);
       }
     }, 2000);
-    renderFooter();
+    if (!destroyed) {
+      const focusKey = captureFocusKey();
+      renderFooter();
+      restoreFocusKey(focusKey);
+    }
+  }
+
+  function exportPlan(): DiskPlanExport {
+    const plan = buildDiskPlanExport(initialSnapshot, currentSnapshot, operations);
+    onExportPlan?.(plan);
+    const json = JSON.stringify(plan, null, 2);
+    const writeText = doc.defaultView?.navigator?.clipboard?.writeText;
+    if (typeof writeText === 'function') {
+      void writeText.call(doc.defaultView!.navigator.clipboard, json).then(
+        () => {
+          setExportFeedback(`Copied (${plan.operationCount} ops)`);
+        },
+        () => {
+          setExportFeedback('Copy failed');
+        },
+      );
+    } else {
+      setExportFeedback('Exported');
+    }
     announce(`Exported plan JSON with ${plan.operationCount} pending operations.`);
     return plan;
   }
@@ -509,11 +603,23 @@ export function renderDiskPartitionPlanner(
   function evaluateGapDrop(
     loc: PartitionLocation,
     targetNodeId: string,
+    targetDiskId: string,
+    gapStartBytes: number,
     gapSizeBytes: number,
   ): { canFit: boolean; reason?: string } {
     const isCrossNode = loc.node.id !== targetNodeId;
     if (isCrossNode && !allowCrossNode) {
       return { canFit: false, reason: 'Cross-node migration disabled' };
+    }
+    const isSameDisk = !isCrossNode && loc.disk.id === targetDiskId;
+    if (isSameDisk) {
+      const partStart = loc.partition.startBytes;
+      const partEnd = partStart + loc.partition.sizeBytes;
+      const isAdjacent = gapStartBytes + gapSizeBytes === partStart || gapStartBytes === partEnd;
+      if (isAdjacent) {
+        // Vacating the partition merges it with this adjacent gap, so it always fits.
+        return { canFit: true };
+      }
     }
     if (gapSizeBytes < loc.partition.sizeBytes) {
       return { canFit: false, reason: 'Gap too small' };
@@ -531,11 +637,24 @@ export function renderDiskPartitionPlanner(
     const gaps = root.querySelectorAll<HTMLElement>('.as-dp-gap[data-gap-id]');
     for (const gapEl of gaps) {
       const targetNodeId = gapEl.dataset['nodeId'] ?? '';
+      const targetDiskId = gapEl.dataset['diskId'] ?? '';
+      const gapStartBytes = Number(gapEl.dataset['startBytes'] ?? '0');
       const gapSizeBytes = Number(gapEl.dataset['sizeBytes'] ?? '0');
-      const verdict = evaluateGapDrop(loc, targetNodeId, gapSizeBytes);
+      const verdict = evaluateGapDrop(loc, targetNodeId, targetDiskId, gapStartBytes, gapSizeBytes);
       gapEl.classList.toggle('as-dp-drop-valid', verdict.canFit);
       gapEl.classList.toggle('as-dp-drop-invalid', !verdict.canFit);
     }
+  }
+
+  function findMergedSelfGap(disk: DiskDevice, nodeId: string, part: DiskPartition): UnallocatedGap | null {
+    const segs = computeDiskSegments(disk, nodeId, part.id);
+    const partEnd = part.startBytes + part.sizeBytes;
+    return (
+      segs.find(
+        (s): s is UnallocatedGap =>
+          s.kind === 'unallocated' && s.startBytes <= part.startBytes && s.endBytes >= partEnd,
+      ) ?? null
+    );
   }
 
   function renderValidation(): void {
@@ -550,9 +669,18 @@ export function renderDiskPartitionPlanner(
     svg.classList.add('as-dp-val-icon');
     const msg = el(doc, 'span', 'as-dp-val-text', lastValidation.reason);
     const dismiss = makeButton(doc, 'Dismiss', 'as-dp-val-dismiss', {
+      action: 'dismiss',
       onClick: () => {
+        const hadFocus = doc.activeElement === dismiss;
         lastValidation = null;
         renderValidation();
+        if (hadFocus && selectedPartitionId) {
+          root
+            .querySelector<HTMLElement>(
+              `.as-dp-part-body[data-partition-id="${cssEscape(selectedPartitionId)}"]`,
+            )
+            ?.focus();
+        }
       },
     });
     validationEl.append(svg, msg, dismiss);
@@ -619,7 +747,10 @@ export function renderDiskPartitionPlanner(
 
     const bar = el(doc, 'div', 'as-dp-bar');
     bar.setAttribute('role', 'group');
-    bar.setAttribute('aria-label', `${node.name} ${disk.device} partition layout, ${formatBytes(totals.totalBytes)}`);
+    bar.setAttribute(
+      'aria-label',
+      revealBidiControls(`${node.name} ${disk.device} partition layout, ${formatBytes(totals.totalBytes)}`),
+    );
     bar.dataset['diskId'] = disk.id;
     bar.dataset['nodeId'] = node.id;
 
@@ -650,7 +781,10 @@ export function renderDiskPartitionPlanner(
     gapEl.dataset['sizeBytes'] = String(gap.sizeBytes);
     gapEl.style.flexGrow = String(Math.max(gap.sizeBytes, 1));
     gapEl.style.flexBasis = '0px';
-    gapEl.setAttribute('aria-label', `Unallocated space on ${disk.device}, ${formatBytes(gap.sizeBytes)}`);
+    gapEl.setAttribute(
+      'aria-label',
+      revealBidiControls(`Unallocated space on ${disk.device}, ${formatBytes(gap.sizeBytes)}`),
+    );
 
     const titleText = pct >= 9 ? 'Unallocated' : 'Free';
     const content = el(doc, 'div', 'as-dp-gap-content');
@@ -673,7 +807,11 @@ export function renderDiskPartitionPlanner(
     disk: DiskDevice,
     part: DiskPartition,
     partEl: HTMLElement,
+    bar: HTMLElement,
   ): void {
+    if (activeDragCleanup !== null && activeDragPointerId !== downEvent.pointerId) {
+      return;
+    }
     const loc = findPartitionLocation(currentSnapshot, part.id);
     if (!loc) {
       return;
@@ -691,12 +829,14 @@ export function renderDiskPartitionPlanner(
       win.removeEventListener('pointermove', onMove as EventListener);
       win.removeEventListener('pointerup', onUp as EventListener);
       win.removeEventListener('pointercancel', onCancel as EventListener);
+      win.removeEventListener('keydown', onKeyDown as EventListener);
       partEl.classList.remove('is-dragging');
       clearDropHighlights();
       dragGhost.hidden = true;
       dragTooltip.hidden = true;
       if (activeDragCleanup === cleanup) {
         activeDragCleanup = null;
+        activeDragPointerId = null;
       }
     };
 
@@ -710,19 +850,28 @@ export function renderDiskPartitionPlanner(
         hoveredGap.classList.add('is-drop-hover');
         const tNodeId = hoveredGap.dataset['nodeId'] ?? '';
         const tDiskId = hoveredGap.dataset['diskId'] ?? '';
+        const gapStart = Number(hoveredGap.dataset['startBytes'] ?? '0');
         const gapSize = Number(hoveredGap.dataset['sizeBytes'] ?? '0');
-        const verdict = evaluateGapDrop(loc, tNodeId, gapSize);
+        const verdict = evaluateGapDrop(loc, tNodeId, tDiskId, gapStart, gapSize);
         if (!verdict.canFit) {
-          dragTooltip.textContent = `${part.label} -> ${verdict.reason ?? 'Cannot drop here'}`;
+          dragTooltip.textContent = revealBidiControls(
+            `${part.label} -> ${verdict.reason ?? 'Cannot drop here'}`,
+          );
         } else if (tNodeId !== node.id) {
-          dragTooltip.textContent = `Migrate node: ${part.label} -> ${tNodeId} / ${tDiskId}`;
+          dragTooltip.textContent = revealBidiControls(
+            `Migrate node: ${part.label} -> ${tNodeId} / ${tDiskId}`,
+          );
         } else if (tDiskId !== disk.id) {
-          dragTooltip.textContent = `Migrate disk: ${part.label} -> ${tDiskId}`;
+          dragTooltip.textContent = revealBidiControls(
+            `Migrate disk: ${part.label} -> ${tDiskId}`,
+          );
         } else {
-          dragTooltip.textContent = `Move ${part.label} within ${disk.device}`;
+          dragTooltip.textContent = revealBidiControls(`Move ${part.label} within ${disk.device}`);
         }
       } else {
-        dragTooltip.textContent = `Drop ${part.label} (${formatBytes(part.sizeBytes)}) on an unallocated gap`;
+        dragTooltip.textContent = revealBidiControls(
+          `Drop ${part.label} (${formatBytes(part.sizeBytes)}) on an unallocated gap`,
+        );
       }
       positionOverlay(dragGhost, clientX, clientY, 12, 12);
       positionOverlay(dragTooltip, clientX, clientY, 12, -28);
@@ -742,7 +891,9 @@ export function renderDiskPartitionPlanner(
         selectedPartitionId = part.id;
         partEl.classList.add('is-dragging');
         highlightAllGaps(loc);
-        dragGhost.textContent = `${part.label} · ${part.fsType} · ${formatBytes(part.sizeBytes)}`;
+        dragGhost.textContent = revealBidiControls(
+          `${part.label} · ${part.fsType} · ${formatBytes(part.sizeBytes)}`,
+        );
         dragGhost.hidden = false;
         dragTooltip.hidden = false;
       }
@@ -767,6 +918,34 @@ export function renderDiskPartitionPlanner(
       }, 0);
 
       if (!targetGap) {
+        // Allow short horizontal slides over the partition's own body/bar within merged adjacent free space.
+        const barRect = bar.getBoundingClientRect();
+        const overOwnBar =
+          barRect.width > 0 &&
+          upEvent.clientY >= barRect.top &&
+          upEvent.clientY <= barRect.bottom &&
+          upEvent.clientX >= barRect.left &&
+          upEvent.clientX <= barRect.right;
+        const merged = overOwnBar ? findMergedSelfGap(disk, node.id, part) : null;
+        if (merged && merged.sizeBytes > part.sizeBytes) {
+          const dx = upEvent.clientX - startX;
+          const bytesPerPx = disk.sizeBytes / barRect.width;
+          const targetStartBytes = Math.max(
+            merged.startBytes,
+            Math.min(part.startBytes + dx * bytesPerPx, merged.endBytes - part.sizeBytes),
+          );
+          if (Math.round(targetStartBytes) !== part.startBytes) {
+            movePartition({
+              partitionId: part.id,
+              targetNodeId: node.id,
+              targetDiskId: disk.id,
+              targetStartBytes,
+              allowCrossNode,
+            });
+            return;
+          }
+        }
+        render();
         return;
       }
 
@@ -778,14 +957,31 @@ export function renderDiskPartitionPlanner(
 
       const isSameDisk = targetNodeId === node.id && targetDiskId === disk.id;
       let targetStartBytes: number | undefined;
-      if (isSameDisk && gapSizeBytes >= part.sizeBytes) {
+      if (isSameDisk) {
+        const partEnd = part.startBytes + part.sizeBytes;
+        const isAdjacent = gapStartBytes + gapSizeBytes === part.startBytes || gapStartBytes === partEnd;
+        const barRect = bar.getBoundingClientRect();
         const gapRect = targetGap.getBoundingClientRect();
-        if (gapRect.width > 0) {
-          const ratio = Math.max(0, Math.min(1, (upEvent.clientX - gapRect.left) / gapRect.width));
-          const maxOffset = Math.max(0, gapSizeBytes - part.sizeBytes);
-          targetStartBytes = gapStartBytes + ratio * maxOffset;
-        } else {
-          targetStartBytes = gapStartBytes;
+        if (isAdjacent) {
+          const merged = findMergedSelfGap(disk, node.id, part);
+          if (merged && barRect.width > 0) {
+            const dx = upEvent.clientX - startX;
+            const bytesPerPx = disk.sizeBytes / barRect.width;
+            targetStartBytes = Math.max(
+              merged.startBytes,
+              Math.min(part.startBytes + dx * bytesPerPx, merged.endBytes - part.sizeBytes),
+            );
+          } else if (merged) {
+            targetStartBytes = gapStartBytes < part.startBytes ? merged.startBytes : merged.endBytes - part.sizeBytes;
+          }
+        } else if (gapSizeBytes >= part.sizeBytes) {
+          if (gapRect.width > 0) {
+            const ratio = Math.max(0, Math.min(1, (upEvent.clientX - gapRect.left) / gapRect.width));
+            const maxOffset = Math.max(0, gapSizeBytes - part.sizeBytes);
+            targetStartBytes = gapStartBytes + ratio * maxOffset;
+          } else {
+            targetStartBytes = gapStartBytes;
+          }
         }
       }
 
@@ -804,12 +1000,76 @@ export function renderDiskPartitionPlanner(
         return;
       }
       cleanup();
+      render();
+    };
+
+    const onKeyDown = (keyEvent: KeyboardEvent): void => {
+      if (keyEvent.key !== 'Escape') {
+        return;
+      }
+      keyEvent.preventDefault();
+      cleanup();
+      render();
     };
 
     activeDragCleanup = cleanup;
+    activeDragPointerId = pointerId;
     win.addEventListener('pointermove', onMove as EventListener);
     win.addEventListener('pointerup', onUp as EventListener);
     win.addEventListener('pointercancel', onCancel as EventListener);
+    win.addEventListener('keydown', onKeyDown as EventListener);
+  }
+
+  function movePartitionToAdjacentGap(
+    node: StorageNode,
+    disk: DiskDevice,
+    part: DiskPartition,
+    direction: 1 | -1,
+  ): void {
+    const candidates: Array<{ nodeId: string; diskId: string; gapId: string; startBytes: number }> = [];
+    for (const n of currentSnapshot.nodes) {
+      if (!allowCrossNode && n.id !== node.id) {
+        continue;
+      }
+      for (const d of n.disks) {
+        const segs = computeDiskSegments(d, n.id, d.id === disk.id ? part.id : undefined);
+        for (const seg of segs) {
+          if (seg.kind !== 'unallocated' || seg.sizeBytes < part.sizeBytes) {
+            continue;
+          }
+          // Skip the exact slot where the partition already sits on its own disk.
+          if (d.id === disk.id && seg.startBytes === part.startBytes && seg.endBytes === part.startBytes + part.sizeBytes) {
+            continue;
+          }
+          candidates.push({
+            nodeId: n.id,
+            diskId: d.id,
+            gapId: seg.id,
+            startBytes: d.id === disk.id ? (direction > 0 ? seg.endBytes - part.sizeBytes : seg.startBytes) : seg.startBytes,
+          });
+        }
+      }
+    }
+    if (candidates.length === 0) {
+      announce(`No valid free gap available to move ${part.label}.`);
+      return;
+    }
+    // Prefer a candidate that actually changes disk/node or position.
+    const ordered = direction > 0 ? candidates : candidates.slice().reverse();
+    const target = ordered.find(
+      (c) => c.nodeId !== node.id || c.diskId !== disk.id || c.startBytes !== part.startBytes,
+    );
+    if (!target) {
+      announce(`No other free gap available for ${part.label}.`);
+      return;
+    }
+    movePartition({
+      partitionId: part.id,
+      targetNodeId: target.nodeId,
+      targetDiskId: target.diskId,
+      targetStartBytes: target.startBytes,
+      allowCrossNode,
+    });
   }
 
   function renderPartitionSegment(
@@ -823,7 +1083,9 @@ export function renderDiskPartitionPlanner(
     const pct = disk.sizeBytes > 0 ? (part.sizeBytes / disk.sizeBytes) * 100 : 0;
     const usedPct = part.sizeBytes > 0 ? Math.min(100, (part.usedBytes / part.sizeBytes) * 100) : 0;
 
-    const fsClass = FS_TONE_CLASS[part.fsType] ?? 'as-dp-fs-ext4';
+    const fsClass = Object.hasOwn(FS_TONE_CLASS, part.fsType)
+      ? FS_TONE_CLASS[part.fsType]!
+      : 'as-dp-fs-ext4';
     const partEl = el(doc, 'div', `as-dp-seg as-dp-part ${fsClass}`);
     if (isSelected) {
       partEl.classList.add('is-selected');
@@ -838,24 +1100,29 @@ export function renderDiskPartitionPlanner(
       partEl.classList.add('is-tiny');
     }
 
+    const partAriaLabel = revealBidiControls(
+      `${part.label}, ${part.fsType}, ${formatBytes(part.sizeBytes)} allocated, ${formatBytes(part.usedBytes)} used${part.locked ? ', locked' : ''}`,
+    );
+
     partEl.dataset['partitionId'] = part.id;
     partEl.dataset['diskId'] = disk.id;
     partEl.dataset['nodeId'] = node.id;
     partEl.style.flexGrow = String(Math.max(part.sizeBytes, 1));
     partEl.style.flexBasis = '0px';
-    partEl.setAttribute('role', 'button');
-    partEl.setAttribute('tabindex', '0');
-    partEl.setAttribute('aria-pressed', String(isSelected));
-    partEl.setAttribute(
-      'aria-label',
-      `${part.label}, ${part.fsType}, ${formatBytes(part.sizeBytes)} allocated, ${formatBytes(part.usedBytes)} used${part.locked ? ', locked' : ''}`,
-    );
+    partEl.setAttribute('role', 'group');
+    partEl.setAttribute('aria-label', partAriaLabel);
+
+    const bodyBtn = el(doc, 'button', 'as-dp-part-body');
+    bodyBtn.type = 'button';
+    bodyBtn.dataset['partitionId'] = part.id;
+    bodyBtn.setAttribute('aria-pressed', String(isSelected));
+    bodyBtn.setAttribute('aria-label', partAriaLabel);
 
     if (showUsedOverlay) {
       const usedFill = el(doc, 'div', 'as-dp-used-fill');
       usedFill.style.width = `${usedPct.toFixed(2)}%`;
       usedFill.setAttribute('aria-hidden', 'true');
-      partEl.appendChild(usedFill);
+      bodyBtn.appendChild(usedFill);
     }
 
     const content = el(doc, 'div', 'as-dp-part-content');
@@ -863,7 +1130,7 @@ export function renderDiskPartitionPlanner(
     topLine.appendChild(el(doc, 'span', 'as-dp-part-label', part.label));
     if (part.locked) {
       const lockWrap = el(doc, 'span', 'as-dp-part-lock');
-      lockWrap.setAttribute('title', part.lockReason ?? 'Locked partition');
+      lockWrap.setAttribute('title', revealBidiControls(part.lockReason ?? 'Locked partition'));
       const { svg } = createSvgIcon(doc, 'lock');
       lockWrap.appendChild(svg);
       topLine.appendChild(lockWrap);
@@ -874,10 +1141,11 @@ export function renderDiskPartitionPlanner(
       el(doc, 'span', 'as-dp-part-size', formatBytes(part.sizeBytes)),
     );
     content.append(topLine, bottomLine);
-    partEl.appendChild(content);
+    bodyBtn.appendChild(content);
+    partEl.appendChild(bodyBtn);
 
-    // Selection & keyboard navigation
-    partEl.addEventListener('click', (event) => {
+    // Selection & keyboard navigation / slide / move
+    bodyBtn.addEventListener('click', (event) => {
       if (suppressNextClick) {
         return;
       }
@@ -887,13 +1155,61 @@ export function renderDiskPartitionPlanner(
       selectPartition(part.id);
     });
 
-    partEl.addEventListener('keydown', (event) => {
+    bodyBtn.addEventListener('keydown', (event) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
         selectPartition(part.id);
         return;
       }
+
+      const isGapJump =
+        event.key === '[' ||
+        event.key === ']' ||
+        event.key === 'PageUp' ||
+        event.key === 'PageDown' ||
+        (event.altKey && (event.key === 'ArrowLeft' || event.key === 'ArrowRight'));
+
+      if (isGapJump) {
+        event.preventDefault();
+        if (readOnly || part.locked) {
+          announce(readOnly ? 'Planner is in read-only mode.' : `${part.label} is locked and cannot be moved.`);
+          return;
+        }
+        const dir: 1 | -1 =
+          event.key === ']' || event.key === 'PageDown' || event.key === 'ArrowRight' ? 1 : -1;
+        movePartitionToAdjacentGap(node, disk, part, dir);
+        return;
+      }
+
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+        if (!readOnly && !part.locked) {
+          const merged = findMergedSelfGap(disk, node.id, part);
+          const dir = event.key === 'ArrowRight' ? 1 : -1;
+          const baseStep = disk.sizeBytes >= 10 * GIB
+            ? 1 * GIB
+            : Math.max(alignBytes, Math.round(disk.sizeBytes / 100 / alignBytes) * alignBytes);
+          const step = event.shiftKey ? baseStep * 5 : baseStep;
+          if (merged && merged.sizeBytes > part.sizeBytes) {
+            const targetStart = Math.max(
+              merged.startBytes,
+              Math.min(part.startBytes + dir * step, merged.endBytes - part.sizeBytes),
+            );
+            event.preventDefault();
+            if (targetStart === part.startBytes) {
+              announce(`${part.label} is at the edge of available free space.`);
+            } else {
+              movePartition({
+                partitionId: part.id,
+                targetNodeId: node.id,
+                targetDiskId: disk.id,
+                targetStartBytes: targetStart,
+                allowCrossNode,
+              });
+            }
+            return;
+          }
+        }
+        // Fallback focus traversal across partitions on the same disk when locked, read-only, or no adjacent space.
         const sorted = disk.partitions.slice().sort((a, b) => a.startBytes - b.startBytes);
         const idx = sorted.findIndex((p) => p.id === part.id);
         const nextIdx = event.key === 'ArrowRight' ? idx + 1 : idx - 1;
@@ -901,7 +1217,9 @@ export function renderDiskPartitionPlanner(
         if (target) {
           event.preventDefault();
           selectPartition(target.id);
-          const targetEl = root.querySelector<HTMLElement>(`[data-partition-id="${target.id}"]`);
+          const targetEl = root.querySelector<HTMLElement>(
+            `.as-dp-part-body[data-partition-id="${cssEscape(target.id)}"]`,
+          );
           targetEl?.focus();
         }
       }
@@ -916,11 +1234,11 @@ export function renderDiskPartitionPlanner(
         if ((downEvent.target as Element | null)?.closest('.as-dp-handle')) {
           return;
         }
-        startBodyDrag(downEvent, node, disk, part, partEl);
+        startBodyDrag(downEvent, node, disk, part, partEl, bar);
       });
     }
 
-    // Left and right pointer drag-resize handles (delegated to window).
+    // Left and right pointer drag-resize handles (siblings of bodyBtn inside role="group").
     if (!readOnly && !part.locked) {
       partEl.appendChild(createResizeHandle(disk, part, 'left', partEl, bar));
       partEl.appendChild(createResizeHandle(disk, part, 'right', partEl, bar));
@@ -942,13 +1260,14 @@ export function renderDiskPartitionPlanner(
     handle.setAttribute('role', 'separator');
     handle.setAttribute('tabindex', '0');
     handle.setAttribute('aria-orientation', 'vertical');
-    handle.setAttribute('aria-label', `Resize ${edge} edge of ${part.label}`);
+    handle.setAttribute('aria-label', revealBidiControls(`Resize ${edge} edge of ${part.label}`));
 
     const boundsForAria = computeResizeBounds(disk, part.id, edge, minPartitionBytes);
     if (boundsForAria) {
       handle.setAttribute('aria-valuemin', String(boundsForAria.minSizeBytes));
       handle.setAttribute('aria-valuemax', String(boundsForAria.maxSizeBytes));
       handle.setAttribute('aria-valuenow', String(part.sizeBytes));
+      handle.setAttribute('aria-valuetext', formatBytes(part.sizeBytes));
     }
 
     // Inline keyboard resize on focused handle.
@@ -989,7 +1308,7 @@ export function renderDiskPartitionPlanner(
       });
 
       const refocused = root.querySelector<HTMLElement>(
-        `.as-dp-handle[data-partition-id="${part.id}"][data-edge="${edge}"]`,
+        `.as-dp-handle[data-partition-id="${cssEscape(part.id)}"][data-edge="${cssEscape(edge)}"]`,
       );
       refocused?.focus();
     });
@@ -997,6 +1316,9 @@ export function renderDiskPartitionPlanner(
     // Delegated window Pointer Events resize.
     handle.addEventListener('pointerdown', (downEvent) => {
       if (downEvent.button !== 0 && downEvent.pointerType === 'mouse') {
+        return;
+      }
+      if (activeDragCleanup !== null && activeDragPointerId !== downEvent.pointerId) {
         return;
       }
       downEvent.preventDefault();
@@ -1031,7 +1353,9 @@ export function renderDiskPartitionPlanner(
           size === Math.max(part.usedBytes, minPartitionBytes);
         const atBound = rawSize > bounds.maxSizeBytes && size === bounds.maxSizeBytes;
         const note = atContentFloor ? ' — at content floor' : atBound ? ' — at bound' : '';
-        dragTooltip.textContent = `${part.label}: ${formatBytes(size)} (${formatByteDelta(delta)})${note}`;
+        dragTooltip.textContent = revealBidiControls(
+          `${part.label}: ${formatBytes(size)} (${formatByteDelta(delta)})${note}`,
+        );
         positionOverlay(dragTooltip, clientX, clientY, 12, -28);
       };
 
@@ -1041,10 +1365,12 @@ export function renderDiskPartitionPlanner(
         win.removeEventListener('pointermove', onMove as EventListener);
         win.removeEventListener('pointerup', onUp as EventListener);
         win.removeEventListener('pointercancel', onCancel as EventListener);
+        win.removeEventListener('keydown', onKeyDown as EventListener);
         partEl.classList.remove('is-resizing');
         dragTooltip.hidden = true;
         if (activeDragCleanup === cleanup) {
           activeDragCleanup = null;
+          activeDragPointerId = null;
         }
       };
 
@@ -1095,10 +1421,21 @@ export function renderDiskPartitionPlanner(
         render();
       };
 
+      const onKeyDown = (keyEvent: KeyboardEvent): void => {
+        if (keyEvent.key !== 'Escape') {
+          return;
+        }
+        keyEvent.preventDefault();
+        cleanup();
+        render();
+      };
+
       activeDragCleanup = cleanup;
+      activeDragPointerId = pointerId;
       win.addEventListener('pointermove', onMove as EventListener);
       win.addEventListener('pointerup', onUp as EventListener);
       win.addEventListener('pointercancel', onCancel as EventListener);
+      win.addEventListener('keydown', onKeyDown as EventListener);
     });
 
     return handle;
@@ -1119,18 +1456,21 @@ export function renderDiskPartitionPlanner(
     const actions = el(doc, 'div', 'as-dp-actions');
     const undoBtn = makeButton(doc, 'Undo', 'as-dp-btn', {
       icon: 'undo',
+      action: 'undo',
       disabled: readOnly || undoStack.length === 0,
       ariaLabel: 'Undo last operation',
       onClick: () => undo(),
     });
     const redoBtn = makeButton(doc, 'Redo', 'as-dp-btn', {
       icon: 'repeat',
+      action: 'redo',
       disabled: readOnly || redoStack.length === 0,
       ariaLabel: 'Redo operation',
       onClick: () => redo(),
     });
     const resetBtn = makeButton(doc, 'Reset', 'as-dp-btn', {
       icon: 'refresh',
+      action: 'reset',
       disabled: readOnly || (operations.length === 0 && undoStack.length === 0),
       ariaLabel: 'Reset all planned changes',
       onClick: () => reset(),
@@ -1141,6 +1481,7 @@ export function renderDiskPartitionPlanner(
       'as-dp-btn as-dp-btn-accent',
       {
         icon: 'copy',
+        action: 'copy',
         ariaLabel: 'Copy non-destructive JSON plan',
         onClick: () => exportPlan(),
       },
@@ -1187,9 +1528,11 @@ export function renderDiskPartitionPlanner(
     if (destroyed) {
       return;
     }
+    const focusKey = captureFocusKey();
     renderNodes();
     renderValidation();
     renderFooter();
+    restoreFocusKey(focusKey);
   }
 
   render();

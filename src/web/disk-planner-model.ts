@@ -435,26 +435,31 @@ export function computeResizeBounds(
   if (edge === 'right') {
     const next = sorted[idx + 1];
     const maxEnd = next ? next.startBytes : disk.sizeBytes;
-    const minEnd = start + hardFloor;
-    const maxSize = Math.max(hardFloor, maxEnd - start);
+    const available = Math.max(0, maxEnd - start);
+    const maxSize = available;
+    // Never force growth on a partition already smaller than minPartitionBytes,
+    // and never let minSizeBytes exceed available space up to the neighbour.
+    const minSize = Math.min(maxSize, Math.max(part.usedBytes, Math.min(hardFloor, part.sizeBytes)));
     return {
       edge: 'right',
-      minSizeBytes: hardFloor,
+      minSizeBytes: minSize,
       maxSizeBytes: maxSize,
       minStartBytes: start,
       maxStartBytes: start,
-      minEndBytes: Math.min(minEnd, maxEnd),
+      minEndBytes: start + minSize,
       maxEndBytes: maxEnd,
     };
   }
 
   const prev = sorted[idx - 1];
   const minStart = prev ? prev.startBytes + prev.sizeBytes : 0;
-  const maxSize = Math.max(hardFloor, end - minStart);
-  const maxStart = Math.max(minStart, end - hardFloor);
+  const available = Math.max(0, end - minStart);
+  const maxSize = available;
+  const minSize = Math.min(maxSize, Math.min(Math.max(part.usedBytes, Math.min(hardFloor, part.sizeBytes)), maxSize));
+  const maxStart = Math.max(minStart, end - minSize);
   return {
     edge: 'left',
-    minSizeBytes: hardFloor,
+    minSizeBytes: minSize,
     maxSizeBytes: maxSize,
     minStartBytes: minStart,
     maxStartBytes: maxStart,
@@ -469,7 +474,13 @@ export function clampResizeSize(
   requestedSizeBytes: number,
   alignBytes = DEFAULT_ALIGN_BYTES,
 ): number {
+  if (!Number.isFinite(requestedSizeBytes)) {
+    return bounds.minSizeBytes <= bounds.maxSizeBytes ? bounds.minSizeBytes : bounds.maxSizeBytes;
+  }
   const snapped = snapBytes(requestedSizeBytes, alignBytes);
+  if (bounds.minSizeBytes > bounds.maxSizeBytes) {
+    return bounds.maxSizeBytes;
+  }
   if (snapped < bounds.minSizeBytes) {
     return bounds.minSizeBytes;
   }
@@ -526,6 +537,17 @@ export function applyResize(
       ok: false,
       snapshot,
       validation: failValidation('not_found', `Unable to compute bounds for "${partition.label}".`),
+    };
+  }
+
+  if (!Number.isFinite(request.newSizeBytes)) {
+    return {
+      ok: false,
+      snapshot,
+      validation: failValidation(
+        'below_min_size',
+        `Invalid target size for "${partition.label}".`,
+      ),
     };
   }
 
@@ -696,6 +718,17 @@ export function applyMove(
     };
   }
 
+  if (request.targetStartBytes !== undefined && !Number.isFinite(request.targetStartBytes)) {
+    return {
+      ok: false,
+      snapshot,
+      validation: failValidation(
+        'insufficient_space',
+        `Invalid target offset on ${dstDisk.device}.`,
+      ),
+    };
+  }
+
   const align = request.alignBytes ?? DEFAULT_ALIGN_BYTES;
   const targetSegments = computeDiskSegments(
     dstDisk,
@@ -704,34 +737,49 @@ export function applyMove(
   );
   const gaps = targetSegments.filter((s): s is UnallocatedGap => s.kind === 'unallocated');
 
+  const clampStartInGap = (gap: UnallocatedGap, requestedStart?: number): number => {
+    const maxStart = gap.endBytes - partition.sizeBytes;
+    if (requestedStart === undefined) {
+      return gap.startBytes;
+    }
+    const raw = Math.max(gap.startBytes, Math.min(requestedStart, maxStart));
+    const snapped = snapBytes(raw, align);
+    return Math.max(gap.startBytes, Math.min(snapped, maxStart));
+  };
+
   let chosenStart: number | null = null;
 
   if (request.targetGapId !== undefined) {
-    const gap = gaps.find((g) => g.id === request.targetGapId);
-    if (!gap) {
-      // Fallback: when moving on the same disk, excluding self may merge adjacent gaps into a new ID.
-      const fallback = gaps.find(
-        (g) => g.sizeBytes >= partition.sizeBytes && request.targetGapId!.includes(`${g.diskId}:gap:`),
+    let gap = gaps.find((g) => g.id === request.targetGapId);
+    let origGap: UnallocatedGap | undefined;
+    if (!gap && !isCrossDisk) {
+      // Excluding the dragged partition merges adjacent gaps into a new ID.
+      // Match by the original gap's byte range (or requested targetStartBytes), never by first-fit.
+      const originalGaps = computeDiskSegments(dstDisk, dstNode.id).filter(
+        (s): s is UnallocatedGap => s.kind === 'unallocated',
       );
-      if (fallback && request.targetStartBytes !== undefined) {
-        const clampedStart = Math.max(
-          fallback.startBytes,
-          Math.min(request.targetStartBytes, fallback.endBytes - partition.sizeBytes),
+      origGap = originalGaps.find((g) => g.id === request.targetGapId);
+      if (origGap) {
+        gap =
+          gaps.find((g) => g.startBytes <= origGap!.startBytes && g.endBytes >= origGap!.endBytes) ??
+          gaps.find(
+            (g) => Math.min(g.endBytes, origGap!.endBytes) > Math.max(g.startBytes, origGap!.startBytes),
+          );
+      } else if (request.targetStartBytes !== undefined) {
+        gap = gaps.find(
+          (g) => request.targetStartBytes! >= g.startBytes && request.targetStartBytes! <= g.endBytes,
         );
-        chosenStart = Math.max(
-          fallback.startBytes,
-          Math.min(snapBytes(clampedStart, align), fallback.endBytes - partition.sizeBytes),
-        );
-      } else {
-        return {
-          ok: false,
-          snapshot,
-          validation: failValidation(
-            'not_found',
-            `Target unallocated gap on ${dstDisk.device} is no longer available.`,
-          ),
-        };
       }
+    }
+    if (!gap) {
+      return {
+        ok: false,
+        snapshot,
+        validation: failValidation(
+          'not_found',
+          `Target unallocated gap on ${dstDisk.device} is no longer available.`,
+        ),
+      };
     } else if (gap.sizeBytes < partition.sizeBytes) {
       return {
         ok: false,
@@ -741,6 +789,11 @@ export function applyMove(
           `Insufficient space in gap on ${dstDisk.device}: need ${formatBytes(partition.sizeBytes)}, available ${formatBytes(gap.sizeBytes)}.`,
         ),
       };
+    } else if (request.targetStartBytes !== undefined) {
+      chosenStart = clampStartInGap(gap, request.targetStartBytes);
+    } else if (origGap && origGap.startBytes >= partition.startBytes + partition.sizeBytes) {
+      // Adjacent gap to the right: slide to the end of the merged gap.
+      chosenStart = gap.endBytes - partition.sizeBytes;
     } else {
       chosenStart = gap.startBytes;
     }
@@ -759,9 +812,7 @@ export function applyMove(
         ),
       };
     }
-    const raw = Math.max(gap.startBytes, Math.min(request.targetStartBytes, gap.endBytes - partition.sizeBytes));
-    const snapped = snapBytes(raw, align);
-    chosenStart = Math.max(gap.startBytes, Math.min(snapped, gap.endBytes - partition.sizeBytes));
+    chosenStart = clampStartInGap(gap, request.targetStartBytes);
   } else {
     // First-fit gap search
     const firstFit = gaps.find((g) => g.sizeBytes >= partition.sizeBytes);

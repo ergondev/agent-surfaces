@@ -223,7 +223,12 @@ container.appendChild(planner.element);`;
 
 export function diskPlannerPage(): Page {
   let handle: DiskPlannerHandle | null = null;
+  let mountedEl: HTMLElement | null = null;
   let lastOpCount = 0;
+  let lastPreset = '';
+  let lastShowUsed = true;
+  let lastAllowCross = true;
+  let lastReadOnly = false;
 
   const getPreset = (ctx: Ctx): string => {
     const raw = ctx.view.props['preset'];
@@ -267,27 +272,61 @@ export function diskPlannerPage(): Page {
     },
     measured: () =>
       h('span', { class: 'on-canvas' }, `${lastOpCount} pending ${lastOpCount === 1 ? 'operation' : 'operations'}`),
-    stage(ctx) {
-      const mount = h('div', { 'data-own': 'disk-planner-mount', style: 'width: 100%; min-width: 0;' });
-      if (handle) {
-        handle.destroy();
-      }
-      const presetKey = getPreset(ctx);
-      const snapshot = PRESETS[presetKey] ?? PRESETS['cluster']!;
-      handle = renderDiskPartitionPlanner(snapshot, {
-        showUsedOverlay: getShowUsed(ctx),
-        allowCrossNode: getAllowCross(ctx),
-        readOnly: getReadOnly(ctx),
-        alignBytes: 1 * MIB,
-        onChange: (state) => {
-          lastOpCount = state.operations.length;
-        },
-        onExportPlan: (plan) => {
-          ctx.copy(JSON.stringify(plan, null, 2), 'disk plan JSON');
-        },
+    stage() {
+      return h('div', {
+        'data-own': 'disk-planner-mount',
+        'data-k': 'disk-planner-mount',
+        style: 'width: 100%; min-width: 0;',
       });
-      mount.appendChild(handle.element);
-      return mount;
+    },
+    after(stage, next) {
+      const mount = stage.matches('[data-own="disk-planner-mount"]')
+        ? stage
+        : stage.querySelector<HTMLElement>('[data-own="disk-planner-mount"]');
+      if (!mount) return;
+      const presetKey = getPreset(next);
+      const showUsed = getShowUsed(next);
+      const allowCross = getAllowCross(next);
+      const readOnly = getReadOnly(next);
+      const snapshot = PRESETS[presetKey] ?? PRESETS['cluster']!;
+
+      if (!handle || mount !== mountedEl) {
+        handle?.destroy();
+        mountedEl = mount;
+        lastPreset = presetKey;
+        lastShowUsed = showUsed;
+        lastAllowCross = allowCross;
+        lastReadOnly = readOnly;
+        lastOpCount = 0;
+        handle = renderDiskPartitionPlanner(snapshot, {
+          showUsedOverlay: showUsed,
+          allowCrossNode: allowCross,
+          readOnly,
+          alignBytes: 1 * MIB,
+          onChange: (state) => {
+            lastOpCount = state.operations.length;
+          },
+          onExportPlan: (plan) => {
+            next.copy(JSON.stringify(plan, null, 2), 'disk plan JSON');
+          },
+        });
+        mount.replaceChildren(handle.element);
+      } else if (
+        presetKey !== lastPreset ||
+        showUsed !== lastShowUsed ||
+        allowCross !== lastAllowCross ||
+        readOnly !== lastReadOnly
+      ) {
+        lastPreset = presetKey;
+        lastShowUsed = showUsed;
+        lastAllowCross = allowCross;
+        lastReadOnly = readOnly;
+        handle.update(snapshot, {
+          showUsedOverlay: showUsed,
+          allowCrossNode: allowCross,
+          readOnly,
+        });
+      }
     },
     snippets: (ctx) => [
       { title: 'Use it from the package', language: 'ts', text: USAGE_CODE },
@@ -300,6 +339,7 @@ export function diskPlannerPage(): Page {
     close() {
       handle?.destroy();
       handle = null;
+      mountedEl = null;
     },
   };
 }

@@ -474,17 +474,19 @@ describe('disk-planner DOM component', () => {
     const handle = renderDiskPartitionPlanner(makeFixture(), { onExportPlan });
     document.body.appendChild(handle.element);
 
-    // Select p-root
-    const rootEl = handle.element.querySelector<HTMLElement>('[data-partition-id="p-root"]')!;
-    rootEl.click();
+    // Select p-root via its focusable body button (sibling of resize handles inside role="group")
+    const rootBody = handle.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    rootBody.click();
     expect(handle.getState().selectedPartitionId).toBe('p-root');
-    const updatedRootEl = handle.element.querySelector<HTMLElement>('[data-partition-id="p-root"]')!;
-    expect(updatedRootEl.getAttribute('aria-pressed')).toBe('true');
+    const updatedRootBody = handle.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    expect(updatedRootBody.getAttribute('aria-pressed')).toBe('true');
 
     // Resize p-root right edge via ArrowRight on handle (+1 GiB)
     const rightHandle = handle.element.querySelector<HTMLElement>(
       '.as-dp-handle-right[data-partition-id="p-root"]',
     )!;
+    expect(rightHandle.parentElement?.getAttribute('role')).toBe('group');
+    expect(rightHandle.getAttribute('aria-valuetext')).toBe('100 GiB');
     rightHandle.focus();
     rightHandle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
 
@@ -551,5 +553,342 @@ describe('disk-planner DOM component', () => {
     expect(section).toContain('cursor: ew-resize');
     expect(section).toContain('touch-action: none');
     expect(section).toContain('min-width: 8px');
+    expect(section).toContain('.as-dp [hidden]');
+    expect(section).toContain('display: none !important');
+  });
+});
+
+describe('disk-planner PR #38 regression tests', () => {
+  it('places same-disk drop by target byte range instead of first-fit when gap IDs merge', () => {
+    const snap: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 800 * GIB,
+              partitions: [
+                { id: 'A', label: 'A', fsType: 'ext4', startBytes: 200 * GIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+                { id: 'B', label: 'B', fsType: 'ext4', startBytes: 500 * GIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const gaps = computeDiskSegments(snap.nodes[0]!.disks[0]!, 'n').filter((g) => g.kind === 'unallocated');
+    const lastGap = gaps[gaps.length - 1]!;
+    const r = applyMove(snap, {
+      partitionId: 'B',
+      targetNodeId: 'n',
+      targetDiskId: 'd',
+      targetGapId: lastGap.id,
+      targetStartBytes: 700 * GIB,
+    });
+    expect(r.ok).toBe(true);
+    const movedB = r.snapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'B')!;
+    expect(movedB.startBytes).toBe(700 * GIB);
+
+    // Non-adjacent gap with explicit targetStartBytes honors requested offset
+    const r2 = applyMove(snap, {
+      partitionId: 'A',
+      targetNodeId: 'n',
+      targetDiskId: 'd',
+      targetGapId: lastGap.id,
+      targetStartBytes: 700 * GIB,
+    });
+    expect(r2.ok).toBe(true);
+    const movedA = r2.snapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'A')!;
+    expect(movedA.startBytes).toBe(700 * GIB);
+  });
+
+  it('allows sliding a partition into a smaller adjacent gap on the same disk', () => {
+    const snap: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 800 * GIB,
+              partitions: [
+                { id: 'A', label: 'A', fsType: 'ext4', startBytes: 0, sizeBytes: 100 * GIB, usedBytes: 0 },
+                { id: 'B', label: 'B', fsType: 'ext4', startBytes: 150 * GIB, sizeBytes: 650 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const gap = computeDiskSegments(snap.nodes[0]!.disks[0]!, 'n').find((g) => g.kind === 'unallocated')!;
+    const r = applyMove(snap, {
+      partitionId: 'A',
+      targetNodeId: 'n',
+      targetDiskId: 'd',
+      targetGapId: gap.id,
+    });
+    expect(r.ok).toBe(true);
+    expect(r.snapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'A')!.startBytes).toBe(50 * GIB);
+  });
+
+  it('never overlaps neighbour or forces growth on a 16 MiB partition (left and right edges)', () => {
+    const snap: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 800 * GIB,
+              partitions: [
+                { id: 'msr', label: 'msr', fsType: 'raw', startBytes: 0, sizeBytes: 16 * MIB, usedBytes: 0 },
+                { id: 'root', label: 'root', fsType: 'ext4', startBytes: 16 * MIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const disk = snap.nodes[0]!.disks[0]!;
+    const rightBounds = computeResizeBounds(disk, 'msr', 'right')!;
+    expect(rightBounds.maxSizeBytes).toBe(16 * MIB);
+    expect(rightBounds.minSizeBytes).toBe(16 * MIB);
+
+    // Zero-distance pointermove on DOM handle must not grow msr over root
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+    const hd = h.element.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="msr"]')!;
+    hd.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, pointerId: 1, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10, pointerId: 1 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 10, clientY: 10, pointerId: 1 }));
+    expect(h.getState().operations).toHaveLength(0);
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions[0]!.sizeBytes).toBe(16 * MIB);
+    h.destroy();
+
+    // Left edge on a 16 MiB partition with free space on the left must not force growth to 64 MiB
+    const snapLeft: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 800 * GIB,
+              partitions: [
+                { id: 'bios', label: 'bios', fsType: 'raw', startBytes: 100 * MIB, sizeBytes: 16 * MIB, usedBytes: 0 },
+                { id: 'root', label: 'root', fsType: 'ext4', startBytes: 116 * MIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const leftBounds = computeResizeBounds(snapLeft.nodes[0]!.disks[0]!, 'bios', 'left')!;
+    expect(leftBounds.minSizeBytes).toBe(16 * MIB);
+    expect(leftBounds.maxSizeBytes).toBe(116 * MIB);
+    const resLeft = applyResize(snapLeft, { partitionId: 'bios', edge: 'left', newSizeBytes: 16 * MIB });
+    expect(resLeft.ok).toBe(false);
+    expect(resLeft.validation.code).toBe('no_change');
+  });
+
+  it('supports keyboard sliding and cross-gap moving while preserving focus', () => {
+    const snap = makeFixture();
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const dataBody = h.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-data"]')!;
+    dataBody.focus();
+    dataBody.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(document.activeElement?.getAttribute('data-partition-id')).toBe('p-data');
+
+    // Slide p-data right by +1 GiB with ArrowRight
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(h.getState().operations).toHaveLength(1);
+    expect(h.getState().operations[0]!.type).toBe('move');
+    expect(h.getState().operations[0]!.after.startBytes).toBe(151 * GIB);
+    expect(document.activeElement?.getAttribute('data-partition-id')).toBe('p-data');
+
+    // Slide larger step with Shift+ArrowRight (+5 GiB)
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    expect(h.getState().operations[1]!.after.startBytes).toBe(156 * GIB);
+
+    // Jump to another valid gap across disks with ]
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true }));
+    expect(h.getState().operations.length).toBeGreaterThanOrEqual(3);
+    expect(document.activeElement?.getAttribute('data-partition-id')).toBe('p-data');
+
+    // Undo / Redo / Reset / Copy focus preservation
+    const undoBtn = h.element.querySelector<HTMLElement>('[data-dp-action="undo"]')!;
+    undoBtn.focus();
+    undoBtn.click();
+    expect(h.element.contains(document.activeElement)).toBe(true);
+
+    const copyBtn = h.element.querySelector<HTMLElement>('[data-dp-action="copy"]')!;
+    copyBtn.focus();
+    copyBtn.click();
+    expect(document.activeElement?.getAttribute('data-dp-action')).toBe('copy');
+
+    h.destroy();
+  });
+
+  it('escapes hostile partition IDs, blocks prototype keys, sanitizes bidi, and rejects NaN', () => {
+    const hostileId = 'a"b';
+    const snap: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 500 * GIB,
+              partitions: [
+                { id: hostileId, label: 'x\u202Egpj', fsType: 'constructor', startBytes: 0, sizeBytes: 100 * GIB, usedBytes: 10 * GIB },
+                { id: 'b', label: 'B', fsType: 'ext4', startBytes: 100 * GIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+    const partEl = h.element.querySelector<HTMLElement>('.as-dp-part')!;
+    expect(partEl.className).not.toContain('native code');
+    expect(partEl.className).toContain('as-dp-fs-ext4');
+    expect(partEl.getAttribute('aria-label')).toContain('[U+202E]');
+
+    // Keyboard action on hostile ID must not throw
+    const bodyBtn = h.element.querySelector<HTMLElement>('.as-dp-part-body')!;
+    bodyBtn.focus();
+    expect(() => bodyBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))).not.toThrow();
+
+    // NaN strict resize and NaN move rejected
+    const nanResize = applyResize(snap, { partitionId: hostileId, edge: 'right', newSizeBytes: Number.NaN, clamp: false });
+    expect(nanResize.ok).toBe(false);
+    const nanMove = applyMove(snap, { partitionId: hostileId, targetNodeId: 'n', targetDiskId: 'd', targetStartBytes: Number.NaN });
+    expect(nanMove.ok).toBe(false);
+
+    h.destroy();
+  });
+
+  it('aborts active drag on undo/reset/update/Escape and ignores secondary pointers', () => {
+    const snap = makeFixture();
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+
+    const hd = h.element.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="p-root"]')!;
+    hd.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10, pointerId: 1, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 30, clientY: 10, pointerId: 1 }));
+
+    // Secondary pointer must be ignored
+    const otherPart = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-data"]')!;
+    otherPart.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 10, pointerId: 2, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 20, clientY: 10, pointerId: 2 }));
+
+    // Undo during drag must cancel it so releasing pointer 1 does not commit stale state
+    expect(h.undo()).toBe(true);
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 30, clientY: 10, pointerId: 1 }));
+    expect(h.getState().operations).toHaveLength(0);
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(100 * GIB);
+
+    // Drag body then cancel with pointercancel reconciles selection in DOM
+    const dataBody = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-data"]')!;
+    dataBody.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10, pointerId: 3, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 10, pointerId: 3 }));
+    window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, clientX: 80, clientY: 10, pointerId: 3 }));
+    expect(h.element.querySelector('.as-dp-part.is-selected')?.getAttribute('data-partition-id')).toBe('p-data');
+
+    h.destroy();
+  });
+
+  it('only shows Copied after clipboard writeText resolves', async () => {
+    const origClipboard = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
+    let resolveWrite!: () => void;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          resolveWrite = res;
+        }),
+    );
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const h = renderDiskPartitionPlanner(makeFixture());
+      document.body.replaceChildren(h.element);
+      h.exportPlan();
+      expect(h.element.querySelector('.as-dp-btn-accent')?.textContent).toBe('Copy JSON');
+      resolveWrite();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.element.querySelector('.as-dp-btn-accent')?.textContent).toContain('Copied');
+      h.destroy();
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(window.navigator, 'clipboard', origClipboard);
+      } else {
+        Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: undefined });
+      }
+    }
+  });
+
+  it('keeps catalogue disk-planner page mounted and populated across morph redraws', async () => {
+    const { morph } = await import('../catalogue/src/dom.js');
+    const { diskPlannerPage } = await import('../catalogue/src/pages/disk-planner.js');
+
+    const page = diskPlannerPage();
+    const makeCtx = (props: Record<string, string>) => ({
+      view: { path: 'surfaces/disk-planner', props, theme: 'system', density: 'comfortable', font: 'system' },
+      set: () => {},
+      copy: () => {},
+      announce: () => {},
+      go: () => {},
+    });
+
+    const ctx1 = makeCtx({ preset: 'cluster' }) as any;
+    const stageEl = page.stage(ctx1) as HTMLElement;
+    document.body.replaceChildren(stageEl);
+    page.after?.(stageEl, ctx1);
+    expect(stageEl.querySelectorAll('fieldset.as-dp-node').length).toBe(3);
+
+    // Simulate catalogue redraw using morph() with a fresh stage() element
+    const ctx2 = makeCtx({ preset: 'single', readOnly: 'true' }) as any;
+    const nextStageEl = page.stage(ctx2) as HTMLElement;
+    morph(stageEl, nextStageEl);
+    page.after?.(stageEl, ctx2);
+    expect(stageEl.querySelectorAll('fieldset.as-dp-node').length).toBe(1);
+    expect(stageEl.querySelectorAll('.as-dp-handle').length).toBe(0);
+
+    page.close?.();
   });
 });
