@@ -316,14 +316,59 @@ describe('the first page and the list of pages', () => {
     expect(pages[0]).toMatchObject({ path: HOME, title: 'Workspace' });
   });
 
-  it('puts the live surfaces first, then the foundations, and the primitives as one closed line at the end', () => {
-    const [live, foundations, reference, ...rest] = at(HOME);
+  it('puts the live surfaces first, then the rich transcript components, then the foundations, and the primitives as one closed line at the end', () => {
+    const [live, transcript, foundations, reference, ...rest] = at(HOME);
     expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Rich transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable text & Markdown', 'Visual directions']);
+    expect(transcript).toMatchObject({ id: 'transcript', title: 'Rich transcript components', open: null, count: 10 });
+    expect(names(transcript)).toEqual([
+      'Thinking status',
+      'Tool call trace',
+      'Delegation run',
+      'Run plan',
+      'Context & usage meter',
+      'Citations & sources',
+      'Release / CI pipeline',
+      'Batch triage & findings',
+      'Diff & review block',
+      'Structured error',
+    ]);
     expect(names(foundations)).toEqual(['Colour and contrast', 'Typography', 'Space, radius and motion', 'Surface and quiet rules']);
     expect(reference).toEqual({ id: 'reference', title: 'Reference: Primitives', open: false, count: 29, groups: [] });
     expect(rest).toEqual([]);
-    // The two parts above it are always open, so they need no switch.
-    expect([live?.open, foundations?.open]).toEqual([null, null]);
+    // The three parts above it are always open, so they need no switch.
+    expect([live?.open, transcript?.open, foundations?.open]).toEqual([null, null, null]);
+  });
+
+  it('gives every split rich transcript page its own controls, rules, and snippet', () => {
+    const expectedPaths = [
+      'transcript/thinking',
+      'transcript/tool-calls',
+      'transcript/delegation',
+      'transcript/run-plan',
+      'transcript/usage-meter',
+      'transcript/citations',
+      'transcript/release-pipeline',
+      'transcript/batch-triage',
+      'transcript/diff-review',
+      'transcript/structured-error',
+    ];
+    const solo = pages.filter((page) => page.area === 'transcript');
+    expect(solo.map((page) => page.path)).toEqual(expectedPaths);
+    const dummyCtx = {
+      view: parseView('/base/transcript/thinking', '', '/base/', { paths: new Map(), skins: new Set(['agnostic']), home: HOME, skin: 'agnostic', mode: 'dark' }),
+      tokens: {},
+      skin: AGNOSTIC,
+      go: () => undefined,
+      href: (p: string) => p,
+      redraw: () => undefined,
+      copy: () => undefined,
+    };
+    for (const page of solo) {
+      expect(page.group, page.path).toBe('Rich transcript');
+      expect(Object.keys(page.controls ?? {}).length, page.path).toBeGreaterThan(0);
+      expect(page.rules?.length ?? 0, page.path).toBeGreaterThan(0);
+      expect(page.snippets?.(dummyCtx).length ?? 0, page.path).toBeGreaterThan(0);
+    }
   });
 
   it('opens the reference for a person who presses it, who searches, or who reads one of its pages', () => {
@@ -342,7 +387,7 @@ describe('the first page and the list of pages', () => {
 
   it('finds a page by any of its words, and opens the best one', () => {
     expect(findPages(pages, '')).toHaveLength(pages.length);
-    expect(findPages(pages, '  TRIAGE  transcript ').map((page) => page.path)).toEqual(['surfaces/triage-list']);
+    expect(findPages(pages, '  TRIAGE  transcript ').map((page) => page.path)).toEqual(['surfaces/triage-list', 'transcript/batch-triage']);
     expect(findPages(pages, 'no such page')).toEqual([]);
     for (const [query, path] of [['work', 'workspace'], ['draft', 'surfaces/editable-text'], ['approval', 'surfaces/approval'], ['slider', 'primitives/slider'], ['colour', 'foundations/colour']] as const) expect(bestMatch(pages, query)?.path, query).toBe(path);
     expect(bestMatch(pages, '')).toBeUndefined();

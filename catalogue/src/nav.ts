@@ -7,6 +7,7 @@ type Entry = Pick<Page, 'path' | 'title' | 'area' | 'group' | 'summary'>;
 /** `closed`: only its title is visible, until a person opens it, searches in it or reads one of its pages. */
 export const AREAS: Readonly<Record<Area, { readonly title: string; readonly closed?: true }>> = {
   live: { title: 'Agent UI and live surfaces' },
+  transcript: { title: 'Rich transcript components' },
   foundations: { title: 'Foundations' },
   reference: { title: 'Reference: Primitives', closed: true },
 };

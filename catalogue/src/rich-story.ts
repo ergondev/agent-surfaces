@@ -335,3 +335,255 @@ export const BATCH_TRIAGE: BatchTriageSummary = {
     },
   ],
 };
+
+// ---------------------------------------------------------------- pure fixture builders for individual component pages
+
+export type ThinkingMode = 'live' | 'done';
+export function thinkingFixture(time: number, mode: ThinkingMode, showThoughts: boolean): ThinkingStatus {
+  const base = thinkingAt(mode === 'done' ? THINKS : time);
+  if (showThoughts) return base;
+  const { thoughts: _thoughts, ...plain } = base;
+  return plain;
+}
+
+export type ToolCallScenario = 'live' | 'awaiting_approval' | 'mixed_history' | 'all_passed';
+export function toolCallFixture(time: number, scenario: ToolCallScenario): ToolCallTrace {
+  switch (scenario) {
+    case 'awaiting_approval':
+      return { ...WAITING_TRACE, calls: WAITING_TRACE.calls.map((call) => ({ ...call })) };
+    case 'mixed_history':
+      return { ...MIXED_TRACE, calls: MIXED_TRACE.calls.map((call) => ({ ...call })) };
+    case 'all_passed':
+      return {
+        id: 'all-passed',
+        live: false,
+        calls: STEPS.map(({ takes, ...call }) => ({ ...call, state: 'succeeded', durationMs: takes })),
+      };
+    case 'live':
+      return traceAt(time);
+  }
+}
+
+export function delegationFixture(showHandoffs: boolean, includeWaiting: boolean): DelegationRun {
+  const agents = includeWaiting
+    ? DELEGATION.agents.map((agent) => ({ ...agent, spans: agent.spans.map((span) => ({ ...span })) }))
+    : DELEGATION.agents
+        .filter((agent) => agent.state !== 'waiting')
+        .map((agent) => ({ ...agent, spans: agent.spans.map((span) => ({ ...span })) }));
+  const ids = new Set(agents.map((agent) => agent.id));
+  const handoffs = showHandoffs
+    ? (DELEGATION.handoffs ?? []).filter((h) => ids.has(h.fromAgentId) && ids.has(h.toAgentId)).map((h) => ({ ...h }))
+    : [];
+  return {
+    id: DELEGATION.id,
+    title: DELEGATION.title,
+    ...(DELEGATION.plan ? { plan: DELEGATION.plan } : {}),
+    ...(DELEGATION.totalMs !== undefined ? { totalMs: DELEGATION.totalMs } : {}),
+    ...(DELEGATION.playheadMs !== undefined ? { playheadMs: DELEGATION.playheadMs } : {}),
+    agents,
+    handoffs,
+  };
+}
+
+export type RunPlanScenario = 'in_progress' | 'gate_waiting' | 'all_done' | 'failed_step';
+export function runPlanFixture(scenario: RunPlanScenario): RunPlan {
+  switch (scenario) {
+    case 'in_progress':
+      return {
+        id: 'plan-in-progress',
+        title: 'Rollout plan',
+        steps: [
+          { id: 's1', label: 'Inspect queue', detail: 'Read upload and retry modules.', state: 'done', durationMs: 1400 },
+          { id: 's2', label: 'Patch client', detail: 'Persist last good part number.', state: 'done', durationMs: 2800 },
+          { id: 's3', label: 'Verify tests', detail: 'Running integration suite.', state: 'active', durationMs: 3600 },
+          { id: 's4', label: 'Publish summary', detail: 'Waiting for test completion.', state: 'pending' },
+        ],
+      };
+    case 'all_done':
+      return {
+        id: 'plan-all-done',
+        title: 'Rollout plan',
+        steps: [
+          { id: 's1', label: 'Inspect queue', detail: 'Read upload and retry modules.', state: 'done', durationMs: 1400 },
+          { id: 's2', label: 'Patch client', detail: 'Persist last good part number.', state: 'done', durationMs: 2800 },
+          { id: 's3', label: 'Verify tests', detail: 'All 12 integration checks passed.', state: 'done', durationMs: 4100 },
+          { id: 's4', label: 'Publish summary', detail: 'Release notes updated.', state: 'done', durationMs: 900 },
+        ],
+      };
+    case 'failed_step':
+      return {
+        id: 'plan-failed',
+        title: 'Rollout plan',
+        steps: [
+          { id: 's1', label: 'Inspect queue', detail: 'Read upload and retry modules.', state: 'done', durationMs: 1400 },
+          { id: 's2', label: 'Patch client', detail: 'Persist last good part number.', state: 'done', durationMs: 2800 },
+          { id: 's3', label: 'Verify tests', detail: 'Integration storage refused port 9400.', state: 'failed', durationMs: 2100 },
+          { id: 's4', label: 'Promote release', detail: 'Skipped after test failure.', state: 'skipped', isGate: true },
+        ],
+      };
+    case 'gate_waiting':
+      return { ...RUN_PLAN, steps: RUN_PLAN.steps.map((step) => ({ ...step })) };
+  }
+}
+
+export type UsageLevel = 'normal' | 'near_compaction' | 'over_limit';
+export function usageFixture(level: UsageLevel, showCost: boolean, showBreakdown: boolean): UsageMeter {
+  const factor = level === 'near_compaction' ? 1.24 : level === 'over_limit' ? 1.65 : 1;
+  const baseSegments = USAGE.segments.map((seg) => {
+    const tokens = Math.round(seg.tokens * factor);
+    const costUsd = showCost && seg.costUsd !== undefined ? Number((seg.costUsd * factor).toFixed(2)) : undefined;
+    return {
+      id: seg.id,
+      label: seg.label,
+      tokens,
+      ...(seg.slot !== undefined ? { slot: seg.slot } : {}),
+      ...(costUsd !== undefined ? { costUsd } : {}),
+    };
+  });
+  const totalUsed = baseSegments.reduce((sum, s) => sum + s.tokens, 0);
+  const segments = showBreakdown
+    ? baseSegments
+    : [{ id: 'total', label: 'Combined context', tokens: totalUsed, slot: 1, ...(showCost ? { costUsd: Number(((USAGE.totalCostUsd ?? 0) * factor).toFixed(2)) } : {}) }];
+  return {
+    id: `usage-${level}-${showBreakdown ? 'parts' : 'single'}`,
+    label: USAGE.label ?? 'Context window',
+    limitTokens: USAGE.limitTokens,
+    ...(USAGE.compactAtTokens !== undefined ? { compactAtTokens: USAGE.compactAtTokens } : {}),
+    ...(USAGE.cachedTokens !== undefined ? { cachedTokens: USAGE.cachedTokens } : {}),
+    ...(showCost ? { totalCostUsd: Number(((USAGE.totalCostUsd ?? 0) * factor).toFixed(2)) } : {}),
+    segments,
+  };
+}
+
+export type CitationVariant = 'full' | 'minimal' | 'blocked_url';
+export function citationsFixture(variant: CitationVariant, showExtracted: boolean): CitationStrip {
+  const sources =
+    variant === 'minimal'
+      ? CITATIONS.sources.slice(0, 2).map(({ id, index, title, domain }) => ({ id, ...(index !== undefined ? { index } : {}), title, ...(domain ? { domain } : {}) }))
+      : variant === 'blocked_url'
+        ? CITATIONS.sources.map((src, i) => (i === 1 ? { ...src, url: 'javascript:alert(1)' } : { ...src }))
+        : CITATIONS.sources.map((src) => ({ ...src }));
+  return {
+    id: `cite-${variant}`,
+    maxVisible: variant === 'minimal' ? 2 : 3,
+    sources,
+    ...(showExtracted && CITATIONS.extractions ? { extractions: CITATIONS.extractions.map((e) => ({ ...e })) } : {}),
+  };
+}
+
+export type PipelineScenario = 'waiting_signoff' | 'all_passed' | 'failed_gate' | 'running';
+export function pipelineFixture(scenario: PipelineScenario): ReleasePipeline {
+  switch (scenario) {
+    case 'all_passed':
+      return {
+        id: 'pipeline-passed',
+        title: 'Release pipeline',
+        sha: '940c2ae',
+        gates: [
+          { id: 'g-tokens', name: 'Design tokens check', state: 'passed', durationMs: 6_200, sha: '940c2ae' },
+          { id: 'g-types', name: 'Typecheck', state: 'passed', durationMs: 11_400, sha: '940c2ae' },
+          { id: 'g-build', name: 'Package build', state: 'passed', durationMs: 18_300, sha: '940c2ae' },
+          { id: 'g-unit', name: 'Unit & DOM tests', state: 'passed', durationMs: 22_100, sha: '940c2ae' },
+          { id: 'g-prod', name: 'Production rollout gate', state: 'passed', durationMs: 9_800, sha: '940c2ae' },
+        ],
+      };
+    case 'failed_gate':
+      return {
+        id: 'pipeline-failed',
+        title: 'Release pipeline',
+        sha: '940c2ae',
+        gates: [
+          { id: 'g-tokens', name: 'Design tokens check', state: 'passed', durationMs: 6_200, sha: '940c2ae' },
+          { id: 'g-types', name: 'Typecheck', state: 'passed', durationMs: 11_400, sha: '940c2ae' },
+          { id: 'g-build', name: 'Package build', state: 'passed', durationMs: 18_300, sha: '940c2ae' },
+          { id: 'g-unit', name: 'Unit & DOM tests', state: 'failed', durationMs: 14_700, sha: '940c2ae', note: '2 assertions failed in upload integration suite.' },
+          { id: 'g-prod', name: 'Production rollout gate', state: 'skipped', sha: '940c2ae' },
+        ],
+      };
+    case 'running':
+      return {
+        id: 'pipeline-running',
+        title: 'Release pipeline',
+        sha: '940c2ae',
+        gates: [
+          { id: 'g-tokens', name: 'Design tokens check', state: 'passed', durationMs: 6_200, sha: '940c2ae' },
+          { id: 'g-types', name: 'Typecheck', state: 'passed', durationMs: 11_400, sha: '940c2ae' },
+          { id: 'g-build', name: 'Package build', state: 'running', startedAt: Date.now() - 5_200, sha: '940c2ae' },
+          { id: 'g-unit', name: 'Unit & DOM tests', state: 'running', startedAt: Date.now() - 2_800, sha: '940c2ae' },
+        ],
+      };
+    case 'waiting_signoff':
+      return { ...RELEASE_PIPELINE, gates: RELEASE_PIPELINE.gates.map((gate) => ({ ...gate })) };
+  }
+}
+
+export type BatchTriageScenario = 'mixed' | 'critical_only' | 'empty_clean';
+export function batchTriageFixture(scenario: BatchTriageScenario): BatchTriageSummary {
+  switch (scenario) {
+    case 'critical_only': {
+      const findings = BATCH_TRIAGE.findings.filter((row) => row.severity === 'critical').map((row) => ({ ...row }));
+      return {
+        id: 'batch-critical',
+        title: 'Batch triage results',
+        tiles: [
+          { id: 't-total', label: 'Items scanned', value: '240', tone: 'neutral', hint: 'Across 4 sources' },
+          { id: 't-passed', label: 'Sorted cleanly', value: '239', tone: 'positive', hint: '99.6% resolved' },
+          { id: 't-crit', label: 'Critical failures', value: String(findings.length), tone: 'danger', hint: 'Needs owner review' },
+          { id: 't-warn', label: 'Warnings', value: '0', tone: 'neutral', hint: 'None active' },
+        ],
+        findings,
+      };
+    }
+    case 'empty_clean':
+      return {
+        id: 'batch-empty',
+        title: 'Batch triage results',
+        tiles: [
+          { id: 't-total', label: 'Items scanned', value: '240', tone: 'neutral', hint: 'Across 4 sources' },
+          { id: 't-passed', label: 'Sorted cleanly', value: '240', tone: 'positive', hint: '100% resolved' },
+          { id: 't-crit', label: 'Critical failures', value: '0', tone: 'neutral', hint: 'All clear' },
+          { id: 't-warn', label: 'Warnings', value: '0', tone: 'neutral', hint: 'All clear' },
+        ],
+        findings: [],
+      };
+    case 'mixed':
+      return {
+        ...BATCH_TRIAGE,
+        tiles: BATCH_TRIAGE.tiles.map((tile) => ({ ...tile })),
+        findings: BATCH_TRIAGE.findings.map((row) => ({ ...row })),
+      };
+  }
+}
+
+export type DiffFindingsFilter = 'all' | 'critical_only' | 'none';
+export function diffReviewFixture(filter: DiffFindingsFilter): DiffReview {
+  const { findings = [], ...plain } = REVIEW;
+  if (filter === 'none') return plain;
+  const selected = filter === 'critical_only' ? findings.filter((f) => f.severity === 'critical') : findings;
+  return { ...plain, findings: selected.map((f) => ({ ...f })) };
+}
+
+export type ErrorScenario = 'command_failed' | 'timeout' | 'no_stack';
+export function structuredErrorFixture(scenario: ErrorScenario): StructuredError {
+  switch (scenario) {
+    case 'timeout':
+      return {
+        id: 'tests-timeout',
+        title: 'The upload integration check timed out after 60 seconds',
+        detail: 'No response arrived from the storage endpoint before the deadline.',
+        exitCode: 124,
+        command: 'pnpm test upload --project integration --timeout 60000',
+        stack: 'TimeoutError: operation exceeded 60000ms\n    at waitForUpload (test/upload.test.ts:52:13)',
+      };
+    case 'no_stack':
+      return {
+        id: 'tests-no-stack',
+        title: 'The upload test stopped: configuration file missing',
+        detail: 'Expected upload.config.json in the workspace root.',
+        exitCode: 2,
+        command: 'pnpm test upload',
+      };
+    case 'command_failed':
+      return { ...FAILURE };
+  }
+}
