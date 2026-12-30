@@ -472,7 +472,7 @@ export function citationsFixture(variant: CitationVariant, showExtracted: boolea
 }
 
 export type PipelineScenario = 'waiting_signoff' | 'all_passed' | 'failed_gate' | 'running';
-export function pipelineFixture(scenario: PipelineScenario): ReleasePipeline {
+export function pipelineFixture(scenario: PipelineScenario, anchorMs = Date.now()): ReleasePipeline {
   switch (scenario) {
     case 'all_passed':
       return {
@@ -508,8 +508,8 @@ export function pipelineFixture(scenario: PipelineScenario): ReleasePipeline {
         gates: [
           { id: 'g-tokens', name: 'Design tokens check', state: 'passed', durationMs: 6_200, sha: '940c2ae' },
           { id: 'g-types', name: 'Typecheck', state: 'passed', durationMs: 11_400, sha: '940c2ae' },
-          { id: 'g-build', name: 'Package build', state: 'running', startedAt: Date.now() - 5_200, sha: '940c2ae' },
-          { id: 'g-unit', name: 'Unit & DOM tests', state: 'running', startedAt: Date.now() - 2_800, sha: '940c2ae' },
+          { id: 'g-build', name: 'Package build', state: 'running', startedAt: anchorMs - 5_200, sha: '940c2ae' },
+          { id: 'g-unit', name: 'Unit & DOM tests', state: 'running', startedAt: anchorMs - 2_800, sha: '940c2ae' },
         ],
       };
     case 'waiting_signoff':

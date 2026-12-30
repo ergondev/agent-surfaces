@@ -281,19 +281,26 @@ class RichDemo {
   private views: { draw(view: View): void; destroy(): void } | null = null;
   private play: HTMLButtonElement | null = null;
   private view: View | null = null;
+  private ctx: Ctx | null = null;
+  private soloLinks: Array<{ el: HTMLAnchorElement; path: string }> = [];
 
   constructor(private readonly changed: () => void) {}
 
-  mount(host: HTMLElement, view: View, href: (path: string) => string): void {
-    this.view = view;
+  mount(host: HTMLElement, next: Ctx): void {
+    this.ctx = next;
+    this.view = next.view;
     if (host !== this.host) {
       this.close();
-      this.view = view;
+      this.ctx = next;
+      this.view = next.view;
       this.host = host;
-      this.build(host, href);
+      this.build(host, (path) => next.href(path));
       this.start();
     }
-    applyMotion(host, this.motion, isStill(view));
+    for (const link of this.soloLinks) {
+      link.el.href = next.href(link.path);
+    }
+    applyMotion(host, this.motion, isStill(next.view));
     this.draw();
   }
 
@@ -311,7 +318,8 @@ class RichDemo {
     clearInterval(this.timer);
     this.timer = 0;
     this.views?.destroy();
-    this.views = this.host = this.motion = this.play = this.view = null;
+    this.views = this.host = this.motion = this.play = this.view = this.ctx = null;
+    this.soloLinks = [];
     this.playing = false;
     this.time = 0;
   }
@@ -378,7 +386,24 @@ class RichDemo {
 
     this.play = h('button', { type: 'button', class: 'as-button', 'data-as-kind': 'quiet', onclick: this.toggle }) as HTMLButtonElement;
     const again = h('button', { type: 'button', class: 'as-button', 'data-as-kind': 'quiet', onclick: this.restart }, 'Start again');
-    const soloLink = (path: string): HTMLElement => h('a', { class: 'rich-open', href: href(path) }, 'Open alone');
+    const soloLink = (path: string): HTMLElement => {
+      const el = h(
+        'a',
+        {
+          class: 'rich-open',
+          href: href(path),
+          onclick: (e: MouseEvent) => {
+            if (!e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey && e.button === 0) {
+              e.preventDefault();
+              this.ctx?.go({ path });
+            }
+          },
+        },
+        'Open alone',
+      ) as HTMLAnchorElement;
+      this.soloLinks.push({ el, path });
+      return el;
+    };
     const part = (id: string, title: string, line: string, targetPath: string, ...children: (Node | null)[]): HTMLElement =>
       h(
         'section',
@@ -455,7 +480,7 @@ export function richTranscriptPage(): Page {
     after(stage, next) {
       ctx = next;
       const host = stage.querySelector<HTMLElement>('[data-rich]');
-      if (host) demo.mount(host, next.view, (path) => next.href(path));
+      if (host) demo.mount(host, next);
     },
     snippets: () => [{ title: 'Use it from the package', language: 'ts', text: CODE }],
     close() {
@@ -477,6 +502,16 @@ const ERROR_SCENARIOS: readonly ErrorScenario[] = ['command_failed', 'timeout', 
 
 /** Ten dedicated catalogue pages, one per rich transcript component. */
 export function richTranscriptPages(): readonly Page[] {
+  let lastShowBreakdown: boolean | null = null;
+  let runningAnchorMs: number | null = null;
+  const getPipelineFixture = (scenario: PipelineScenario) => {
+    if (scenario === 'running') {
+      runningAnchorMs ??= Date.now();
+      return pipelineFixture(scenario, runningAnchorMs);
+    }
+    runningAnchorMs = null;
+    return pipelineFixture(scenario);
+  };
   return [
     makeSoloPage({
       path: 'transcript/thinking',
@@ -648,14 +683,16 @@ feed.append(plan.element);`,
             : name === 'showBreakdown'
               ? readToggle(view, 'showBreakdown', true)
               : isStill(view),
-      create: (view) =>
-        renderUsageMeter(
+      create: (view) => {
+        lastShowBreakdown = null;
+        return renderUsageMeter(
           usageFixture(
             readChoice(view, 'level', USAGE_LEVELS, 'normal'),
             readToggle(view, 'showCost', true),
             readToggle(view, 'showBreakdown', true),
           ),
-        ) as RichTranscriptView<unknown>,
+        ) as RichTranscriptView<unknown>;
+      },
       update: (instance, view) => {
         const showBreakdown = readToggle(view, 'showBreakdown', true);
         instance.update(
@@ -665,9 +702,12 @@ feed.append(plan.element);`,
             showBreakdown,
           ),
         );
-        const toggle = instance.element.querySelector<HTMLButtonElement>('.as-rt-usage-head');
-        if (toggle && (toggle.getAttribute('aria-expanded') === 'true') !== showBreakdown) {
-          toggle.click();
+        if (showBreakdown !== lastShowBreakdown) {
+          lastShowBreakdown = showBreakdown;
+          const toggle = instance.element.querySelector<HTMLButtonElement>('.as-rt-usage-head');
+          if (toggle && (toggle.getAttribute('aria-expanded') === 'true') !== showBreakdown) {
+            toggle.click();
+          }
         }
       },
       snippet: `import { renderUsageMeter } from '@ergondev/agent-surfaces/web';
@@ -736,13 +776,14 @@ feed.append(citations.element);`,
             : isStill(view),
       keyOf: (view) => String(readToggle(view, 'showPillLink', true)),
       create: (view, _time, say) => {
+        runningAnchorMs = null;
         const showPill = readToggle(view, 'showPillLink', true);
-        return renderReleasePipeline(pipelineFixture(readChoice(view, 'scenario', PIPELINE_SCENARIOS, 'waiting_signoff')), {
+        return renderReleasePipeline(getPipelineFixture(readChoice(view, 'scenario', PIPELINE_SCENARIOS, 'waiting_signoff')), {
           ...(showPill ? { onOpenPill: (gateId) => say(`The host opened its pill for gate ${gateId}.`) } : {}),
         }) as RichTranscriptView<unknown>;
       },
       update: (instance, view) =>
-        instance.update(pipelineFixture(readChoice(view, 'scenario', PIPELINE_SCENARIOS, 'waiting_signoff'))),
+        instance.update(getPipelineFixture(readChoice(view, 'scenario', PIPELINE_SCENARIOS, 'waiting_signoff'))),
       snippet: `import { renderReleasePipeline } from '@ergondev/agent-surfaces/web';
 
 const pipeline = renderReleasePipeline(pipelineData, {

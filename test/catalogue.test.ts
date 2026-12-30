@@ -17,6 +17,7 @@ import { HOME, allPages } from '../catalogue/src/pages/index.js';
 import { ThreadSurfaces } from '../catalogue/src/parts.js';
 import { PRIMITIVES, Surfaces, resolveDocument } from '../catalogue/src/preview/live.js';
 import { INLINE, mayOpen } from '../catalogue/src/preview/markdown.js';
+import { pipelineFixture } from '../catalogue/src/rich-story.js';
 import { Simulation, WORKING, preset } from '../catalogue/src/simulation.js';
 import { ALL_SPECS, STATE_LABELS, exampleOf, hostOf, readControl, type Control, type StateName } from '../catalogue/src/specs.js';
 import { choiceStory, draftStory, mainStory, triageStory } from '../catalogue/src/story.js';
@@ -1116,5 +1117,22 @@ describe('viewport resize handle containment', () => {
 
     const focusBlock = css.match(/\.viewport-handle:focus-visible\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(focusBlock).toMatch(/outline-offset:\s*-\d+px;/);
+  });
+});
+
+describe('rich transcript catalogue regressions', () => {
+  it('uses --as-border-hairline for overview dividers instead of undefined --as-border-subtle', () => {
+    const css = readFileSync(new URL('../catalogue/src/rich.css', import.meta.url), 'utf8');
+    expect(css).toContain('var(--as-border-hairline)');
+    expect(css).not.toContain('--as-border-subtle');
+  });
+
+  it('returns deterministic startedAt timestamps for running pipeline fixtures given an anchorMs', () => {
+    const anchor = 1_700_000_000_000;
+    const first = pipelineFixture('running', anchor);
+    const second = pipelineFixture('running', anchor);
+    expect(second.gates.map((gate) => gate.startedAt)).toEqual(first.gates.map((gate) => gate.startedAt));
+    expect(first.gates.find((gate) => gate.id === 'g-build')?.startedAt).toBe(anchor - 5_200);
+    expect(first.gates.find((gate) => gate.id === 'g-unit')?.startedAt).toBe(anchor - 2_800);
   });
 });
