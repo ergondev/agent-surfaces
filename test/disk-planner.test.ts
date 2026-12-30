@@ -1159,4 +1159,97 @@ describe('disk-planner PR #38 regression tests', () => {
 
     h.destroy();
   });
+
+  it('traverses past non-MiB-aligned disk end and partition boundaries with ] and [', () => {
+    // 500,107,862,016 B is a real 500 GB NVMe size (not divisible by 1 MiB)
+    const diskSize500GB = 500_107_862_016;
+    const offAlignedEnd = 100 * GIB + 512;
+    const snap: DiskLayoutSnapshot = {
+      id: 'non-mib-traversal',
+      nodes: [
+        {
+          id: 'n1',
+          name: 'n1',
+          disks: [
+            {
+              id: 'd1',
+              device: '/dev/nvme0n1',
+              model: '500GB NVMe',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: diskSize500GB,
+              partitions: [
+                {
+                  id: 'p-guard',
+                  label: 'Guard',
+                  fsType: 'ext4',
+                  startBytes: 0,
+                  sizeBytes: offAlignedEnd,
+                  usedBytes: 10 * GIB,
+                },
+                {
+                  id: 'p-mover',
+                  label: 'Mover',
+                  fsType: 'ext4',
+                  startBytes: 200 * GIB,
+                  sizeBytes: 100 * GIB,
+                  usedBytes: 20 * GIB,
+                },
+              ],
+            },
+            {
+              id: 'd2',
+              device: '/dev/nvme1n1',
+              model: '500GB NVMe 2',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: diskSize500GB,
+              partitions: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const press = (key: string): void => {
+      const btn = h.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-mover"]')!;
+      btn.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    };
+
+    // Pressing ] from d1 should slide to right edge of d1 (aligned) and then advance to d2 without sticking on no_change
+    press(']');
+    const afterFirstRight = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-mover');
+    expect(afterFirstRight).toBeDefined();
+    expect(afterFirstRight!.startBytes).toBeGreaterThan(200 * GIB);
+
+    press(']');
+    const onSecondDisk = h.getState().currentSnapshot.nodes[0]!.disks[1]!.partitions.find((p) => p.id === 'p-mover');
+    expect(onSecondDisk).toBeDefined();
+
+    // Pressing [ from d2 lands on d1 at the aligned left boundary (>= offAlignedEnd),
+    // and another [ wraps cleanly back to d2 without sticking on no_change
+    press('[');
+    const backOnD1 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-mover');
+    expect(backOnD1).toBeDefined();
+    expect(backOnD1!.startBytes).toBeGreaterThanOrEqual(offAlignedEnd);
+
+    press('[');
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[1]!.partitions.find((p) => p.id === 'p-mover')).toBeDefined();
+
+    // Also test pressing [ directly from d1's middle (200 GiB -> offAlignedEnd -> d2)
+    h.reset();
+    press('[');
+    const slidLeft = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-mover');
+    expect(slidLeft).toBeDefined();
+    expect(slidLeft!.startBytes).toBeGreaterThanOrEqual(offAlignedEnd);
+    expect(slidLeft!.startBytes).toBeLessThan(200 * GIB);
+
+    press('[');
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[1]!.partitions.find((p) => p.id === 'p-mover')).toBeDefined();
+
+    h.destroy();
+  });
 });

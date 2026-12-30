@@ -1053,6 +1053,11 @@ export function renderDiskPartitionPlanner(
 
     const positions: CandidatePosition[] = [];
     const seen = new Map<string, CandidatePosition>();
+    const landInGap = (gapStart: number, gapEnd: number, rawStart: number): number => {
+      const maxStart = gapEnd - part.sizeBytes;
+      const snapped = alignBytes > 1 ? Math.round(rawStart / alignBytes) * alignBytes : rawStart;
+      return Math.max(gapStart, Math.min(snapped, maxStart));
+    };
     const addPosition = (pos: CandidatePosition): void => {
       const key = `${pos.nodeId}\0${pos.diskId}\0${pos.startBytes}`;
       const existing = seen.get(key);
@@ -1093,17 +1098,18 @@ export function renderDiskPartitionPlanner(
             if (seg.startBytes === part.startBytes && seg.endBytes === part.startBytes + part.sizeBytes) {
               continue;
             }
-            if (seg.startBytes < part.startBytes) {
+            const leftAligned = landInGap(seg.startBytes, seg.endBytes, seg.startBytes);
+            if (leftAligned < part.startBytes) {
               addPosition({
                 nodeId: n.id,
                 nodeIndex,
                 diskId: d.id,
                 diskIndex,
-                startBytes: seg.startBytes,
+                startBytes: leftAligned,
                 isCurrent: false,
               });
             }
-            const rightAligned = seg.endBytes - part.sizeBytes;
+            const rightAligned = landInGap(seg.startBytes, seg.endBytes, seg.endBytes - part.sizeBytes);
             if (rightAligned > part.startBytes) {
               addPosition({
                 nodeId: n.id,
@@ -1120,7 +1126,7 @@ export function renderDiskPartitionPlanner(
               nodeIndex,
               diskId: d.id,
               diskIndex,
-              startBytes: seg.startBytes,
+              startBytes: landInGap(seg.startBytes, seg.endBytes, seg.startBytes),
               isCurrent: false,
             });
           }
