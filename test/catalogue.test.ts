@@ -17,6 +17,7 @@ import { HOME, allPages } from '../catalogue/src/pages/index.js';
 import { ThreadSurfaces } from '../catalogue/src/parts.js';
 import { PRIMITIVES, Surfaces, resolveDocument } from '../catalogue/src/preview/live.js';
 import { INLINE, mayOpen } from '../catalogue/src/preview/markdown.js';
+import { pipelineFixture, usageFixture } from '../catalogue/src/rich-story.js';
 import { Simulation, WORKING, preset } from '../catalogue/src/simulation.js';
 import { ALL_SPECS, STATE_LABELS, exampleOf, hostOf, readControl, type Control, type StateName } from '../catalogue/src/specs.js';
 import { choiceStory, draftStory, mainStory, triageStory } from '../catalogue/src/story.js';
@@ -26,6 +27,7 @@ import { FINDINGS, TRIAGE_FILTERS, Triage, bucketOf, rowKey, type TriageFilter }
 import { DEFAULT_FRAME, LIMITS, formatView, panesName, panesOpen, parseView, viewportWidth, type Known, type View } from '../catalogue/src/view.js';
 import { Wire } from '../catalogue/src/wire.js';
 import { THREADS, noteOf } from '../catalogue/src/workspace.js';
+import { renderUsageMeter } from '../src/web/index.js';
 import type { Json, Resolved } from '../src/runtime/index.js';
 import { contrastRatio, parseHexToRgb } from '../src/tokens/index.js';
 import { TRIAGE_STATUSES } from '../src/triage/index.js';
@@ -316,14 +318,59 @@ describe('the first page and the list of pages', () => {
     expect(pages[0]).toMatchObject({ path: HOME, title: 'Workspace' });
   });
 
-  it('puts the live surfaces first, then the foundations, and the primitives as one closed line at the end', () => {
-    const [live, foundations, reference, ...rest] = at(HOME);
+  it('puts the live surfaces first, then the rich transcript components, then the foundations, and the primitives as one closed line at the end', () => {
+    const [live, transcript, foundations, reference, ...rest] = at(HOME);
     expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Rich transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable text & Markdown', 'Visual directions']);
+    expect(transcript).toMatchObject({ id: 'transcript', title: 'Rich transcript components', open: null, count: 10 });
+    expect(names(transcript)).toEqual([
+      'Thinking status',
+      'Tool call trace',
+      'Delegation run',
+      'Run plan',
+      'Context & usage meter',
+      'Citations & sources',
+      'Release / CI pipeline',
+      'Batch triage & findings',
+      'Diff & review block',
+      'Structured error',
+    ]);
     expect(names(foundations)).toEqual(['Colour and contrast', 'Typography', 'Space, radius and motion', 'Surface and quiet rules']);
     expect(reference).toEqual({ id: 'reference', title: 'Reference: Primitives', open: false, count: 29, groups: [] });
     expect(rest).toEqual([]);
-    // The two parts above it are always open, so they need no switch.
-    expect([live?.open, foundations?.open]).toEqual([null, null]);
+    // The three parts above it are always open, so they need no switch.
+    expect([live?.open, transcript?.open, foundations?.open]).toEqual([null, null, null]);
+  });
+
+  it('gives every split rich transcript page its own controls, rules, and snippet', () => {
+    const expectedPaths = [
+      'transcript/thinking',
+      'transcript/tool-calls',
+      'transcript/delegation',
+      'transcript/run-plan',
+      'transcript/usage-meter',
+      'transcript/citations',
+      'transcript/release-pipeline',
+      'transcript/batch-triage',
+      'transcript/diff-review',
+      'transcript/structured-error',
+    ];
+    const solo = pages.filter((page) => page.area === 'transcript');
+    expect(solo.map((page) => page.path)).toEqual(expectedPaths);
+    const dummyCtx = {
+      view: parseView('/base/transcript/thinking', '', '/base/', { paths: new Map(), skins: new Set(['agnostic']), home: HOME, skin: 'agnostic', mode: 'dark' }),
+      tokens: {},
+      skin: AGNOSTIC,
+      go: () => undefined,
+      href: (p: string) => p,
+      redraw: () => undefined,
+      copy: () => undefined,
+    };
+    for (const page of solo) {
+      expect(page.group, page.path).toBe('Rich transcript');
+      expect(Object.keys(page.controls ?? {}).length, page.path).toBeGreaterThan(0);
+      expect(page.rules?.length ?? 0, page.path).toBeGreaterThan(0);
+      expect(page.snippets?.(dummyCtx).length ?? 0, page.path).toBeGreaterThan(0);
+    }
   });
 
   it('opens the reference for a person who presses it, who searches, or who reads one of its pages', () => {
@@ -342,7 +389,7 @@ describe('the first page and the list of pages', () => {
 
   it('finds a page by any of its words, and opens the best one', () => {
     expect(findPages(pages, '')).toHaveLength(pages.length);
-    expect(findPages(pages, '  TRIAGE  transcript ').map((page) => page.path)).toEqual(['surfaces/triage-list']);
+    expect(findPages(pages, '  TRIAGE  transcript ').map((page) => page.path)).toEqual(['surfaces/triage-list', 'transcript/batch-triage']);
     expect(findPages(pages, 'no such page')).toEqual([]);
     for (const [query, path] of [['work', 'workspace'], ['draft', 'surfaces/editable-text'], ['approval', 'surfaces/approval'], ['slider', 'primitives/slider'], ['colour', 'foundations/colour']] as const) expect(bestMatch(pages, query)?.path, query).toBe(path);
     expect(bestMatch(pages, '')).toBeUndefined();
@@ -1071,5 +1118,51 @@ describe('viewport resize handle containment', () => {
 
     const focusBlock = css.match(/\.viewport-handle:focus-visible\s*\{([^}]*)\}/)?.[1] ?? '';
     expect(focusBlock).toMatch(/outline-offset:\s*-\d+px;/);
+  });
+});
+
+describe('rich transcript catalogue regressions', () => {
+  it('uses --as-border-hairline for overview dividers instead of undefined --as-border-subtle', () => {
+    const css = readFileSync(new URL('../catalogue/src/rich.css', import.meta.url), 'utf8');
+    expect(css).toContain('var(--as-border-hairline)');
+    expect(css).not.toContain('--as-border-subtle');
+  });
+
+  it('returns deterministic startedAt timestamps for running pipeline fixtures given an anchorMs', () => {
+    const anchor = 1_700_000_000_000;
+    const first = pipelineFixture('running', anchor);
+    const second = pipelineFixture('running', anchor);
+    expect(second.gates.map((gate) => gate.startedAt)).toEqual(first.gates.map((gate) => gate.startedAt));
+    expect(first.gates.find((gate) => gate.id === 'g-build')?.startedAt).toBe(anchor - 5_200);
+    expect(first.gates.find((gate) => gate.id === 'g-unit')?.startedAt).toBe(anchor - 2_800);
+  });
+
+  it('keeps a constant usage meter id across levels and preserves the expanded breakdown fold on update', async () => {
+    const normal = usageFixture('normal', true, true);
+    const nearCompaction = usageFixture('near_compaction', true, true);
+    const overLimit = usageFixture('over_limit', true, true);
+    expect(normal.id).toBe('usage-demo');
+    expect(nearCompaction.id).toBe('usage-demo');
+    expect(overLimit.id).toBe('usage-demo');
+    expect(usageFixture('normal', false, false).id).toBe('usage-demo');
+
+    const { Window } = await import('happy-dom');
+    const win = new Window();
+    const view = renderUsageMeter(normal, { document: win.document as unknown as Document });
+    try {
+      const toggle = view.element.querySelector('.as-rt-usage-head');
+      expect(toggle).not.toBeNull();
+      toggle?.dispatchEvent(new win.Event('click', { bubbles: true }) as unknown as Event);
+      expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+
+      view.update(nearCompaction);
+      expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+
+      view.update(overLimit);
+      expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    } finally {
+      view.destroy();
+      await win.happyDOM.close();
+    }
   });
 });

@@ -5,10 +5,20 @@ import { compositePages } from './composites.js';
 import { foundations } from './foundations.js';
 import { approvalPage, deliveryPage, transcriptPage } from './messages.js';
 import { primitivePages } from './primitives.js';
-import { richTranscriptPage } from './rich-transcript.js';
+import { richTranscriptPage, richTranscriptPages } from './rich-transcript.js';
 import { workspacePage } from './workspace.js';
 
 /** The page behind the plain address of the catalogue. */
 export const HOME = 'workspace';
 
-export const allPages = (): readonly Page[] => [workspacePage(), transcriptPage(), richTranscriptPage(), deliveryPage(), approvalPage(), ...compositePages(), ...foundations, ...primitivePages()];
+export const allPages = (): readonly Page[] => [
+  workspacePage(),
+  transcriptPage(),
+  richTranscriptPage(),
+  deliveryPage(),
+  approvalPage(),
+  ...compositePages(),
+  ...richTranscriptPages(),
+  ...foundations,
+  ...primitivePages(),
+];

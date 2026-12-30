@@ -25,8 +25,8 @@ export interface Snippet {
   readonly text: string;
 }
 
-/** `live`: the agent UI and its surfaces. `reference`: the parts that they are made from. */
-export type Area = 'live' | 'foundations' | 'reference';
+/** `live`: the agent UI and its surfaces. `transcript`: each rich transcript part alone. `reference`: the parts that they are made from. */
+export type Area = 'live' | 'transcript' | 'foundations' | 'reference';
 
 export interface Page {
   readonly path: string;
@@ -82,6 +82,7 @@ export const FIRST = 'First preview for review.';
 export const CHAPTERS: Readonly<Record<string, string>> = {
   'Agent UI': 'The complete workspace, as people use it during a working day. The conversation carries the work, and every surface stands in it.',
   Conversation: 'A person writes while the agent works. These rules say where each message and each surface stands, and why nothing jumps.',
+  'Rich transcript': 'Individual rich transcript molecules, shown one at a time with dedicated controls and state variations.',
   'Surfaces in the thread': 'Surfaces that a person and an agent use together, inside the conversation. Each one talks to a small demo host in this page.',
   Foundations: 'Directions, colour, type and space. Every other page uses these values.',
   Primitives: 'The closed list. Every surface is made from these 29 parts.',
