@@ -240,16 +240,16 @@ export function diskPlannerPage(): Page {
     path: 'surfaces/disk-planner',
     title: 'Disk & Partition Planner',
     summary:
-      'Interactive, non-destructive disk and partition layout planner with proportional segments, used-content resize clamping, drag-and-drop moves across disks and nodes, and structured JSON plan export.',
+      'Interactive, non-destructive disk and partition planner with minimal transparent dotted node groups, inline Pointer Events edge-resize and body-drag across disks and nodes, keyboard handle resize, and structured JSON plan export.',
     ...history({
       '0.5.0': FIRST,
     }),
     rules: [
-      'Partitions can never shrink below their used content floor (shown by the inner fill bar).',
+      'All resizing and moving happens inline on the disk bars via window-delegated Pointer Events (no inspector panel, no HTML5 draggable).',
+      'Partitions can never shrink below their used content floor (shown by the inner fill bar and live "at content floor" readout).',
       'Locked partitions (for example EFI boot partitions) cannot be resized, moved, or reordered.',
-      'Every pointer drag has a matching keyboard-accessible control in the inspector panel.',
-      'The planner is strictly non-destructive: changes stay in an undoable pending queue until exported as JSON.',
-      'Zero one-sided thick left accent borders; uses hairline borders and semantic --as-* tokens across all schemes.',
+      'Resize handles are keyboard-accessible separators (ArrowLeft/ArrowRight, Shift for larger step) with live region announcements.',
+      'Transparent layout with dotted fieldset/legend borders per node and zero one-sided thick left accent borders.',
     ],
     wants: 1080,
     controls: {

@@ -340,12 +340,14 @@ describe('disk-planner pure layout engine', () => {
 });
 
 describe('disk-planner DOM component', () => {
-  it('renders nodes, disks, partitions, used overlays, and unallocated gaps', () => {
+  it('renders transparent fieldset/legend nodes, disks, partitions, used overlays, and no inspector or top filter chrome', () => {
     const onChange = vi.fn();
     const handle = renderDiskPartitionPlanner(makeFixture(), { onChange });
     document.body.appendChild(handle.element);
 
-    expect(handle.element.querySelectorAll('.as-dp-node')).toHaveLength(2);
+    const nodes = handle.element.querySelectorAll('fieldset.as-dp-node');
+    expect(nodes).toHaveLength(2);
+    expect(handle.element.querySelectorAll('legend.as-dp-node-legend')).toHaveLength(2);
     expect(handle.element.querySelectorAll('.as-dp-disk')).toHaveLength(3);
     expect(handle.element.querySelectorAll('.as-dp-part')).toHaveLength(5);
     expect(handle.element.querySelectorAll('.as-dp-gap').length).toBeGreaterThanOrEqual(3);
@@ -353,10 +355,121 @@ describe('disk-planner DOM component', () => {
     expect(handle.element.querySelectorAll('.as-sr-only')).toHaveLength(0);
     expect(handle.element.querySelectorAll('.as-sr').length).toBeGreaterThanOrEqual(1);
 
+    // No inspector panel, no top header/filter chrome, no HTML5 draggable
+    expect(handle.element.querySelector('.as-dp-inspector')).toBeNull();
+    expect(handle.element.querySelector('.as-dp-input')).toBeNull();
+    expect(handle.element.querySelector('.as-dp-slider')).toBeNull();
+    expect(handle.element.querySelector('.as-dp-header')).toBeNull();
+    expect(handle.element.querySelector('[draggable="true"]')).toBeNull();
+
+    // Minimal footer strip present with Copy JSON / Undo / Redo / Reset
+    const footer = handle.element.querySelector('footer.as-dp-footer');
+    expect(footer).not.toBeNull();
+    const btnLabels = Array.from(footer!.querySelectorAll('button')).map((b) => b.textContent?.trim());
+    expect(btnLabels).toEqual(['Undo', 'Redo', 'Reset', 'Copy JSON']);
+
     handle.destroy();
   });
 
-  it('supports selection, inspector resize, move, undo, redo, reset, and exportPlan', () => {
+  it('supports inline window-delegated pointer edge-drag resize clamped at content floor', () => {
+    const handle = renderDiskPartitionPlanner(makeFixture());
+    document.body.appendChild(handle.element);
+
+    const bar = handle.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    Object.defineProperty(bar, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, right: 500, bottom: 68, width: 500, height: 68 }),
+    });
+
+    // Drag p-root right edge +20px (+20 GiB on 500 GiB / 500px bar)
+    const rightHandle = handle.element.querySelector<HTMLElement>(
+      '.as-dp-handle-right[data-partition-id="p-root"]',
+    )!;
+    rightHandle.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 102, clientY: 30, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 122, clientY: 30 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 122, clientY: 30 }));
+
+    expect(handle.getState().operations).toHaveLength(1);
+    expect(handle.getState().operations[0]!.type).toBe('resize');
+    expect(handle.getState().operations[0]!.after.sizeBytes).toBe(120 * GIB);
+
+    // Drag p-root right edge far left past usedBytes (60 GiB) -> clamps at floor and shows tooltip readout
+    const rightHandle2 = handle.element.querySelector<HTMLElement>(
+      '.as-dp-handle-right[data-partition-id="p-root"]',
+    )!;
+    rightHandle2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, button: 0, clientX: 122, clientY: 30, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 2, clientX: 10, clientY: 30 }));
+    const tooltip = handle.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!;
+    expect(tooltip.hidden).toBe(false);
+    expect(tooltip.textContent).toContain('at content floor');
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, clientX: 10, clientY: 30 }));
+
+    expect(handle.getState().operations).toHaveLength(2);
+    expect(handle.getState().operations[1]!.after.sizeBytes).toBe(60 * GIB);
+
+    handle.destroy();
+  });
+
+  it('supports inline pointer body-drag move within disk and across disks/nodes', () => {
+    const snap = makeFixture();
+    // Give node-02 d3 enough free space for p-data (120 GiB)
+    const roomy: DiskLayoutSnapshot = {
+      ...snap,
+      nodes: [
+        snap.nodes[0]!,
+        {
+          ...snap.nodes[1]!,
+          disks: [{ ...snap.nodes[1]!.disks[0]!, sizeBytes: 700 * GIB }],
+        },
+      ],
+    };
+    const handle = renderDiskPartitionPlanner(roomy);
+    document.body.appendChild(handle.element);
+
+    const mockRect = (el: HTMLElement | null, left: number, top: number, right: number, bottom: number) => {
+      if (!el) return;
+      Object.defineProperty(el, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }),
+      });
+    };
+
+    // Mock target gap on node-02 d3 (trailing gap after p-small-gap-blocker)
+    const targetGap = handle.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d3"]')!;
+    mockRect(targetGap, 200, 300, 500, 368);
+
+    // Drag p-data from d1 across nodes onto d3 gap
+    const dataPart = handle.element.querySelector<HTMLElement>('[data-partition-id="p-data"]')!;
+    mockRect(dataPart, 150, 10, 270, 78);
+
+    dataPart.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 10, button: 0, clientX: 200, clientY: 40, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 10, clientX: 260, clientY: 330 }));
+
+    // Highlighted gaps and floating drag ghost are shown during drag
+    expect(handle.element.querySelectorAll('.as-dp-drop-valid').length).toBeGreaterThanOrEqual(1);
+    expect(handle.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!.hidden).toBe(false);
+
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 10, clientX: 260, clientY: 330 }));
+
+    expect(handle.getState().operations).toHaveLength(1);
+    expect(handle.getState().operations[0]!.type).toBe('migrate_node');
+
+    // Now move p-root within d1 into trailing gap
+    const d1Gaps = handle.element.querySelectorAll<HTMLElement>('.as-dp-gap[data-disk-id="d1"]');
+    const trailingGap = d1Gaps[d1Gaps.length - 1]!;
+    mockRect(trailingGap, 150, 10, 490, 78);
+
+    const rootPart = handle.element.querySelector<HTMLElement>('[data-partition-id="p-root"]')!;
+    rootPart.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 11, button: 0, clientX: 50, clientY: 40, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 11, clientX: 300, clientY: 40 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 11, clientX: 300, clientY: 40 }));
+
+    expect(handle.getState().operations).toHaveLength(2);
+    expect(handle.getState().operations[1]!.type).toBe('move');
+
+    handle.destroy();
+  });
+
+  it('supports keyboard handle resize, undo, redo, reset, and exportPlan', () => {
     const onExportPlan = vi.fn();
     const handle = renderDiskPartitionPlanner(makeFixture(), { onExportPlan });
     document.body.appendChild(handle.element);
@@ -365,31 +478,21 @@ describe('disk-planner DOM component', () => {
     const rootEl = handle.element.querySelector<HTMLElement>('[data-partition-id="p-root"]')!;
     rootEl.click();
     expect(handle.getState().selectedPartitionId).toBe('p-root');
-    expect(rootEl.getAttribute('aria-pressed')).toBe('false'); // replaced on render
     const updatedRootEl = handle.element.querySelector<HTMLElement>('[data-partition-id="p-root"]')!;
     expect(updatedRootEl.getAttribute('aria-pressed')).toBe('true');
 
-    // Attempt invalid shrink below usedBytes via numeric input + Apply
-    const numInput = handle.element.querySelector<HTMLInputElement>('.as-dp-input')!;
-    numInput.value = String(20 * 1024); // 20 GiB < 60 GiB used
-    const applyBtn = Array.from(handle.element.querySelectorAll<HTMLButtonElement>('button')).find(
-      (b) => b.textContent?.trim() === 'Apply',
+    // Resize p-root right edge via ArrowRight on handle (+1 GiB)
+    const rightHandle = handle.element.querySelector<HTMLElement>(
+      '.as-dp-handle-right[data-partition-id="p-root"]',
     )!;
-    applyBtn.click();
-    expect(handle.getState().operations).toHaveLength(0);
-    expect(handle.element.querySelector('.as-dp-validation')?.hasAttribute('hidden')).toBe(false);
+    rightHandle.focus();
+    rightHandle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
 
-    // Valid resize via inspector
-    const numInput2 = handle.element.querySelector<HTMLInputElement>('.as-dp-input')!;
-    numInput2.value = String(120 * 1024); // 120 GiB
-    const applyBtn2 = Array.from(handle.element.querySelectorAll<HTMLButtonElement>('button')).find(
-      (b) => b.textContent?.trim() === 'Apply',
-    )!;
-    applyBtn2.click();
     expect(handle.getState().operations).toHaveLength(1);
+    expect(handle.getState().operations[0]!.after.sizeBytes).toBe(101 * GIB);
     expect(handle.element.querySelectorAll('.as-dp-op-row')).toHaveLength(1);
 
-    // Undo / Redo / Reset
+    // Undo / Redo / Export / Reset
     expect(handle.undo()).toBe(true);
     expect(handle.getState().operations).toHaveLength(0);
     expect(handle.getState().canRedo).toBe(true);
@@ -397,13 +500,11 @@ describe('disk-planner DOM component', () => {
     expect(handle.redo()).toBe(true);
     expect(handle.getState().operations).toHaveLength(1);
 
-    // Export plan
     const plan = handle.exportPlan();
     expect(onExportPlan).toHaveBeenCalledTimes(1);
     expect(plan.operationCount).toBe(1);
     expect(plan.nonDestructive).toBe(true);
 
-    // Reset
     handle.reset();
     expect(handle.getState().operations).toHaveLength(0);
     expect(handle.getState().canUndo).toBe(false);
@@ -427,7 +528,7 @@ describe('disk-planner DOM component', () => {
     handle.destroy();
   });
 
-  it('satisfies CSS invariants: no thick left accent borders, uses --as-* tokens', () => {
+  it('satisfies CSS invariants: no thick left accent borders, transparent dotted layout, 12px handles', () => {
     const css = readFileSync(resolve(repoRoot, 'src/web/primitives.css'), 'utf8');
     const dpStart = css.indexOf('/* ---------------------------------------------------------------- disk & partition planner */');
     const dpEnd = css.indexOf('/* ---------------------------------------------------------------- less motion */');
@@ -437,10 +538,18 @@ describe('disk-planner DOM component', () => {
     const section = css.slice(dpStart, dpEnd);
     expect(section).not.toMatch(/border-left\s*:\s*[2-9]px/i);
     expect(section).not.toMatch(/border-inline-start\s*:\s*[2-9]px/i);
+    expect(section).not.toContain('position: fixed');
+    expect(section).not.toContain('.as-dp-inspector');
     expect(section).toContain('var(--as-');
     expect(section).toContain('tabular-nums');
     expect(section).toContain('forced-colors: active');
     expect(section).toContain('overflow-x: clip');
     expect(section).toContain('min-width: 0');
+    expect(section).toContain('border: 1px dotted var(--as-border-strong)');
+    expect(section).toContain('background: transparent');
+    expect(section).toContain('width: 12px');
+    expect(section).toContain('cursor: ew-resize');
+    expect(section).toContain('touch-action: none');
+    expect(section).toContain('min-width: 8px');
   });
 });
