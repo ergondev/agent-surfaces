@@ -74,6 +74,13 @@ export type {
 } from './web/document-preview.js';
 
 export {
+  SIDEBAR_INDICATOR_ATTR,
+  SIDEBAR_INDICATOR_MODES,
+  applySidebarIndicatorMode,
+  normalizeSidebarIndicatorMode,
+} from './web/sidebar-indicator.js';
+export type { SidebarIndicatorMode } from './web/sidebar-indicator.js';
+export {
   createStatusViewRenderer,
   getStatusViewCss,
   renderStatusViewHtml,
