@@ -4584,9 +4584,9 @@
 .as-sb-left-slot {
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 6px;
-  width: 16px;
+  min-width: 16px;
   flex: none;
 }
 
@@ -4601,6 +4601,8 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 16px;
+  height: 16px;
   flex: none;
 }
 
@@ -4617,7 +4619,8 @@
 }
 
 [data-as-sidebar-indicator="left"] .as-sb-left-slot .as-sb-ind {
-  display: inline-flex;
+  visibility: visible;
+  pointer-events: auto;
 }
 
 [data-as-sidebar-indicator="left"] .as-sb-right-ind {
@@ -4626,7 +4629,8 @@
 
 [data-as-sidebar-indicator="right"] .as-sb-left-slot .as-sb-ind,
 [data-as-sidebar-indicator="right-clean"] .as-sb-left-slot .as-sb-ind {
-  display: none;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 [data-as-sidebar-indicator="right"] .as-sb-left-slot > .as-sb-chevron,

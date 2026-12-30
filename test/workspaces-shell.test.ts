@@ -198,9 +198,14 @@ describe('workspace shell controls', () => {
   it('defines 3-mode sidebar indicator CSS invariants in primitives.css and surfaces.css', () => {
     const primitives = readFileSync(resolve(process.cwd(), 'src/web/primitives.css'), 'utf8');
     expect(primitives).toContain('.as-sb-right-ind');
-    expect(primitives).toMatch(/\.as-sb-left-slot\s*\{[^}]*justify-content:\s*center;[^}]*width:\s*16px;[^}]*flex:\s*none;/s);
+    expect(primitives).toMatch(/\.as-sb-left-slot\s*\{[^}]*justify-content:\s*flex-start;[^}]*min-width:\s*16px;[^}]*flex:\s*none;/s);
+    expect(primitives).not.toMatch(/\.as-sb-left-slot\s*\{[^}]*(?<!min-)width:\s*16px;/s);
+    expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*none;/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator="left"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*visible;[^}]*pointer-events:\s*auto;/s);
     expect(primitives).toContain('[data-as-sidebar-indicator="right"] .as-sb-left-slot .as-sb-ind');
     expect(primitives).toContain('[data-as-sidebar-indicator="right-clean"] .as-sb-left-slot .as-sb-ind');
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind,\s*\[data-as-sidebar-indicator="right-clean"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*hidden;[^}]*pointer-events:\s*none;/s);
+    expect(primitives).not.toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind,\s*\[data-as-sidebar-indicator="right-clean"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*display:\s*none;/s);
     expect(primitives).toContain('.as-sb-left-slot > .as-sb-chevron');
     expect(primitives).toContain('width: 16px;');
     expect(primitives).toContain('height: 16px;');
