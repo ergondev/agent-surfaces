@@ -445,7 +445,7 @@ export function usageFixture(level: UsageLevel, showCost: boolean, showBreakdown
     ? baseSegments
     : [{ id: 'total', label: 'Combined context', tokens: totalUsed, slot: 1, ...(showCost ? { costUsd: Number(((USAGE.totalCostUsd ?? 0) * factor).toFixed(2)) } : {}) }];
   return {
-    id: `usage-${level}-${showBreakdown ? 'parts' : 'single'}`,
+    id: 'usage-demo',
     label: USAGE.label ?? 'Context window',
     limitTokens: USAGE.limitTokens,
     ...(USAGE.compactAtTokens !== undefined ? { compactAtTokens: USAGE.compactAtTokens } : {}),

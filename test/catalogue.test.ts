@@ -17,7 +17,7 @@ import { HOME, allPages } from '../catalogue/src/pages/index.js';
 import { ThreadSurfaces } from '../catalogue/src/parts.js';
 import { PRIMITIVES, Surfaces, resolveDocument } from '../catalogue/src/preview/live.js';
 import { INLINE, mayOpen } from '../catalogue/src/preview/markdown.js';
-import { pipelineFixture } from '../catalogue/src/rich-story.js';
+import { pipelineFixture, usageFixture } from '../catalogue/src/rich-story.js';
 import { Simulation, WORKING, preset } from '../catalogue/src/simulation.js';
 import { ALL_SPECS, STATE_LABELS, exampleOf, hostOf, readControl, type Control, type StateName } from '../catalogue/src/specs.js';
 import { choiceStory, draftStory, mainStory, triageStory } from '../catalogue/src/story.js';
@@ -27,6 +27,7 @@ import { FINDINGS, TRIAGE_FILTERS, Triage, bucketOf, rowKey, type TriageFilter }
 import { DEFAULT_FRAME, LIMITS, formatView, panesName, panesOpen, parseView, viewportWidth, type Known, type View } from '../catalogue/src/view.js';
 import { Wire } from '../catalogue/src/wire.js';
 import { THREADS, noteOf } from '../catalogue/src/workspace.js';
+import { renderUsageMeter } from '../src/web/index.js';
 import type { Json, Resolved } from '../src/runtime/index.js';
 import { contrastRatio, parseHexToRgb } from '../src/tokens/index.js';
 import { TRIAGE_STATUSES } from '../src/triage/index.js';
@@ -1134,5 +1135,34 @@ describe('rich transcript catalogue regressions', () => {
     expect(second.gates.map((gate) => gate.startedAt)).toEqual(first.gates.map((gate) => gate.startedAt));
     expect(first.gates.find((gate) => gate.id === 'g-build')?.startedAt).toBe(anchor - 5_200);
     expect(first.gates.find((gate) => gate.id === 'g-unit')?.startedAt).toBe(anchor - 2_800);
+  });
+
+  it('keeps a constant usage meter id across levels and preserves the expanded breakdown fold on update', async () => {
+    const normal = usageFixture('normal', true, true);
+    const nearCompaction = usageFixture('near_compaction', true, true);
+    const overLimit = usageFixture('over_limit', true, true);
+    expect(normal.id).toBe('usage-demo');
+    expect(nearCompaction.id).toBe('usage-demo');
+    expect(overLimit.id).toBe('usage-demo');
+    expect(usageFixture('normal', false, false).id).toBe('usage-demo');
+
+    const { Window } = await import('happy-dom');
+    const win = new Window();
+    const view = renderUsageMeter(normal, { document: win.document as unknown as Document });
+    try {
+      const toggle = view.element.querySelector('.as-rt-usage-head');
+      expect(toggle).not.toBeNull();
+      toggle?.dispatchEvent(new win.Event('click', { bubbles: true }) as unknown as Event);
+      expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+
+      view.update(nearCompaction);
+      expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+
+      view.update(overLimit);
+      expect(toggle?.getAttribute('aria-expanded')).toBe('true');
+    } finally {
+      view.destroy();
+      await win.happyDOM.close();
+    }
   });
 });
