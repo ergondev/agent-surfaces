@@ -320,7 +320,7 @@ describe('the first page and the list of pages', () => {
 
   it('puts the live surfaces first, then the rich transcript components, then the foundations, and the primitives as one closed line at the end', () => {
     const [live, transcript, foundations, reference, ...rest] = at(HOME);
-    expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Rich transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable text & Markdown', 'Visual directions']);
+    expect(names(live)).toEqual(['Workspace', 'Thread transcript', 'Rich transcript', 'Message delivery', 'Composer approval', 'Triage in transcript', 'Choice UI', 'Editable text & Markdown', 'Disk & Partition Planner', 'Visual directions']);
     expect(transcript).toMatchObject({ id: 'transcript', title: 'Rich transcript components', open: null, count: 10 });
     expect(names(transcript)).toEqual([
       'Thinking status',
