@@ -316,7 +316,7 @@
 .side .side-ind-left { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; }
 .side .side-ind-right { display: none; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; margin-inline-start: 6px; }
 .side .side-count { font-size: var(--as-font-size-xs); font-variant-numeric: tabular-nums; color: var(--as-text-muted); }
-.side[data-as-sidebar-indicator="left"] .side-ind-left { display: inline-flex; visibility: visible; }
+.side[data-as-sidebar-indicator="left"] .side-ind-left { display: inline-flex; }
 .side[data-as-sidebar-indicator="left"] .side-ind-right { display: none; }
 .side[data-as-sidebar-indicator="right"] .side-ind-left,
 .side[data-as-sidebar-indicator="right-clean"] .side-ind-left { visibility: hidden; }

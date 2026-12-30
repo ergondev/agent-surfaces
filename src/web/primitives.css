@@ -4618,11 +4618,6 @@
   display: none;
 }
 
-[data-as-sidebar-indicator="left"] .as-sb-left-slot .as-sb-ind {
-  visibility: visible;
-  pointer-events: auto;
-}
-
 [data-as-sidebar-indicator="left"] .as-sb-right-ind {
   display: none;
 }

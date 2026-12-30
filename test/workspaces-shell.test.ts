@@ -201,7 +201,7 @@ describe('workspace shell controls', () => {
     expect(primitives).toMatch(/\.as-sb-left-slot\s*\{[^}]*justify-content:\s*flex-start;[^}]*min-width:\s*16px;[^}]*flex:\s*none;/s);
     expect(primitives).not.toMatch(/\.as-sb-left-slot\s*\{[^}]*(?<!min-)width:\s*16px;/s);
     expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*none;/s);
-    expect(primitives).toMatch(/\[data-as-sidebar-indicator="left"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*visible;[^}]*pointer-events:\s*auto;/s);
+    expect(primitives).not.toMatch(/\[data-as-sidebar-indicator="left"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*visible;/s);
     expect(primitives).toContain('[data-as-sidebar-indicator="right"] .as-sb-left-slot .as-sb-ind');
     expect(primitives).toContain('[data-as-sidebar-indicator="right-clean"] .as-sb-left-slot .as-sb-ind');
     expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind,\s*\[data-as-sidebar-indicator="right-clean"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*hidden;[^}]*pointer-events:\s*none;/s);
@@ -215,6 +215,7 @@ describe('workspace shell controls', () => {
     expect(surfaces).toMatch(/\.side \.side-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s);
     expect(surfaces).toMatch(/\.side \.side-title\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/s);
     expect(surfaces).toMatch(/\.side \.side-ind-left\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*none;/s);
+    expect(surfaces).not.toMatch(/\.side\[data-as-sidebar-indicator="left"\] \.side-ind-left\s*\{[^}]*visibility:\s*visible;/s);
     expect(surfaces).toContain('.side[data-as-sidebar-indicator="left"] .side-ind-right');
     expect(surfaces).toContain('.side[data-as-sidebar-indicator="right"] .side-ind-left');
     expect(surfaces).toContain('.side[data-as-sidebar-indicator="right-clean"] .side-ind-left');
