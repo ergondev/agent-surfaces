@@ -252,8 +252,18 @@ export function renderDiskPartitionPlanner(
     | { kind: 'handle'; id: string; edge: string }
     | { kind: 'action'; action: string };
 
+  function getDeepActiveElement(): HTMLElement | null {
+    const rootNode = root.getRootNode();
+    let active: Element | null =
+      rootNode instanceof ShadowRoot ? rootNode.activeElement : doc.activeElement;
+    while (active && 'shadowRoot' in active && active.shadowRoot?.activeElement) {
+      active = active.shadowRoot.activeElement;
+    }
+    return active as HTMLElement | null;
+  }
+
   function captureFocusKey(): FocusKey | null {
-    const active = doc.activeElement as HTMLElement | null;
+    const active = getDeepActiveElement();
     if (!active || !root.contains(active)) {
       return null;
     }
@@ -554,22 +564,28 @@ export function renderDiskPartitionPlanner(
       void writeText.call(doc.defaultView!.navigator.clipboard, json).then(
         () => {
           setExportFeedback(`Copied (${plan.operationCount} ops)`);
+          announce(`Exported plan JSON with ${plan.operationCount} pending operations.`);
         },
         () => {
           setExportFeedback('Copy failed');
+          announce('Failed to copy plan JSON to clipboard.');
         },
       );
     } else {
       setExportFeedback('Exported');
+      announce(`Clipboard unavailable; exported plan JSON with ${plan.operationCount} pending operations.`);
     }
-    announce(`Exported plan JSON with ${plan.operationCount} pending operations.`);
     return plan;
   }
 
   function positionOverlay(overlay: HTMLElement, clientX: number, clientY: number, offsetX: number, offsetY: number): void {
     const rootRect = root.getBoundingClientRect();
-    overlay.style.left = `${Math.round(clientX - rootRect.left + offsetX)}px`;
-    overlay.style.top = `${Math.round(clientY - rootRect.top + offsetY)}px`;
+    const rawScaleX = root.offsetWidth > 0 ? rootRect.width / root.offsetWidth : 1;
+    const rawScaleY = root.offsetHeight > 0 ? rootRect.height / root.offsetHeight : 1;
+    const scaleX = Number.isFinite(rawScaleX) && rawScaleX > 0 ? rawScaleX : 1;
+    const scaleY = Number.isFinite(rawScaleY) && rawScaleY > 0 ? rawScaleY : 1;
+    overlay.style.left = `${Math.round((clientX - rootRect.left) / scaleX + offsetX)}px`;
+    overlay.style.top = `${Math.round((clientY - rootRect.top) / scaleY + offsetY)}px`;
   }
 
   function findGapAtPoint(clientX: number, clientY: number): HTMLElement | null {
@@ -671,7 +687,7 @@ export function renderDiskPartitionPlanner(
     const dismiss = makeButton(doc, 'Dismiss', 'as-dp-val-dismiss', {
       action: 'dismiss',
       onClick: () => {
-        const hadFocus = doc.activeElement === dismiss;
+        const hadFocus = getDeepActiveElement() === dismiss;
         lastValidation = null;
         renderValidation();
         if (hadFocus && selectedPartitionId) {
@@ -1026,43 +1042,104 @@ export function renderDiskPartitionPlanner(
     part: DiskPartition,
     direction: 1 | -1,
   ): void {
-    const candidates: Array<{ nodeId: string; diskId: string; gapId: string; startBytes: number }> = [];
-    for (const n of currentSnapshot.nodes) {
+    interface CandidatePosition {
+      nodeId: string;
+      nodeIndex: number;
+      diskId: string;
+      diskIndex: number;
+      startBytes: number;
+      isCurrent: boolean;
+    }
+
+    const positions: CandidatePosition[] = [];
+    const seen = new Map<string, CandidatePosition>();
+    const addPosition = (pos: CandidatePosition): void => {
+      const key = `${pos.nodeId}\0${pos.diskId}\0${pos.startBytes}`;
+      const existing = seen.get(key);
+      if (existing) {
+        if (pos.isCurrent) {
+          existing.isCurrent = true;
+        }
+        return;
+      }
+      seen.set(key, pos);
+      positions.push(pos);
+    };
+
+    for (let nodeIndex = 0; nodeIndex < currentSnapshot.nodes.length; nodeIndex += 1) {
+      const n = currentSnapshot.nodes[nodeIndex]!;
       if (!allowCrossNode && n.id !== node.id) {
         continue;
       }
-      for (const d of n.disks) {
-        const segs = computeDiskSegments(d, n.id, d.id === disk.id ? part.id : undefined);
+      for (let diskIndex = 0; diskIndex < n.disks.length; diskIndex += 1) {
+        const d = n.disks[diskIndex]!;
+        const isCurrentDisk = n.id === node.id && d.id === disk.id;
+        if (isCurrentDisk) {
+          addPosition({
+            nodeId: n.id,
+            nodeIndex,
+            diskId: d.id,
+            diskIndex,
+            startBytes: part.startBytes,
+            isCurrent: true,
+          });
+        }
+        const segs = computeDiskSegments(d, n.id, isCurrentDisk ? part.id : undefined);
         for (const seg of segs) {
           if (seg.kind !== 'unallocated' || seg.sizeBytes < part.sizeBytes) {
             continue;
           }
-          // Skip the exact slot where the partition already sits on its own disk.
-          if (d.id === disk.id && seg.startBytes === part.startBytes && seg.endBytes === part.startBytes + part.sizeBytes) {
-            continue;
+          if (isCurrentDisk) {
+            if (seg.startBytes === part.startBytes && seg.endBytes === part.startBytes + part.sizeBytes) {
+              continue;
+            }
+            if (seg.startBytes < part.startBytes) {
+              addPosition({
+                nodeId: n.id,
+                nodeIndex,
+                diskId: d.id,
+                diskIndex,
+                startBytes: seg.startBytes,
+                isCurrent: false,
+              });
+            }
+            const rightAligned = seg.endBytes - part.sizeBytes;
+            if (rightAligned > part.startBytes) {
+              addPosition({
+                nodeId: n.id,
+                nodeIndex,
+                diskId: d.id,
+                diskIndex,
+                startBytes: rightAligned,
+                isCurrent: false,
+              });
+            }
+          } else {
+            addPosition({
+              nodeId: n.id,
+              nodeIndex,
+              diskId: d.id,
+              diskIndex,
+              startBytes: seg.startBytes,
+              isCurrent: false,
+            });
           }
-          candidates.push({
-            nodeId: n.id,
-            diskId: d.id,
-            gapId: seg.id,
-            startBytes: d.id === disk.id ? (direction > 0 ? seg.endBytes - part.sizeBytes : seg.startBytes) : seg.startBytes,
-          });
         }
       }
     }
-    if (candidates.length === 0) {
-      announce(`No valid free gap available to move ${part.label}.`);
-      return;
-    }
-    // Prefer a candidate that actually changes disk/node or position.
-    const ordered = direction > 0 ? candidates : candidates.slice().reverse();
-    const target = ordered.find(
-      (c) => c.nodeId !== node.id || c.diskId !== disk.id || c.startBytes !== part.startBytes,
+
+    positions.sort(
+      (a, b) => a.nodeIndex - b.nodeIndex || a.diskIndex - b.diskIndex || a.startBytes - b.startBytes,
     );
-    if (!target) {
+
+    const currentIdx = positions.findIndex((p) => p.isCurrent);
+    if (positions.length <= 1 || currentIdx < 0) {
       announce(`No other free gap available for ${part.label}.`);
       return;
     }
+
+    const targetIdx = (currentIdx + direction + positions.length) % positions.length;
+    const target = positions[targetIdx]!;
     movePartition({
       partitionId: part.id,
       targetNodeId: target.nodeId,
@@ -1379,6 +1456,19 @@ export function renderDiskPartitionPlanner(
           return;
         }
         const dx = moveEvent.clientX - startX;
+        if (dx === 0) {
+          latestSize = startSize;
+          partEl.style.flexGrow = String(Math.max(startSize, 1));
+          if (adjGapEl && adjGapStartSize > 0) {
+            adjGapEl.style.flexGrow = String(Math.max(adjGapStartSize, 1));
+          }
+          if (usedFillEl && startSize > 0) {
+            const usedPct = Math.min(100, (part.usedBytes / startSize) * 100);
+            usedFillEl.style.width = `${usedPct.toFixed(2)}%`;
+          }
+          updateTooltip(moveEvent.clientX, moveEvent.clientY, startSize, startSize);
+          return;
+        }
         const bytesPerPx = disk.sizeBytes / barWidth;
         const deltaBytes = edge === 'right' ? dx * bytesPerPx : -dx * bytesPerPx;
         const rawSize = startSize + deltaBytes;

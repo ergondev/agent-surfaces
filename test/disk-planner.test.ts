@@ -862,33 +862,301 @@ describe('disk-planner PR #38 regression tests', () => {
     }
   });
 
-  it('keeps catalogue disk-planner page mounted and populated across morph redraws', async () => {
+  it('keeps catalogue disk-planner page mounted in a shadow root with .as-dp styles across morph redraws', async () => {
     const { morph } = await import('../catalogue/src/dom.js');
     const { diskPlannerPage } = await import('../catalogue/src/pages/disk-planner.js');
 
     const page = diskPlannerPage();
-    const makeCtx = (props: Record<string, string>) => ({
-      view: { path: 'surfaces/disk-planner', props, theme: 'system', density: 'comfortable', font: 'system' },
+    const makeCtx = (props: Record<string, string>, mode = 'dark', skin = 'ergon') => ({
+      view: { path: 'surfaces/disk-planner', props, mode, skin, density: 'comfortable', font: 'system' },
       set: () => {},
       copy: () => {},
       announce: () => {},
       go: () => {},
     });
 
-    const ctx1 = makeCtx({ preset: 'cluster' }) as any;
+    const ctx1 = makeCtx({ preset: 'cluster', lessMotion: 'true' }) as any;
     const stageEl = page.stage(ctx1) as HTMLElement;
     document.body.replaceChildren(stageEl);
     page.after?.(stageEl, ctx1);
-    expect(stageEl.querySelectorAll('fieldset.as-dp-node').length).toBe(3);
+
+    const mount = stageEl.matches('[data-own="disk-planner-mount"]')
+      ? stageEl
+      : stageEl.querySelector<HTMLElement>('[data-own="disk-planner-mount"]')!;
+    const shadow = mount.shadowRoot;
+    expect(shadow).not.toBeNull();
+    expect(shadow!.querySelectorAll('fieldset.as-dp-node').length).toBe(3);
+
+    // Assert .as-dp styles are loaded inside the shadow root (adoptedStyleSheets or fallback <style>)
+    const adoptedCount = shadow!.adoptedStyleSheets?.length ?? 0;
+    const fallbackStyle = shadow!.querySelector<HTMLStyleElement>('style[data-dp-primitives]');
+    const hasDpStyles =
+      adoptedCount > 0 || (fallbackStyle !== null && fallbackStyle.textContent?.includes('.as-dp'));
+    expect(hasDpStyles).toBe(true);
+
+    const plannerEl = shadow!.querySelector<HTMLElement>('.as-dp')!;
+    expect(plannerEl.getAttribute('data-as-theme')).toBe('dark');
+    expect(plannerEl.getAttribute('data-as-scheme')).toBe('ergon');
+    expect(plannerEl.getAttribute('data-as-motion')).toBe('reduced');
 
     // Simulate catalogue redraw using morph() with a fresh stage() element
-    const ctx2 = makeCtx({ preset: 'single', readOnly: 'true' }) as any;
+    const ctx2 = makeCtx({ preset: 'single', readOnly: 'true' }, 'light', 't3') as any;
     const nextStageEl = page.stage(ctx2) as HTMLElement;
     morph(stageEl, nextStageEl);
     page.after?.(stageEl, ctx2);
-    expect(stageEl.querySelectorAll('fieldset.as-dp-node').length).toBe(1);
-    expect(stageEl.querySelectorAll('.as-dp-handle').length).toBe(0);
+    expect(shadow!.querySelectorAll('fieldset.as-dp-node').length).toBe(1);
+    expect(shadow!.querySelectorAll('.as-dp-handle').length).toBe(0);
+    expect(shadow!.querySelector('.as-dp')?.getAttribute('data-as-theme')).toBe('light');
+    expect(shadow!.querySelector('.as-dp')?.getAttribute('data-as-scheme')).toBe('t3');
+    expect(shadow!.querySelector('.as-dp')?.getAttribute('data-as-motion')).toBeNull();
 
     page.close?.();
+  });
+
+  it('steps sequentially through all 5 disks (including middle disk) with [ ] and PageUp/PageDown', () => {
+    const snap: DiskLayoutSnapshot = {
+      id: 'five-disks',
+      nodes: [
+        {
+          id: 'node-seq',
+          name: 'node-seq',
+          disks: [0, 1, 2, 3, 4].map((i) => ({
+            id: `disk-${i}`,
+            device: `/dev/vd${String.fromCharCode(97 + i)}`,
+            model: `Generic Disk ${i}`,
+            bus: 'VirtIO',
+            tableType: 'GPT',
+            sizeBytes: 100 * GIB,
+            partitions:
+              i === 0
+                ? [
+                    {
+                      id: 'p-mover',
+                      label: 'Mover',
+                      fsType: 'ext4',
+                      startBytes: 0,
+                      sizeBytes: 100 * GIB,
+                      usedBytes: 20 * GIB,
+                    },
+                  ]
+                : [],
+          })),
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const diskOf = () =>
+      h.getState().currentSnapshot.nodes[0]!.disks.find((d) =>
+        d.partitions.some((p) => p.id === 'p-mover'),
+      )!.id;
+
+    const pressKey = (key: string) => {
+      const body = h.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-mover"]')!;
+      body.focus();
+      body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+
+    expect(diskOf()).toBe('disk-0');
+
+    // Step forward with ] across every single disk including middle disk-2
+    const forwardBracket: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      pressKey(']');
+      forwardBracket.push(diskOf());
+    }
+    expect(forwardBracket).toEqual(['disk-1', 'disk-2', 'disk-3', 'disk-4', 'disk-0']);
+
+    // Step backward with [ across every single disk including middle disk-2
+    const backwardBracket: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      pressKey('[');
+      backwardBracket.push(diskOf());
+    }
+    expect(backwardBracket).toEqual(['disk-4', 'disk-3', 'disk-2', 'disk-1', 'disk-0']);
+
+    // PageDown always moves strictly forwards
+    const pageDownSeq: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      pressKey('PageDown');
+      pageDownSeq.push(diskOf());
+    }
+    expect(pageDownSeq).toEqual(['disk-1', 'disk-2', 'disk-3', 'disk-4', 'disk-0']);
+
+    // PageUp always moves strictly backwards
+    const pageUpSeq: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      pressKey('PageUp');
+      pageUpSeq.push(diskOf());
+    }
+    expect(pageUpSeq).toEqual(['disk-4', 'disk-3', 'disk-2', 'disk-1', 'disk-0']);
+
+    h.destroy();
+  });
+
+  it('preserves focus inside a ShadowRoot across keyboard slide and undo', () => {
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+
+    const h = renderDiskPartitionPlanner(makeFixture());
+    shadow.appendChild(h.element);
+
+    const body = shadow.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    body.focus();
+    expect(shadow.activeElement).toBe(body);
+
+    // Keyboard slide right
+    body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect(h.getState().operations.length).toBe(1);
+    const bodyAfterSlide = shadow.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    expect(shadow.activeElement).toBe(bodyAfterSlide);
+
+    // Undo while partition body is focused
+    expect(h.undo()).toBe(true);
+    const bodyAfterUndo = shadow.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    expect(shadow.activeElement).toBe(bodyAfterUndo);
+
+    // Resize handle focus preservation
+    const handle = shadow.querySelector<HTMLElement>('.as-dp-handle[data-partition-id="p-root"][data-edge="right"]')!;
+    handle.focus();
+    expect(shadow.activeElement).toBe(handle);
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    const handleAfterResize = shadow.querySelector<HTMLElement>(
+      '.as-dp-handle[data-partition-id="p-root"][data-edge="right"]',
+    )!;
+    expect(shadow.activeElement).toBe(handleAfterResize);
+
+    h.destroy();
+  });
+
+  it('positions drag ghost and tooltip accurately under 0.5 CSS scale', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    Object.defineProperty(h.element, 'offsetWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(h.element, 'offsetHeight', { configurable: true, value: 400 });
+    vi.spyOn(h.element, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      top: 50,
+      right: 600,
+      bottom: 250,
+      width: 500, // 0.5 scaleX
+      height: 200, // 0.5 scaleY
+      x: 100,
+      y: 50,
+      toJSON: () => ({}),
+    });
+
+    const partEl = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-root"]')!;
+    partEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 80, pointerId: 1, button: 0 }));
+    // Move to viewport (350, 150) => local offset from rootRect (100, 50) is (250, 100) scaled by 0.5 => unscaled (500, 200)
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 350, clientY: 150, pointerId: 1 }));
+
+    const ghost = h.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!;
+    const tooltip = h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!;
+    expect(ghost.hidden).toBe(false);
+    expect(ghost.style.left).toBe('512px'); // 500 + 12
+    expect(ghost.style.top).toBe('212px'); // 200 + 12
+    expect(tooltip.style.left).toBe('512px'); // 500 + 12
+    expect(tooltip.style.top).toBe('172px'); // 200 - 28
+
+    window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, clientX: 350, clientY: 150, pointerId: 1 }));
+    h.destroy();
+  });
+
+  it('does not announce Exported plan JSON when clipboard write fails or is unavailable', async () => {
+    const origClipboard = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
+    let rejectWrite!: (err: unknown) => void;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectWrite = rej;
+        }),
+    );
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const h = renderDiskPartitionPlanner(makeFixture());
+      document.body.replaceChildren(h.element);
+      const live = h.element.querySelector<HTMLElement>('[role="status"]')!;
+
+      h.exportPlan();
+      expect(live.textContent).not.toContain('Exported plan JSON');
+
+      rejectWrite(new Error('denied'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.element.querySelector('.as-dp-btn-accent')?.textContent).toBe('Copy failed');
+      expect(live.textContent).toContain('Failed to copy');
+      expect(live.textContent).not.toContain('Exported plan JSON');
+
+      Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: undefined });
+      h.exportPlan();
+      expect(h.element.querySelector('.as-dp-btn-accent')?.textContent).toBe('Exported');
+      expect(live.textContent).toContain('Clipboard unavailable');
+      expect(live.textContent).not.toMatch(/^Exported plan JSON/);
+
+      h.destroy();
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(window.navigator, 'clipboard', origClipboard);
+      } else {
+        Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: undefined });
+      }
+    }
+  });
+
+  it('commits no resize operation on zero-distance pointer move of an unaligned partition', () => {
+    const unalignedSize = 100 * GIB + 512;
+    const snap: DiskLayoutSnapshot = {
+      id: 'unaligned-test',
+      nodes: [
+        {
+          id: 'node-u',
+          name: 'node-u',
+          disks: [
+            {
+              id: 'disk-u',
+              device: '/dev/vda',
+              model: 'Generic',
+              bus: 'VirtIO',
+              tableType: 'GPT',
+              sizeBytes: 200 * GIB,
+              partitions: [
+                {
+                  id: 'p-unaligned',
+                  label: 'Unaligned',
+                  fsType: 'ext4',
+                  startBytes: 0,
+                  sizeBytes: unalignedSize,
+                  usedBytes: 10 * GIB,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const handle = h.element.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="p-unaligned"]')!;
+    handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 120, clientY: 50, pointerId: 1, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 120, clientY: 50, pointerId: 1 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 120, clientY: 50, pointerId: 1 }));
+
+    expect(h.getState().operations).toHaveLength(0);
+    expect(
+      h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-unaligned')!.sizeBytes,
+    ).toBe(unalignedSize);
+
+    h.destroy();
   });
 });

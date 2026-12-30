@@ -1,5 +1,6 @@
 // Dedicated catalogue showcase for the interactive Disk & Partition Planner component.
 // Uses strictly generic, infra-agnostic fixture names (node-alpha, node-beta, node-gamma).
+import primitives from '../../../src/web/primitives.css?inline';
 import {
   GIB,
   MIB,
@@ -9,6 +10,46 @@ import {
 } from '../../../src/web/disk-planner.js';
 import { h } from '../dom.js';
 import { FIRST, history, type Ctx, type Page } from '../page.js';
+
+function attachPlannerSheets(host: HTMLElement): ShadowRoot {
+  const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+  if (typeof CSSStyleSheet === 'function' && typeof CSSStyleSheet.prototype.replaceSync === 'function' && 'adoptedStyleSheets' in root) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(primitives);
+    root.adoptedStyleSheets = [sheet];
+  } else {
+    let style = root.querySelector<HTMLStyleElement>('style[data-dp-primitives]');
+    if (!style) {
+      style = host.ownerDocument.createElement('style');
+      style.setAttribute('data-dp-primitives', '');
+      root.appendChild(style);
+    }
+    style.textContent = primitives;
+  }
+  return root;
+}
+
+function syncThemeAttributes(host: HTMLElement, plannerEl: HTMLElement, ctx: Ctx): void {
+  const mode = ctx.view.mode;
+  const scheme = ctx.view.skin === 't3' || ctx.view.skin === 'ergon' || ctx.view.skin === 'demo' ? ctx.view.skin : null;
+  const motion = ctx.view.props['lessMotion'] === 'true' ? 'reduced' : null;
+  const stageEl = host.closest<HTMLElement>('.stage');
+  const contrast = stageEl?.getAttribute('data-as-contrast') ?? ctx.view.props['contrast'] ?? null;
+  const transparency = stageEl?.getAttribute('data-as-transparency') ?? ctx.view.props['transparency'] ?? null;
+
+  for (const el of [host, plannerEl]) {
+    if (mode) el.setAttribute('data-as-theme', mode);
+    else el.removeAttribute('data-as-theme');
+    if (scheme) el.setAttribute('data-as-scheme', scheme);
+    else el.removeAttribute('data-as-scheme');
+    if (contrast) el.setAttribute('data-as-contrast', contrast);
+    else el.removeAttribute('data-as-contrast');
+    if (motion) el.setAttribute('data-as-motion', motion);
+    else el.removeAttribute('data-as-motion');
+    if (transparency) el.setAttribute('data-as-transparency', transparency);
+    else el.removeAttribute('data-as-transparency');
+  }
+}
 
 const PRESETS: Readonly<Record<string, DiskLayoutSnapshot>> = {
   cluster: {
@@ -310,7 +351,14 @@ export function diskPlannerPage(): Page {
             next.copy(JSON.stringify(plan, null, 2), 'disk plan JSON');
           },
         });
-        mount.replaceChildren(handle.element);
+        const shadow = attachPlannerSheets(mount);
+        const existingStyle = shadow.querySelector<HTMLStyleElement>('style[data-dp-primitives]');
+        if (existingStyle) {
+          shadow.replaceChildren(existingStyle, handle.element);
+        } else {
+          shadow.replaceChildren(handle.element);
+        }
+        syncThemeAttributes(mount, handle.element, next);
       } else if (
         presetKey !== lastPreset ||
         showUsed !== lastShowUsed ||
@@ -326,6 +374,9 @@ export function diskPlannerPage(): Page {
           allowCrossNode: allowCross,
           readOnly,
         });
+        syncThemeAttributes(mount, handle.element, next);
+      } else {
+        syncThemeAttributes(mount, handle.element, next);
       }
     },
     snippets: (ctx) => [
