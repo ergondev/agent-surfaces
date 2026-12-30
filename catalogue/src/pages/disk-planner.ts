@@ -1,0 +1,396 @@
+// Dedicated catalogue showcase for the interactive Disk & Partition Planner component.
+// Uses strictly generic, infra-agnostic fixture names (node-alpha, node-beta, node-gamma).
+import primitives from '../../../src/web/primitives.css?inline';
+import {
+  GIB,
+  MIB,
+  renderDiskPartitionPlanner,
+  type DiskLayoutSnapshot,
+  type DiskPlannerHandle,
+} from '../../../src/web/disk-planner.js';
+import { h } from '../dom.js';
+import { FIRST, history, type Ctx, type Page } from '../page.js';
+
+function attachPlannerSheets(host: HTMLElement): ShadowRoot {
+  const root = host.shadowRoot ?? host.attachShadow({ mode: 'open' });
+  if (typeof CSSStyleSheet === 'function' && typeof CSSStyleSheet.prototype.replaceSync === 'function' && 'adoptedStyleSheets' in root) {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(primitives);
+    root.adoptedStyleSheets = [sheet];
+  } else {
+    let style = root.querySelector<HTMLStyleElement>('style[data-dp-primitives]');
+    if (!style) {
+      style = host.ownerDocument.createElement('style');
+      style.setAttribute('data-dp-primitives', '');
+      root.appendChild(style);
+    }
+    style.textContent = primitives;
+  }
+  return root;
+}
+
+function syncThemeAttributes(host: HTMLElement, plannerEl: HTMLElement, ctx: Ctx): void {
+  const mode = ctx.view.mode;
+  const scheme = ctx.view.skin === 't3' || ctx.view.skin === 'ergon' || ctx.view.skin === 'demo' ? ctx.view.skin : null;
+  const motion = ctx.view.props['lessMotion'] === 'true' ? 'reduced' : null;
+  const stageEl = host.closest<HTMLElement>('.stage');
+  const contrast = stageEl?.getAttribute('data-as-contrast') ?? ctx.view.props['contrast'] ?? null;
+  const transparency = stageEl?.getAttribute('data-as-transparency') ?? ctx.view.props['transparency'] ?? null;
+
+  for (const el of [host, plannerEl]) {
+    if (mode) el.setAttribute('data-as-theme', mode);
+    else el.removeAttribute('data-as-theme');
+    if (scheme) el.setAttribute('data-as-scheme', scheme);
+    else el.removeAttribute('data-as-scheme');
+    if (contrast) el.setAttribute('data-as-contrast', contrast);
+    else el.removeAttribute('data-as-contrast');
+    if (motion) el.setAttribute('data-as-motion', motion);
+    else el.removeAttribute('data-as-motion');
+    if (transparency) el.setAttribute('data-as-transparency', transparency);
+    else el.removeAttribute('data-as-transparency');
+  }
+}
+
+const PRESETS: Readonly<Record<string, DiskLayoutSnapshot>> = {
+  cluster: {
+    id: 'preset-cluster',
+    nodes: [
+      {
+        id: 'node-alpha',
+        name: 'node-alpha',
+        role: 'compute',
+        disks: [
+          {
+            id: 'alpha-nvme0',
+            device: '/dev/nvme0n1',
+            model: 'Generic NVMe Gen4 1TB',
+            bus: 'NVMe',
+            tableType: 'GPT',
+            sizeBytes: 1000 * GIB,
+            partitions: [
+              {
+                id: 'a-efi',
+                label: 'EFI',
+                device: '/dev/nvme0n1p1',
+                fsType: 'vfat',
+                mountPoint: '/boot/efi',
+                startBytes: 0,
+                sizeBytes: 2 * GIB,
+                usedBytes: 256 * MIB,
+                locked: true,
+                lockReason: 'EFI system partition is locked while system firmware references it.',
+              },
+              {
+                id: 'a-root',
+                label: 'System Root',
+                device: '/dev/nvme0n1p2',
+                fsType: 'ext4',
+                mountPoint: '/',
+                startBytes: 2 * GIB,
+                sizeBytes: 240 * GIB,
+                usedBytes: 118 * GIB,
+              },
+              {
+                id: 'a-data',
+                label: 'Workloads',
+                device: '/dev/nvme0n1p3',
+                fsType: 'btrfs',
+                mountPoint: '/var/lib/workloads',
+                startBytes: 342 * GIB,
+                sizeBytes: 380 * GIB,
+                usedBytes: 210 * GIB,
+              },
+            ],
+          },
+          {
+            id: 'alpha-sda',
+            device: '/dev/sda',
+            model: 'Generic SATA SSD 2TB',
+            bus: 'SATA',
+            tableType: 'GPT',
+            sizeBytes: 2000 * GIB,
+            partitions: [
+              {
+                id: 'a-archive',
+                label: 'Archive Pool',
+                device: '/dev/sda1',
+                fsType: 'xfs',
+                mountPoint: '/srv/archive',
+                startBytes: 0,
+                sizeBytes: 1200 * GIB,
+                usedBytes: 740 * GIB,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'node-beta',
+        name: 'node-beta',
+        role: 'storage',
+        disks: [
+          {
+            id: 'beta-nvme0',
+            device: '/dev/nvme0n1',
+            model: 'Generic NVMe Gen4 1TB',
+            bus: 'NVMe',
+            tableType: 'GPT',
+            sizeBytes: 1000 * GIB,
+            partitions: [
+              {
+                id: 'b-swap',
+                label: 'Swap',
+                device: '/dev/nvme0n1p1',
+                fsType: 'swap',
+                mountPoint: 'swap',
+                startBytes: 0,
+                sizeBytes: 32 * GIB,
+                usedBytes: 4 * GIB,
+              },
+              {
+                id: 'b-db',
+                label: 'Database',
+                device: '/dev/nvme0n1p2',
+                fsType: 'zfs',
+                mountPoint: '/srv/db',
+                startBytes: 32 * GIB,
+                sizeBytes: 420 * GIB,
+                usedBytes: 280 * GIB,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'node-gamma',
+        name: 'node-gamma',
+        role: 'replica',
+        disks: [
+          {
+            id: 'gamma-sdb',
+            device: '/dev/sdb',
+            model: 'Generic SATA SSD 1TB',
+            bus: 'SATA',
+            tableType: 'GPT',
+            sizeBytes: 1000 * GIB,
+            partitions: [
+              {
+                id: 'g-cache',
+                label: 'Build Cache',
+                device: '/dev/sdb1',
+                fsType: 'ext4',
+                mountPoint: '/var/cache/build',
+                startBytes: 0,
+                sizeBytes: 300 * GIB,
+                usedBytes: 95 * GIB,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+  single: {
+    id: 'preset-single',
+    nodes: [
+      {
+        id: 'node-alpha',
+        name: 'node-alpha',
+        role: 'workstation',
+        disks: [
+          {
+            id: 'single-nvme0',
+            device: '/dev/nvme0n1',
+            model: 'Generic NVMe 512GB',
+            bus: 'NVMe',
+            tableType: 'GPT',
+            sizeBytes: 512 * GIB,
+            partitions: [
+              {
+                id: 's-efi',
+                label: 'EFI',
+                device: '/dev/nvme0n1p1',
+                fsType: 'vfat',
+                mountPoint: '/boot/efi',
+                startBytes: 0,
+                sizeBytes: 1 * GIB,
+                usedBytes: 180 * MIB,
+                locked: true,
+              },
+              {
+                id: 's-os',
+                label: 'OS',
+                device: '/dev/nvme0n1p2',
+                fsType: 'ext4',
+                mountPoint: '/',
+                startBytes: 1 * GIB,
+                sizeBytes: 160 * GIB,
+                usedBytes: 84 * GIB,
+              },
+              {
+                id: 's-home',
+                label: 'Home',
+                device: '/dev/nvme0n1p3',
+                fsType: 'btrfs',
+                mountPoint: '/home',
+                startBytes: 240 * GIB,
+                sizeBytes: 180 * GIB,
+                usedBytes: 112 * GIB,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  },
+};
+
+const USAGE_CODE = `import { renderDiskPartitionPlanner, GIB, MIB } from '@ergondev/agent-surfaces';
+
+const planner = renderDiskPartitionPlanner(snapshot, {
+  showUsedOverlay: true,
+  allowCrossNode: true,
+  readOnly: false,
+  alignBytes: 1 * MIB,
+  onChange: (state) => {
+    console.log('Pending ops:', state.operations.length);
+  },
+  onExportPlan: (plan) => {
+    console.log('Exported JSON diff:', plan.diff);
+  },
+});
+
+container.appendChild(planner.element);`;
+
+export function diskPlannerPage(): Page {
+  let handle: DiskPlannerHandle | null = null;
+  let mountedEl: HTMLElement | null = null;
+  let lastOpCount = 0;
+  let lastPreset = '';
+  let lastShowUsed = true;
+  let lastAllowCross = true;
+  let lastReadOnly = false;
+
+  const getPreset = (ctx: Ctx): string => {
+    const raw = ctx.view.props['preset'];
+    return raw === 'single' ? 'single' : 'cluster';
+  };
+  const getShowUsed = (ctx: Ctx): boolean => ctx.view.props['showUsedOverlay'] !== 'false';
+  const getAllowCross = (ctx: Ctx): boolean => ctx.view.props['allowCrossNode'] !== 'false';
+  const getReadOnly = (ctx: Ctx): boolean => ctx.view.props['readOnly'] === 'true';
+
+  return {
+    area: 'live',
+    group: 'Surfaces in the thread',
+    label: 'review',
+    path: 'surfaces/disk-planner',
+    title: 'Disk & Partition Planner',
+    summary:
+      'Interactive, non-destructive disk and partition planner with minimal transparent dotted node groups, inline Pointer Events edge-resize and body-drag across disks and nodes, keyboard handle resize, and structured JSON plan export.',
+    ...history({
+      '0.5.0': FIRST,
+    }),
+    rules: [
+      'All resizing and moving happens inline on the disk bars via window-delegated Pointer Events (no inspector panel, no HTML5 draggable).',
+      'Partitions can never shrink below their used content floor (shown by the inner fill bar and live "at content floor" readout).',
+      'Locked partitions (for example EFI boot partitions) cannot be resized, moved, or reordered.',
+      'Resize handles are keyboard-accessible separators (ArrowLeft/ArrowRight, Shift for larger step) with live region announcements.',
+      'Transparent layout with dotted fieldset/legend borders per node and zero one-sided thick left accent borders.',
+    ],
+    wants: 1080,
+    controls: {
+      preset: { kind: 'choice', options: ['cluster', 'single'] },
+      showUsedOverlay: { kind: 'toggle' },
+      allowCrossNode: { kind: 'toggle' },
+      readOnly: { kind: 'toggle' },
+    },
+    value(name, view) {
+      if (name === 'preset') return view.props['preset'] === 'single' ? 'single' : 'cluster';
+      if (name === 'showUsedOverlay') return view.props['showUsedOverlay'] !== 'false';
+      if (name === 'allowCrossNode') return view.props['allowCrossNode'] !== 'false';
+      if (name === 'readOnly') return view.props['readOnly'] === 'true';
+      return undefined;
+    },
+    measured: () =>
+      h('span', { class: 'on-canvas' }, `${lastOpCount} pending ${lastOpCount === 1 ? 'operation' : 'operations'}`),
+    stage() {
+      return h('div', {
+        'data-own': 'disk-planner-mount',
+        'data-k': 'disk-planner-mount',
+        style: 'width: 100%; min-width: 0;',
+      });
+    },
+    after(stage, next) {
+      const mount = stage.matches('[data-own="disk-planner-mount"]')
+        ? stage
+        : stage.querySelector<HTMLElement>('[data-own="disk-planner-mount"]');
+      if (!mount) return;
+      const presetKey = getPreset(next);
+      const showUsed = getShowUsed(next);
+      const allowCross = getAllowCross(next);
+      const readOnly = getReadOnly(next);
+      const snapshot = PRESETS[presetKey] ?? PRESETS['cluster']!;
+
+      if (!handle || mount !== mountedEl) {
+        handle?.destroy();
+        mountedEl = mount;
+        lastPreset = presetKey;
+        lastShowUsed = showUsed;
+        lastAllowCross = allowCross;
+        lastReadOnly = readOnly;
+        lastOpCount = 0;
+        handle = renderDiskPartitionPlanner(snapshot, {
+          showUsedOverlay: showUsed,
+          allowCrossNode: allowCross,
+          readOnly,
+          alignBytes: 1 * MIB,
+          onChange: (state) => {
+            lastOpCount = state.operations.length;
+          },
+          onExportPlan: (plan) => {
+            next.copy(JSON.stringify(plan, null, 2), 'disk plan JSON');
+          },
+        });
+        const shadow = attachPlannerSheets(mount);
+        const existingStyle = shadow.querySelector<HTMLStyleElement>('style[data-dp-primitives]');
+        if (existingStyle) {
+          shadow.replaceChildren(existingStyle, handle.element);
+        } else {
+          shadow.replaceChildren(handle.element);
+        }
+        syncThemeAttributes(mount, handle.element, next);
+      } else if (
+        presetKey !== lastPreset ||
+        showUsed !== lastShowUsed ||
+        allowCross !== lastAllowCross ||
+        readOnly !== lastReadOnly
+      ) {
+        lastPreset = presetKey;
+        lastShowUsed = showUsed;
+        lastAllowCross = allowCross;
+        lastReadOnly = readOnly;
+        handle.update(snapshot, {
+          showUsedOverlay: showUsed,
+          allowCrossNode: allowCross,
+          readOnly,
+        });
+        syncThemeAttributes(mount, handle.element, next);
+      } else {
+        syncThemeAttributes(mount, handle.element, next);
+      }
+    },
+    snippets: (ctx) => [
+      { title: 'Use it from the package', language: 'ts', text: USAGE_CODE },
+      {
+        title: 'Current fixture snapshot',
+        language: 'json',
+        text: JSON.stringify(PRESETS[getPreset(ctx)] ?? PRESETS['cluster'], null, 2),
+      },
+    ],
+    close() {
+      handle?.destroy();
+      handle = null;
+      mountedEl = null;
+    },
+  };
+}

@@ -1,0 +1,1255 @@
+// @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it, vi } from 'vitest';
+
+import * as rootExports from '../src/index.js';
+import * as webExports from '../src/web/index.js';
+import {
+  GIB,
+  MIB,
+  applyMove,
+  applyReorder,
+  applyResize,
+  buildDiskPlanExport,
+  clampResizeSize,
+  computeDiskSegments,
+  computeDiskTotals,
+  computeResizeBounds,
+  renderDiskPartitionPlanner,
+  type DiskLayoutSnapshot,
+} from '../src/web/disk-planner.js';
+
+const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+
+function makeFixture(): DiskLayoutSnapshot {
+  return {
+    id: 'test-layout',
+    nodes: [
+      {
+        id: 'node-01',
+        name: 'node-01',
+        role: 'compute',
+        disks: [
+          {
+            id: 'd1',
+            device: '/dev/nvme0n1',
+            model: 'Generic NVMe 500GB',
+            bus: 'NVMe',
+            tableType: 'GPT',
+            sizeBytes: 500 * GIB,
+            partitions: [
+              {
+                id: 'p-efi',
+                label: 'EFI',
+                fsType: 'vfat',
+                mountPoint: '/boot/efi',
+                startBytes: 0,
+                sizeBytes: 2 * GIB,
+                usedBytes: 256 * MIB,
+                locked: true,
+                lockReason: 'EFI partition is locked.',
+              },
+              {
+                id: 'p-root',
+                label: 'Root',
+                fsType: 'ext4',
+                mountPoint: '/',
+                startBytes: 2 * GIB,
+                sizeBytes: 100 * GIB,
+                usedBytes: 60 * GIB,
+              },
+              {
+                id: 'p-data',
+                label: 'Data',
+                fsType: 'btrfs',
+                mountPoint: '/data',
+                startBytes: 150 * GIB,
+                sizeBytes: 120 * GIB,
+                usedBytes: 40 * GIB,
+              },
+            ],
+          },
+          {
+            id: 'd2',
+            device: '/dev/sda',
+            model: 'Generic SATA 1TB',
+            bus: 'SATA',
+            tableType: 'GPT',
+            sizeBytes: 1000 * GIB,
+            partitions: [
+              {
+                id: 'p-archive',
+                label: 'Archive',
+                fsType: 'xfs',
+                mountPoint: '/archive',
+                startBytes: 0,
+                sizeBytes: 200 * GIB,
+                usedBytes: 80 * GIB,
+              },
+            ],
+          },
+        ],
+      },
+      {
+        id: 'node-02',
+        name: 'node-02',
+        role: 'storage',
+        disks: [
+          {
+            id: 'd3',
+            device: '/dev/sdb',
+            model: 'Generic SATA 500GB',
+            bus: 'SATA',
+            tableType: 'GPT',
+            sizeBytes: 500 * GIB,
+            partitions: [
+              {
+                id: 'p-small-gap-blocker',
+                label: 'Ledger',
+                fsType: 'zfs',
+                mountPoint: '/ledger',
+                startBytes: 0,
+                sizeBytes: 450 * GIB,
+                usedBytes: 200 * GIB,
+              },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+}
+
+describe('disk-planner exports', () => {
+  it('re-exports planner API from src/index.ts and src/web/index.ts', () => {
+    expect(rootExports.renderDiskPartitionPlanner).toBe(renderDiskPartitionPlanner);
+    expect(webExports.renderDiskPartitionPlanner).toBe(renderDiskPartitionPlanner);
+    expect(rootExports.computeDiskSegments).toBe(computeDiskSegments);
+    expect(webExports.applyResize).toBe(applyResize);
+  });
+});
+
+describe('disk-planner pure layout engine', () => {
+  it('computes contiguous segments covering [0, disk.sizeBytes] with exact gaps', () => {
+    const snap = makeFixture();
+    const disk = snap.nodes[0]!.disks[0]!;
+    const segments = computeDiskSegments(disk, 'node-01');
+
+    expect(segments.map((s) => s.kind)).toEqual([
+      'partition',
+      'partition',
+      'unallocated',
+      'partition',
+      'unallocated',
+    ]);
+    expect(segments[0]!.startBytes).toBe(0);
+    expect(segments[segments.length - 1]!.endBytes).toBe(disk.sizeBytes);
+
+    let total = 0;
+    for (let i = 0; i < segments.length; i++) {
+      const seg = segments[i]!;
+      total += seg.sizeBytes;
+      if (i > 0) {
+        expect(seg.startBytes).toBe(segments[i - 1]!.endBytes);
+      }
+    }
+    expect(total).toBe(disk.sizeBytes);
+
+    const totals = computeDiskTotals(disk);
+    expect(totals.totalBytes).toBe(500 * GIB);
+    expect(totals.allocatedBytes).toBe(222 * GIB);
+    expect(totals.freeBytes).toBe(278 * GIB);
+    expect(totals.unallocatedGapCount).toBe(2);
+  });
+
+  it('computes exact resize bounds for right and left edges', () => {
+    const disk = makeFixture().nodes[0]!.disks[0]!;
+    const rightBounds = computeResizeBounds(disk, 'p-root', 'right');
+    expect(rightBounds).not.toBeNull();
+    expect(rightBounds!.minSizeBytes).toBe(60 * GIB); // usedBytes floor
+    expect(rightBounds!.maxSizeBytes).toBe(148 * GIB); // up to p-data start (150G - 2G)
+
+    const leftBounds = computeResizeBounds(disk, 'p-data', 'left');
+    expect(leftBounds).not.toBeNull();
+    expect(leftBounds!.minSizeBytes).toBe(40 * GIB); // usedBytes floor
+    expect(leftBounds!.maxSizeBytes).toBe(168 * GIB); // 120G + 48G gap before p-data
+  });
+
+  it('clamps resize strictly at usedBytes floor and rejects strict shrink below used', () => {
+    const snap = makeFixture();
+    const bounds = computeResizeBounds(snap.nodes[0]!.disks[0]!, 'p-root', 'right')!;
+    expect(clampResizeSize(bounds, 10 * GIB)).toBe(60 * GIB);
+    expect(clampResizeSize(bounds, 999 * GIB)).toBe(148 * GIB);
+
+    const strictFail = applyResize(snap, {
+      partitionId: 'p-root',
+      edge: 'right',
+      newSizeBytes: 30 * GIB,
+      clamp: false,
+    });
+    expect(strictFail.ok).toBe(false);
+    expect(strictFail.validation.code).toBe('below_used');
+
+    const clampedOk = applyResize(snap, {
+      partitionId: 'p-root',
+      edge: 'right',
+      newSizeBytes: 30 * GIB,
+      clamp: true,
+    });
+    expect(clampedOk.ok).toBe(true);
+    expect(clampedOk.operation?.after.sizeBytes).toBe(60 * GIB);
+    expect(clampedOk.operation?.sizeDeltaBytes).toBe(-40 * GIB);
+  });
+
+  it('resizes from the left edge shifting startBytes cleanly without moving endBytes', () => {
+    const snap = makeFixture();
+    const res = applyResize(snap, {
+      partitionId: 'p-data',
+      edge: 'left',
+      newSizeBytes: 140 * GIB,
+      clamp: false,
+    });
+    expect(res.ok).toBe(true);
+    expect(res.operation?.before.startBytes).toBe(150 * GIB);
+    expect(res.operation?.after.startBytes).toBe(130 * GIB);
+    expect(res.operation!.after.startBytes + res.operation!.after.sizeBytes).toBe(270 * GIB);
+  });
+
+  it('rejects resize and move on locked partitions', () => {
+    const snap = makeFixture();
+    const resizeLocked = applyResize(snap, {
+      partitionId: 'p-efi',
+      edge: 'right',
+      newSizeBytes: 4 * GIB,
+    });
+    expect(resizeLocked.ok).toBe(false);
+    expect(resizeLocked.validation.code).toBe('locked');
+
+    const moveLocked = applyMove(snap, {
+      partitionId: 'p-efi',
+      targetNodeId: 'node-01',
+      targetDiskId: 'd2',
+    });
+    expect(moveLocked.ok).toBe(false);
+    expect(moveLocked.validation.code).toBe('locked');
+  });
+
+  it('moves partition within same disk, across disks, and across nodes', () => {
+    const snap = makeFixture();
+
+    // Same-disk move of p-root into trailing gap (270G..500G)
+    const sameDisk = applyMove(snap, {
+      partitionId: 'p-root',
+      targetNodeId: 'node-01',
+      targetDiskId: 'd1',
+      targetStartBytes: 300 * GIB,
+    });
+    expect(sameDisk.ok).toBe(true);
+    expect(sameDisk.operation?.type).toBe('move');
+
+    // Cross-disk migration (node-01 d1 -> node-01 d2)
+    const crossDisk = applyMove(snap, {
+      partitionId: 'p-data',
+      targetNodeId: 'node-01',
+      targetDiskId: 'd2',
+    });
+    expect(crossDisk.ok).toBe(true);
+    expect(crossDisk.operation?.type).toBe('migrate_disk');
+    expect(crossDisk.snapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-data')).toBeUndefined();
+    expect(crossDisk.snapshot.nodes[0]!.disks[1]!.partitions.find((p) => p.id === 'p-data')).toBeDefined();
+
+    // Cross-node migration disabled
+    const crossNodeBlocked = applyMove(snap, {
+      partitionId: 'p-data',
+      targetNodeId: 'node-02',
+      targetDiskId: 'd3',
+      allowCrossNode: false,
+    });
+    expect(crossNodeBlocked.ok).toBe(false);
+    expect(crossNodeBlocked.validation.code).toBe('cross_node_disabled');
+
+    // Insufficient space on node-02 d3 (only 50G free, p-data is 120G)
+    const noSpace = applyMove(snap, {
+      partitionId: 'p-data',
+      targetNodeId: 'node-02',
+      targetDiskId: 'd3',
+    });
+    expect(noSpace.ok).toBe(false);
+    expect(noSpace.validation.code).toBe('insufficient_space');
+
+    // Cross-node migration succeeds when target has enough space
+    const crossNodeOk = applyMove(
+      {
+        ...snap,
+        nodes: [
+          snap.nodes[0]!,
+          {
+            ...snap.nodes[1]!,
+            disks: [{ ...snap.nodes[1]!.disks[0]!, sizeBytes: 700 * GIB }],
+          },
+        ],
+      },
+      {
+        partitionId: 'p-data',
+        targetNodeId: 'node-02',
+        targetDiskId: 'd3',
+      },
+    );
+    expect(crossNodeOk.ok).toBe(true);
+    expect(crossNodeOk.operation?.type).toBe('migrate_node');
+  });
+
+  it('reorders unlocked partitions and rejects moving locked partitions', () => {
+    const snap = makeFixture();
+    const lockedFail = applyReorder(snap, {
+      diskId: 'd1',
+      orderedPartitionIds: ['p-root', 'p-efi', 'p-data'],
+    });
+    expect(lockedFail.ok).toBe(false);
+    expect(lockedFail.validation.code).toBe('locked');
+
+    const ok = applyReorder(snap, {
+      diskId: 'd1',
+      orderedPartitionIds: ['p-efi', 'p-data', 'p-root'],
+    });
+    expect(ok.ok).toBe(true);
+    expect(ok.operation?.type).toBe('reorder');
+    const parts = ok.snapshot.nodes[0]!.disks[0]!.partitions;
+    expect(parts.map((p) => p.id)).toEqual(['p-efi', 'p-data', 'p-root']);
+    expect(parts[1]!.startBytes).toBe(2 * GIB);
+    expect(parts[2]!.startBytes).toBe(122 * GIB);
+  });
+
+  it('exports a structured non-destructive JSON plan with diff', () => {
+    const snap = makeFixture();
+    const r1 = applyResize(snap, {
+      partitionId: 'p-root',
+      edge: 'right',
+      newSizeBytes: 120 * GIB,
+    });
+    const plan = buildDiskPlanExport(snap, r1.snapshot, [r1.operation!]);
+    expect(plan.version).toBe(1);
+    expect(plan.nonDestructive).toBe(true);
+    expect(plan.operationCount).toBe(1);
+    expect(plan.diff).toHaveLength(1);
+    expect(plan.diff[0]!.resized).toBe(true);
+    expect(plan.diff[0]!.sizeDeltaBytes).toBe(20 * GIB);
+  });
+});
+
+describe('disk-planner DOM component', () => {
+  it('renders transparent fieldset/legend nodes, disks, partitions, used overlays, and no inspector or top filter chrome', () => {
+    const onChange = vi.fn();
+    const handle = renderDiskPartitionPlanner(makeFixture(), { onChange });
+    document.body.appendChild(handle.element);
+
+    const nodes = handle.element.querySelectorAll('fieldset.as-dp-node');
+    expect(nodes).toHaveLength(2);
+    expect(handle.element.querySelectorAll('legend.as-dp-node-legend')).toHaveLength(2);
+    expect(handle.element.querySelectorAll('.as-dp-disk')).toHaveLength(3);
+    expect(handle.element.querySelectorAll('.as-dp-part')).toHaveLength(5);
+    expect(handle.element.querySelectorAll('.as-dp-gap').length).toBeGreaterThanOrEqual(3);
+    expect(handle.element.querySelectorAll('.as-dp-used-fill')).toHaveLength(5);
+    expect(handle.element.querySelectorAll('.as-sr-only')).toHaveLength(0);
+    expect(handle.element.querySelectorAll('.as-sr').length).toBeGreaterThanOrEqual(1);
+
+    // No inspector panel, no top header/filter chrome, no HTML5 draggable
+    expect(handle.element.querySelector('.as-dp-inspector')).toBeNull();
+    expect(handle.element.querySelector('.as-dp-input')).toBeNull();
+    expect(handle.element.querySelector('.as-dp-slider')).toBeNull();
+    expect(handle.element.querySelector('.as-dp-header')).toBeNull();
+    expect(handle.element.querySelector('[draggable="true"]')).toBeNull();
+
+    // Minimal footer strip present with Copy JSON / Undo / Redo / Reset
+    const footer = handle.element.querySelector('footer.as-dp-footer');
+    expect(footer).not.toBeNull();
+    const btnLabels = Array.from(footer!.querySelectorAll('button')).map((b) => b.textContent?.trim());
+    expect(btnLabels).toEqual(['Undo', 'Redo', 'Reset', 'Copy JSON']);
+
+    handle.destroy();
+  });
+
+  it('supports inline window-delegated pointer edge-drag resize clamped at content floor', () => {
+    const handle = renderDiskPartitionPlanner(makeFixture());
+    document.body.appendChild(handle.element);
+
+    const bar = handle.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    Object.defineProperty(bar, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, right: 500, bottom: 68, width: 500, height: 68 }),
+    });
+
+    // Drag p-root right edge +20px (+20 GiB on 500 GiB / 500px bar)
+    const rightHandle = handle.element.querySelector<HTMLElement>(
+      '.as-dp-handle-right[data-partition-id="p-root"]',
+    )!;
+    rightHandle.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 1, button: 0, clientX: 102, clientY: 30, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 1, clientX: 122, clientY: 30 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 1, clientX: 122, clientY: 30 }));
+
+    expect(handle.getState().operations).toHaveLength(1);
+    expect(handle.getState().operations[0]!.type).toBe('resize');
+    expect(handle.getState().operations[0]!.after.sizeBytes).toBe(120 * GIB);
+
+    // Drag p-root right edge far left past usedBytes (60 GiB) -> clamps at floor and shows tooltip readout
+    const rightHandle2 = handle.element.querySelector<HTMLElement>(
+      '.as-dp-handle-right[data-partition-id="p-root"]',
+    )!;
+    rightHandle2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 2, button: 0, clientX: 122, clientY: 30, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 2, clientX: 10, clientY: 30 }));
+    const tooltip = handle.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!;
+    expect(tooltip.hidden).toBe(false);
+    expect(tooltip.textContent).toContain('at content floor');
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 2, clientX: 10, clientY: 30 }));
+
+    expect(handle.getState().operations).toHaveLength(2);
+    expect(handle.getState().operations[1]!.after.sizeBytes).toBe(60 * GIB);
+
+    handle.destroy();
+  });
+
+  it('supports inline pointer body-drag move within disk and across disks/nodes', () => {
+    const snap = makeFixture();
+    // Give node-02 d3 enough free space for p-data (120 GiB)
+    const roomy: DiskLayoutSnapshot = {
+      ...snap,
+      nodes: [
+        snap.nodes[0]!,
+        {
+          ...snap.nodes[1]!,
+          disks: [{ ...snap.nodes[1]!.disks[0]!, sizeBytes: 700 * GIB }],
+        },
+      ],
+    };
+    const handle = renderDiskPartitionPlanner(roomy);
+    document.body.appendChild(handle.element);
+
+    const mockRect = (el: HTMLElement | null, left: number, top: number, right: number, bottom: number) => {
+      if (!el) return;
+      Object.defineProperty(el, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }),
+      });
+    };
+
+    // Mock target gap on node-02 d3 (trailing gap after p-small-gap-blocker)
+    const targetGap = handle.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d3"]')!;
+    mockRect(targetGap, 200, 300, 500, 368);
+
+    // Drag p-data from d1 across nodes onto d3 gap
+    const dataPart = handle.element.querySelector<HTMLElement>('[data-partition-id="p-data"]')!;
+    mockRect(dataPart, 150, 10, 270, 78);
+
+    dataPart.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 10, button: 0, clientX: 200, clientY: 40, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 10, clientX: 260, clientY: 330 }));
+
+    // Highlighted gaps and floating drag ghost are shown during drag
+    expect(handle.element.querySelectorAll('.as-dp-drop-valid').length).toBeGreaterThanOrEqual(1);
+    expect(handle.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!.hidden).toBe(false);
+
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 10, clientX: 260, clientY: 330 }));
+
+    expect(handle.getState().operations).toHaveLength(1);
+    expect(handle.getState().operations[0]!.type).toBe('migrate_node');
+
+    // Now move p-root within d1 into trailing gap
+    const d1Gaps = handle.element.querySelectorAll<HTMLElement>('.as-dp-gap[data-disk-id="d1"]');
+    const trailingGap = d1Gaps[d1Gaps.length - 1]!;
+    mockRect(trailingGap, 150, 10, 490, 78);
+
+    const rootPart = handle.element.querySelector<HTMLElement>('[data-partition-id="p-root"]')!;
+    rootPart.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 11, button: 0, clientX: 50, clientY: 40, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 11, clientX: 300, clientY: 40 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 11, clientX: 300, clientY: 40 }));
+
+    expect(handle.getState().operations).toHaveLength(2);
+    expect(handle.getState().operations[1]!.type).toBe('move');
+
+    handle.destroy();
+  });
+
+  it('supports keyboard handle resize, undo, redo, reset, and exportPlan', () => {
+    const onExportPlan = vi.fn();
+    const handle = renderDiskPartitionPlanner(makeFixture(), { onExportPlan });
+    document.body.appendChild(handle.element);
+
+    // Select p-root via its focusable body button (sibling of resize handles inside role="group")
+    const rootBody = handle.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    rootBody.click();
+    expect(handle.getState().selectedPartitionId).toBe('p-root');
+    const updatedRootBody = handle.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    expect(updatedRootBody.getAttribute('aria-pressed')).toBe('true');
+
+    // Resize p-root right edge via ArrowRight on handle (+1 GiB)
+    const rightHandle = handle.element.querySelector<HTMLElement>(
+      '.as-dp-handle-right[data-partition-id="p-root"]',
+    )!;
+    expect(rightHandle.parentElement?.getAttribute('role')).toBe('group');
+    expect(rightHandle.getAttribute('aria-valuetext')).toBe('100 GiB');
+    rightHandle.focus();
+    rightHandle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+
+    expect(handle.getState().operations).toHaveLength(1);
+    expect(handle.getState().operations[0]!.after.sizeBytes).toBe(101 * GIB);
+    expect(handle.element.querySelectorAll('.as-dp-op-row')).toHaveLength(1);
+
+    // Undo / Redo / Export / Reset
+    expect(handle.undo()).toBe(true);
+    expect(handle.getState().operations).toHaveLength(0);
+    expect(handle.getState().canRedo).toBe(true);
+
+    expect(handle.redo()).toBe(true);
+    expect(handle.getState().operations).toHaveLength(1);
+
+    const plan = handle.exportPlan();
+    expect(onExportPlan).toHaveBeenCalledTimes(1);
+    expect(plan.operationCount).toBe(1);
+    expect(plan.nonDestructive).toBe(true);
+
+    handle.reset();
+    expect(handle.getState().operations).toHaveLength(0);
+    expect(handle.getState().canUndo).toBe(false);
+
+    handle.destroy();
+  });
+
+  it('disables mutations in readOnly mode', () => {
+    const handle = renderDiskPartitionPlanner(makeFixture(), { readOnly: true });
+    document.body.appendChild(handle.element);
+
+    const res = handle.resizePartition({
+      partitionId: 'p-root',
+      edge: 'right',
+      newSizeBytes: 120 * GIB,
+    });
+    expect(res.ok).toBe(false);
+    expect(res.validation.code).toBe('read_only');
+    expect(handle.element.querySelectorAll('.as-dp-handle')).toHaveLength(0);
+
+    handle.destroy();
+  });
+
+  it('satisfies CSS invariants: no thick left accent borders, transparent dotted layout, 12px handles', () => {
+    const css = readFileSync(resolve(repoRoot, 'src/web/primitives.css'), 'utf8');
+    const dpStart = css.indexOf('/* ---------------------------------------------------------------- disk & partition planner */');
+    const dpEnd = css.indexOf('/* ---------------------------------------------------------------- less motion */');
+    expect(dpStart).toBeGreaterThan(-1);
+    expect(dpEnd).toBeGreaterThan(dpStart);
+
+    const section = css.slice(dpStart, dpEnd);
+    expect(section).not.toMatch(/border-left\s*:\s*[2-9]px/i);
+    expect(section).not.toMatch(/border-inline-start\s*:\s*[2-9]px/i);
+    expect(section).not.toContain('position: fixed');
+    expect(section).not.toContain('.as-dp-inspector');
+    expect(section).toContain('var(--as-');
+    expect(section).toContain('tabular-nums');
+    expect(section).toContain('forced-colors: active');
+    expect(section).toContain('overflow-x: clip');
+    expect(section).toContain('min-width: 0');
+    expect(section).toContain('border: 1px dotted var(--as-border-strong)');
+    expect(section).toContain('background: transparent');
+    expect(section).toContain('width: 12px');
+    expect(section).toContain('cursor: ew-resize');
+    expect(section).toContain('touch-action: none');
+    expect(section).toContain('min-width: 8px');
+    expect(section).toContain('.as-dp [hidden]');
+    expect(section).toContain('display: none !important');
+  });
+});
+
+describe('disk-planner PR #38 regression tests', () => {
+  it('places same-disk drop by target byte range instead of first-fit when gap IDs merge', () => {
+    const snap: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 800 * GIB,
+              partitions: [
+                { id: 'A', label: 'A', fsType: 'ext4', startBytes: 200 * GIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+                { id: 'B', label: 'B', fsType: 'ext4', startBytes: 500 * GIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const gaps = computeDiskSegments(snap.nodes[0]!.disks[0]!, 'n').filter((g) => g.kind === 'unallocated');
+    const lastGap = gaps[gaps.length - 1]!;
+    const r = applyMove(snap, {
+      partitionId: 'B',
+      targetNodeId: 'n',
+      targetDiskId: 'd',
+      targetGapId: lastGap.id,
+      targetStartBytes: 700 * GIB,
+    });
+    expect(r.ok).toBe(true);
+    const movedB = r.snapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'B')!;
+    expect(movedB.startBytes).toBe(700 * GIB);
+
+    // Non-adjacent gap with explicit targetStartBytes honors requested offset
+    const r2 = applyMove(snap, {
+      partitionId: 'A',
+      targetNodeId: 'n',
+      targetDiskId: 'd',
+      targetGapId: lastGap.id,
+      targetStartBytes: 700 * GIB,
+    });
+    expect(r2.ok).toBe(true);
+    const movedA = r2.snapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'A')!;
+    expect(movedA.startBytes).toBe(700 * GIB);
+  });
+
+  it('allows sliding a partition into a smaller adjacent gap on the same disk', () => {
+    const snap: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 800 * GIB,
+              partitions: [
+                { id: 'A', label: 'A', fsType: 'ext4', startBytes: 0, sizeBytes: 100 * GIB, usedBytes: 0 },
+                { id: 'B', label: 'B', fsType: 'ext4', startBytes: 150 * GIB, sizeBytes: 650 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const gap = computeDiskSegments(snap.nodes[0]!.disks[0]!, 'n').find((g) => g.kind === 'unallocated')!;
+    const r = applyMove(snap, {
+      partitionId: 'A',
+      targetNodeId: 'n',
+      targetDiskId: 'd',
+      targetGapId: gap.id,
+    });
+    expect(r.ok).toBe(true);
+    expect(r.snapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'A')!.startBytes).toBe(50 * GIB);
+  });
+
+  it('never overlaps neighbour or forces growth on a 16 MiB partition (left and right edges)', () => {
+    const snap: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 800 * GIB,
+              partitions: [
+                { id: 'msr', label: 'msr', fsType: 'raw', startBytes: 0, sizeBytes: 16 * MIB, usedBytes: 0 },
+                { id: 'root', label: 'root', fsType: 'ext4', startBytes: 16 * MIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const disk = snap.nodes[0]!.disks[0]!;
+    const rightBounds = computeResizeBounds(disk, 'msr', 'right')!;
+    expect(rightBounds.maxSizeBytes).toBe(16 * MIB);
+    expect(rightBounds.minSizeBytes).toBe(16 * MIB);
+
+    // Zero-distance pointermove on DOM handle must not grow msr over root
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+    const hd = h.element.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="msr"]')!;
+    hd.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, cancelable: true, clientX: 10, clientY: 10, pointerId: 1, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 10, clientY: 10, pointerId: 1 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 10, clientY: 10, pointerId: 1 }));
+    expect(h.getState().operations).toHaveLength(0);
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions[0]!.sizeBytes).toBe(16 * MIB);
+    h.destroy();
+
+    // Left edge on a 16 MiB partition with free space on the left must not force growth to 64 MiB
+    const snapLeft: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 800 * GIB,
+              partitions: [
+                { id: 'bios', label: 'bios', fsType: 'raw', startBytes: 100 * MIB, sizeBytes: 16 * MIB, usedBytes: 0 },
+                { id: 'root', label: 'root', fsType: 'ext4', startBytes: 116 * MIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const leftBounds = computeResizeBounds(snapLeft.nodes[0]!.disks[0]!, 'bios', 'left')!;
+    expect(leftBounds.minSizeBytes).toBe(16 * MIB);
+    expect(leftBounds.maxSizeBytes).toBe(116 * MIB);
+    const resLeft = applyResize(snapLeft, { partitionId: 'bios', edge: 'left', newSizeBytes: 16 * MIB });
+    expect(resLeft.ok).toBe(false);
+    expect(resLeft.validation.code).toBe('no_change');
+  });
+
+  it('supports keyboard sliding and cross-gap moving while preserving focus', () => {
+    const snap = makeFixture();
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const dataBody = h.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-data"]')!;
+    dataBody.focus();
+    dataBody.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    expect(document.activeElement?.getAttribute('data-partition-id')).toBe('p-data');
+
+    // Slide p-data right by +1 GiB with ArrowRight
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(h.getState().operations).toHaveLength(1);
+    expect(h.getState().operations[0]!.type).toBe('move');
+    expect(h.getState().operations[0]!.after.startBytes).toBe(151 * GIB);
+    expect(document.activeElement?.getAttribute('data-partition-id')).toBe('p-data');
+
+    // Slide larger step with Shift+ArrowRight (+5 GiB)
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', shiftKey: true, bubbles: true }));
+    expect(h.getState().operations[1]!.after.startBytes).toBe(156 * GIB);
+
+    // Jump to another valid gap across disks with ]
+    (document.activeElement as HTMLElement).dispatchEvent(new KeyboardEvent('keydown', { key: ']', bubbles: true }));
+    expect(h.getState().operations.length).toBeGreaterThanOrEqual(3);
+    expect(document.activeElement?.getAttribute('data-partition-id')).toBe('p-data');
+
+    // Undo / Redo / Reset / Copy focus preservation
+    const undoBtn = h.element.querySelector<HTMLElement>('[data-dp-action="undo"]')!;
+    undoBtn.focus();
+    undoBtn.click();
+    expect(h.element.contains(document.activeElement)).toBe(true);
+
+    const copyBtn = h.element.querySelector<HTMLElement>('[data-dp-action="copy"]')!;
+    copyBtn.focus();
+    copyBtn.click();
+    expect(document.activeElement?.getAttribute('data-dp-action')).toBe('copy');
+
+    h.destroy();
+  });
+
+  it('escapes hostile partition IDs, blocks prototype keys, sanitizes bidi, and rejects NaN', () => {
+    const hostileId = 'a"b';
+    const snap: DiskLayoutSnapshot = {
+      nodes: [
+        {
+          id: 'n',
+          name: 'n',
+          disks: [
+            {
+              id: 'd',
+              device: 'd',
+              model: 'm',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 500 * GIB,
+              partitions: [
+                { id: hostileId, label: 'x\u202Egpj', fsType: 'constructor', startBytes: 0, sizeBytes: 100 * GIB, usedBytes: 10 * GIB },
+                { id: 'b', label: 'B', fsType: 'ext4', startBytes: 100 * GIB, sizeBytes: 100 * GIB, usedBytes: 0 },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+    const partEl = h.element.querySelector<HTMLElement>('.as-dp-part')!;
+    expect(partEl.className).not.toContain('native code');
+    expect(partEl.className).toContain('as-dp-fs-ext4');
+    expect(partEl.getAttribute('aria-label')).toContain('[U+202E]');
+
+    // Keyboard action on hostile ID must not throw
+    const bodyBtn = h.element.querySelector<HTMLElement>('.as-dp-part-body')!;
+    bodyBtn.focus();
+    expect(() => bodyBtn.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))).not.toThrow();
+
+    // NaN strict resize and NaN move rejected
+    const nanResize = applyResize(snap, { partitionId: hostileId, edge: 'right', newSizeBytes: Number.NaN, clamp: false });
+    expect(nanResize.ok).toBe(false);
+    const nanMove = applyMove(snap, { partitionId: hostileId, targetNodeId: 'n', targetDiskId: 'd', targetStartBytes: Number.NaN });
+    expect(nanMove.ok).toBe(false);
+
+    h.destroy();
+  });
+
+  it('aborts active drag on undo/reset/update/Escape and ignores secondary pointers', () => {
+    const snap = makeFixture();
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+
+    const hd = h.element.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="p-root"]')!;
+    hd.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10, pointerId: 1, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 30, clientY: 10, pointerId: 1 }));
+
+    // Secondary pointer must be ignored
+    const otherPart = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-data"]')!;
+    otherPart.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 20, clientY: 10, pointerId: 2, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 20, clientY: 10, pointerId: 2 }));
+
+    // Undo during drag must cancel it so releasing pointer 1 does not commit stale state
+    expect(h.undo()).toBe(true);
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 30, clientY: 10, pointerId: 1 }));
+    expect(h.getState().operations).toHaveLength(0);
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(100 * GIB);
+
+    // Drag body then cancel with pointercancel reconciles selection in DOM
+    const dataBody = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-data"]')!;
+    dataBody.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10, pointerId: 3, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 80, clientY: 10, pointerId: 3 }));
+    window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, clientX: 80, clientY: 10, pointerId: 3 }));
+    expect(h.element.querySelector('.as-dp-part.is-selected')?.getAttribute('data-partition-id')).toBe('p-data');
+
+    h.destroy();
+  });
+
+  it('only shows Copied after clipboard writeText resolves', async () => {
+    const origClipboard = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
+    let resolveWrite!: () => void;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((res) => {
+          resolveWrite = res;
+        }),
+    );
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const h = renderDiskPartitionPlanner(makeFixture());
+      document.body.replaceChildren(h.element);
+      h.exportPlan();
+      expect(h.element.querySelector('.as-dp-btn-accent')?.textContent).toBe('Copy JSON');
+      resolveWrite();
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.element.querySelector('.as-dp-btn-accent')?.textContent).toContain('Copied');
+      h.destroy();
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(window.navigator, 'clipboard', origClipboard);
+      } else {
+        Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: undefined });
+      }
+    }
+  });
+
+  it('keeps catalogue disk-planner page mounted in a shadow root with .as-dp styles across morph redraws', async () => {
+    const { morph } = await import('../catalogue/src/dom.js');
+    const { diskPlannerPage } = await import('../catalogue/src/pages/disk-planner.js');
+
+    const page = diskPlannerPage();
+    const makeCtx = (props: Record<string, string>, mode = 'dark', skin = 'ergon') => ({
+      view: { path: 'surfaces/disk-planner', props, mode, skin, density: 'comfortable', font: 'system' },
+      set: () => {},
+      copy: () => {},
+      announce: () => {},
+      go: () => {},
+    });
+
+    const ctx1 = makeCtx({ preset: 'cluster', lessMotion: 'true' }) as any;
+    const stageEl = page.stage(ctx1) as HTMLElement;
+    document.body.replaceChildren(stageEl);
+    page.after?.(stageEl, ctx1);
+
+    const mount = stageEl.matches('[data-own="disk-planner-mount"]')
+      ? stageEl
+      : stageEl.querySelector<HTMLElement>('[data-own="disk-planner-mount"]')!;
+    const shadow = mount.shadowRoot;
+    expect(shadow).not.toBeNull();
+    expect(shadow!.querySelectorAll('fieldset.as-dp-node').length).toBe(3);
+
+    // Assert .as-dp styles are loaded inside the shadow root (adoptedStyleSheets or fallback <style>)
+    const adoptedCount = shadow!.adoptedStyleSheets?.length ?? 0;
+    const fallbackStyle = shadow!.querySelector<HTMLStyleElement>('style[data-dp-primitives]');
+    const hasDpStyles =
+      adoptedCount > 0 || (fallbackStyle !== null && fallbackStyle.textContent?.includes('.as-dp'));
+    expect(hasDpStyles).toBe(true);
+
+    const plannerEl = shadow!.querySelector<HTMLElement>('.as-dp')!;
+    expect(plannerEl.getAttribute('data-as-theme')).toBe('dark');
+    expect(plannerEl.getAttribute('data-as-scheme')).toBe('ergon');
+    expect(plannerEl.getAttribute('data-as-motion')).toBe('reduced');
+
+    // Simulate catalogue redraw using morph() with a fresh stage() element
+    const ctx2 = makeCtx({ preset: 'single', readOnly: 'true' }, 'light', 't3') as any;
+    const nextStageEl = page.stage(ctx2) as HTMLElement;
+    morph(stageEl, nextStageEl);
+    page.after?.(stageEl, ctx2);
+    expect(shadow!.querySelectorAll('fieldset.as-dp-node').length).toBe(1);
+    expect(shadow!.querySelectorAll('.as-dp-handle').length).toBe(0);
+    expect(shadow!.querySelector('.as-dp')?.getAttribute('data-as-theme')).toBe('light');
+    expect(shadow!.querySelector('.as-dp')?.getAttribute('data-as-scheme')).toBe('t3');
+    expect(shadow!.querySelector('.as-dp')?.getAttribute('data-as-motion')).toBeNull();
+
+    page.close?.();
+  });
+
+  it('steps sequentially through all 5 disks (including middle disk) with [ ] and PageUp/PageDown', () => {
+    const snap: DiskLayoutSnapshot = {
+      id: 'five-disks',
+      nodes: [
+        {
+          id: 'node-seq',
+          name: 'node-seq',
+          disks: [0, 1, 2, 3, 4].map((i) => ({
+            id: `disk-${i}`,
+            device: `/dev/vd${String.fromCharCode(97 + i)}`,
+            model: `Generic Disk ${i}`,
+            bus: 'VirtIO',
+            tableType: 'GPT',
+            sizeBytes: 100 * GIB,
+            partitions:
+              i === 0
+                ? [
+                    {
+                      id: 'p-mover',
+                      label: 'Mover',
+                      fsType: 'ext4',
+                      startBytes: 0,
+                      sizeBytes: 100 * GIB,
+                      usedBytes: 20 * GIB,
+                    },
+                  ]
+                : [],
+          })),
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const diskOf = () =>
+      h.getState().currentSnapshot.nodes[0]!.disks.find((d) =>
+        d.partitions.some((p) => p.id === 'p-mover'),
+      )!.id;
+
+    const pressKey = (key: string) => {
+      const body = h.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-mover"]')!;
+      body.focus();
+      body.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+
+    expect(diskOf()).toBe('disk-0');
+
+    // Step forward with ] across every single disk including middle disk-2
+    const forwardBracket: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      pressKey(']');
+      forwardBracket.push(diskOf());
+    }
+    expect(forwardBracket).toEqual(['disk-1', 'disk-2', 'disk-3', 'disk-4', 'disk-0']);
+
+    // Step backward with [ across every single disk including middle disk-2
+    const backwardBracket: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      pressKey('[');
+      backwardBracket.push(diskOf());
+    }
+    expect(backwardBracket).toEqual(['disk-4', 'disk-3', 'disk-2', 'disk-1', 'disk-0']);
+
+    // PageDown always moves strictly forwards
+    const pageDownSeq: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      pressKey('PageDown');
+      pageDownSeq.push(diskOf());
+    }
+    expect(pageDownSeq).toEqual(['disk-1', 'disk-2', 'disk-3', 'disk-4', 'disk-0']);
+
+    // PageUp always moves strictly backwards
+    const pageUpSeq: string[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      pressKey('PageUp');
+      pageUpSeq.push(diskOf());
+    }
+    expect(pageUpSeq).toEqual(['disk-4', 'disk-3', 'disk-2', 'disk-1', 'disk-0']);
+
+    h.destroy();
+  });
+
+  it('preserves focus inside a ShadowRoot across keyboard slide and undo', () => {
+    const host = document.createElement('div');
+    document.body.replaceChildren(host);
+    const shadow = host.attachShadow({ mode: 'open' });
+
+    const h = renderDiskPartitionPlanner(makeFixture());
+    shadow.appendChild(h.element);
+
+    const body = shadow.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    body.focus();
+    expect(shadow.activeElement).toBe(body);
+
+    // Keyboard slide right
+    body.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    expect(h.getState().operations.length).toBe(1);
+    const bodyAfterSlide = shadow.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    expect(shadow.activeElement).toBe(bodyAfterSlide);
+
+    // Undo while partition body is focused
+    expect(h.undo()).toBe(true);
+    const bodyAfterUndo = shadow.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-root"]')!;
+    expect(shadow.activeElement).toBe(bodyAfterUndo);
+
+    // Resize handle focus preservation
+    const handle = shadow.querySelector<HTMLElement>('.as-dp-handle[data-partition-id="p-root"][data-edge="right"]')!;
+    handle.focus();
+    expect(shadow.activeElement).toBe(handle);
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true, cancelable: true }));
+    const handleAfterResize = shadow.querySelector<HTMLElement>(
+      '.as-dp-handle[data-partition-id="p-root"][data-edge="right"]',
+    )!;
+    expect(shadow.activeElement).toBe(handleAfterResize);
+
+    h.destroy();
+  });
+
+  it('positions drag ghost and tooltip accurately under 0.5 CSS scale', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    Object.defineProperty(h.element, 'offsetWidth', { configurable: true, value: 1000 });
+    Object.defineProperty(h.element, 'offsetHeight', { configurable: true, value: 400 });
+    vi.spyOn(h.element, 'getBoundingClientRect').mockReturnValue({
+      left: 100,
+      top: 50,
+      right: 600,
+      bottom: 250,
+      width: 500, // 0.5 scaleX
+      height: 200, // 0.5 scaleY
+      x: 100,
+      y: 50,
+      toJSON: () => ({}),
+    });
+
+    const partEl = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-root"]')!;
+    partEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 150, clientY: 80, pointerId: 1, button: 0 }));
+    // Move to viewport (350, 150) => local offset from rootRect (100, 50) is (250, 100) scaled by 0.5 => unscaled (500, 200)
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 350, clientY: 150, pointerId: 1 }));
+
+    const ghost = h.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!;
+    const tooltip = h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!;
+    expect(ghost.hidden).toBe(false);
+    expect(ghost.style.left).toBe('512px'); // 500 + 12
+    expect(ghost.style.top).toBe('212px'); // 200 + 12
+    expect(tooltip.style.left).toBe('512px'); // 500 + 12
+    expect(tooltip.style.top).toBe('172px'); // 200 - 28
+
+    window.dispatchEvent(new PointerEvent('pointercancel', { bubbles: true, clientX: 350, clientY: 150, pointerId: 1 }));
+    h.destroy();
+  });
+
+  it('does not announce Exported plan JSON when clipboard write fails or is unavailable', async () => {
+    const origClipboard = Object.getOwnPropertyDescriptor(window.navigator, 'clipboard');
+    let rejectWrite!: (err: unknown) => void;
+    const writeText = vi.fn(
+      () =>
+        new Promise<void>((_res, rej) => {
+          rejectWrite = rej;
+        }),
+    );
+    Object.defineProperty(window.navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+
+    try {
+      const h = renderDiskPartitionPlanner(makeFixture());
+      document.body.replaceChildren(h.element);
+      const live = h.element.querySelector<HTMLElement>('[role="status"]')!;
+
+      h.exportPlan();
+      expect(live.textContent).not.toContain('Exported plan JSON');
+
+      rejectWrite(new Error('denied'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.element.querySelector('.as-dp-btn-accent')?.textContent).toBe('Copy failed');
+      expect(live.textContent).toContain('Failed to copy');
+      expect(live.textContent).not.toContain('Exported plan JSON');
+
+      Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: undefined });
+      h.exportPlan();
+      expect(h.element.querySelector('.as-dp-btn-accent')?.textContent).toBe('Exported');
+      expect(live.textContent).toContain('Clipboard unavailable');
+      expect(live.textContent).not.toMatch(/^Exported plan JSON/);
+
+      h.destroy();
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(window.navigator, 'clipboard', origClipboard);
+      } else {
+        Object.defineProperty(window.navigator, 'clipboard', { configurable: true, value: undefined });
+      }
+    }
+  });
+
+  it('commits no resize operation on zero-distance pointer move of an unaligned partition', () => {
+    const unalignedSize = 100 * GIB + 512;
+    const snap: DiskLayoutSnapshot = {
+      id: 'unaligned-test',
+      nodes: [
+        {
+          id: 'node-u',
+          name: 'node-u',
+          disks: [
+            {
+              id: 'disk-u',
+              device: '/dev/vda',
+              model: 'Generic',
+              bus: 'VirtIO',
+              tableType: 'GPT',
+              sizeBytes: 200 * GIB,
+              partitions: [
+                {
+                  id: 'p-unaligned',
+                  label: 'Unaligned',
+                  fsType: 'ext4',
+                  startBytes: 0,
+                  sizeBytes: unalignedSize,
+                  usedBytes: 10 * GIB,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const handle = h.element.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="p-unaligned"]')!;
+    handle.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 120, clientY: 50, pointerId: 1, button: 0 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 120, clientY: 50, pointerId: 1 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 120, clientY: 50, pointerId: 1 }));
+
+    expect(h.getState().operations).toHaveLength(0);
+    expect(
+      h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-unaligned')!.sizeBytes,
+    ).toBe(unalignedSize);
+
+    h.destroy();
+  });
+
+  it('traverses past non-MiB-aligned disk end and partition boundaries with ] and [', () => {
+    // 500,107,862,016 B is a real 500 GB NVMe size (not divisible by 1 MiB)
+    const diskSize500GB = 500_107_862_016;
+    const offAlignedEnd = 100 * GIB + 512;
+    const snap: DiskLayoutSnapshot = {
+      id: 'non-mib-traversal',
+      nodes: [
+        {
+          id: 'n1',
+          name: 'n1',
+          disks: [
+            {
+              id: 'd1',
+              device: '/dev/nvme0n1',
+              model: '500GB NVMe',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: diskSize500GB,
+              partitions: [
+                {
+                  id: 'p-guard',
+                  label: 'Guard',
+                  fsType: 'ext4',
+                  startBytes: 0,
+                  sizeBytes: offAlignedEnd,
+                  usedBytes: 10 * GIB,
+                },
+                {
+                  id: 'p-mover',
+                  label: 'Mover',
+                  fsType: 'ext4',
+                  startBytes: 200 * GIB,
+                  sizeBytes: 100 * GIB,
+                  usedBytes: 20 * GIB,
+                },
+              ],
+            },
+            {
+              id: 'd2',
+              device: '/dev/nvme1n1',
+              model: '500GB NVMe 2',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: diskSize500GB,
+              partitions: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const press = (key: string): void => {
+      const btn = h.element.querySelector<HTMLElement>('.as-dp-part-body[data-partition-id="p-mover"]')!;
+      btn.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }));
+    };
+
+    // Pressing ] from d1 should slide to right edge of d1 (aligned) and then advance to d2 without sticking on no_change
+    press(']');
+    const afterFirstRight = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-mover');
+    expect(afterFirstRight).toBeDefined();
+    expect(afterFirstRight!.startBytes).toBeGreaterThan(200 * GIB);
+
+    press(']');
+    const onSecondDisk = h.getState().currentSnapshot.nodes[0]!.disks[1]!.partitions.find((p) => p.id === 'p-mover');
+    expect(onSecondDisk).toBeDefined();
+
+    // Pressing [ from d2 lands on d1 at the aligned left boundary (>= offAlignedEnd),
+    // and another [ wraps cleanly back to d2 without sticking on no_change
+    press('[');
+    const backOnD1 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-mover');
+    expect(backOnD1).toBeDefined();
+    expect(backOnD1!.startBytes).toBeGreaterThanOrEqual(offAlignedEnd);
+
+    press('[');
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[1]!.partitions.find((p) => p.id === 'p-mover')).toBeDefined();
+
+    // Also test pressing [ directly from d1's middle (200 GiB -> offAlignedEnd -> d2)
+    h.reset();
+    press('[');
+    const slidLeft = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-mover');
+    expect(slidLeft).toBeDefined();
+    expect(slidLeft!.startBytes).toBeGreaterThanOrEqual(offAlignedEnd);
+    expect(slidLeft!.startBytes).toBeLessThan(200 * GIB);
+
+    press('[');
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[1]!.partitions.find((p) => p.id === 'p-mover')).toBeDefined();
+
+    h.destroy();
+  });
+});
