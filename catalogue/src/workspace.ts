@@ -154,7 +154,7 @@ export class ThreadList {
         h('span', { class: 'side-ind-left as-sb-ind', 'aria-hidden': right ? 'true' : null }, STATE_MARK[state]()),
       ),
       h('span', { class: 'side-title' }, title),
-      badge !== null ? h('span', { class: 'side-count as-sb-badge' }, badge) : null,
+      badge !== null ? h('span', { class: 'side-count as-sb-badge', 'aria-hidden': 'true' }, badge) : null,
       h('span', { class: 'side-ind-right as-sb-right-ind', 'aria-hidden': !right ? 'true' : null }, STATE_MARK[state]()),
       h('span', { class: 'sr' }, note));
     };

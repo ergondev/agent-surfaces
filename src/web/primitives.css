@@ -4584,7 +4584,9 @@
 .as-sb-left-slot {
   display: inline-flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
+  width: 16px;
   flex: none;
 }
 
@@ -4629,6 +4631,7 @@
 
 [data-as-sidebar-indicator="right"] .as-sb-left-slot > .as-sb-chevron,
 [data-as-sidebar-indicator="right-clean"] .as-sb-left-slot > .as-sb-chevron {
+  display: inline-flex;
   opacity: 1;
   pointer-events: auto;
 }
