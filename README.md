@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./favicon.svg" alt="agent-surfaces icon" width="96" height="96" />
+  <img src="./banner.png" alt="agent-surfaces" width="100%" />
 </p>
 
 # agent-surfaces
