@@ -4,10 +4,12 @@ import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  SIDEBAR_COUNTS_ATTR,
   SIDEBAR_INDICATOR_ATTR,
-  SIDEBAR_INDICATOR_MODES,
-  applySidebarIndicatorMode,
-  normalizeSidebarIndicatorMode,
+  SIDEBAR_INDICATOR_POSITIONS,
+  applySidebarCountsVisibility,
+  applySidebarIndicatorPosition,
+  normalizeSidebarIndicatorPosition,
 } from '../src/index.js';
 import { composer, modelSelector } from '../catalogue/src/composer.js';
 import { render } from '../catalogue/src/dom.js';
@@ -131,29 +133,36 @@ describe('workspace shell controls', () => {
     page.close?.();
   });
 
-  it('exports sidebar indicator helpers and applies normalized attribute values', () => {
-    expect(SIDEBAR_INDICATOR_MODES).toEqual(['left', 'right', 'right-clean']);
+  it('exports sidebar indicator and counts helpers and applies normalized attribute values', () => {
+    expect(SIDEBAR_INDICATOR_POSITIONS).toEqual(['left', 'right']);
     expect(SIDEBAR_INDICATOR_ATTR).toBe('data-as-sidebar-indicator');
-    expect(normalizeSidebarIndicatorMode('left')).toBe('left');
-    expect(normalizeSidebarIndicatorMode('right')).toBe('right');
-    expect(normalizeSidebarIndicatorMode('right-clean')).toBe('right-clean');
-    expect(normalizeSidebarIndicatorMode('unknown')).toBe('left');
-    expect(normalizeSidebarIndicatorMode(null)).toBe('left');
-    expect(normalizeSidebarIndicatorMode(undefined)).toBe('left');
-    expect(normalizeSidebarIndicatorMode(123)).toBe('left');
+    expect(SIDEBAR_COUNTS_ATTR).toBe('data-as-sidebar-counts');
+    expect(normalizeSidebarIndicatorPosition('left')).toBe('left');
+    expect(normalizeSidebarIndicatorPosition('right')).toBe('right');
+    expect(normalizeSidebarIndicatorPosition('right-clean')).toBe('left');
+    expect(normalizeSidebarIndicatorPosition('unknown')).toBe('left');
+    expect(normalizeSidebarIndicatorPosition(null)).toBe('left');
+    expect(normalizeSidebarIndicatorPosition(undefined)).toBe('left');
+    expect(normalizeSidebarIndicatorPosition(123)).toBe('left');
 
     const el = document.createElement('nav');
-    expect(applySidebarIndicatorMode(el, 'right')).toBe('right');
+    expect(applySidebarIndicatorPosition(el, 'right')).toBe('right');
     expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('right');
-    expect(applySidebarIndicatorMode(el, 'right-clean')).toBe('right-clean');
-    expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('right-clean');
-    expect(applySidebarIndicatorMode(el, 'invalid' as never)).toBe('left');
+    expect(applySidebarIndicatorPosition(el, 'left')).toBe('left');
     expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('left');
+    expect(applySidebarIndicatorPosition(el, 'invalid' as never)).toBe('left');
+    expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('left');
+
+    expect(applySidebarCountsVisibility(el, true)).toBe('show');
+    expect(el.getAttribute(SIDEBAR_COUNTS_ATTR)).toBe('show');
+    expect(applySidebarCountsVisibility(el, false)).toBe('hide');
+    expect(el.getAttribute(SIDEBAR_COUNTS_ATTR)).toBe('hide');
   });
 
-  it('exposes controls.indicator on workspace page and avoids duplicate accessible status marks', () => {
+  it('exposes independent indicator and counts controls across all 4 combinations and removes thread comment icons', () => {
     const page = workspacePage();
-    expect(page.controls?.['indicator']).toEqual({ kind: 'choice', options: ['left', 'right', 'right-clean'] });
+    expect(page.controls?.['indicator']).toEqual({ kind: 'choice', options: ['left', 'right'] });
+    expect(page.controls?.['counts']).toEqual({ kind: 'toggle' });
 
     const root = document.createElement('div');
     const makeCtx = (props: Record<string, string>): Ctx => ({
@@ -165,64 +174,65 @@ describe('workspace shell controls', () => {
       tokens: {}, skin: DEMO, go: () => undefined, href: () => '#', redraw: () => undefined, copy: () => undefined,
     });
 
-    const defaultCtx = makeCtx({});
-    expect(page.value?.('indicator', defaultCtx.view)).toBe('left');
-    render(root, page.stage(defaultCtx));
-    const leftSide = root.querySelector<HTMLElement>('.side');
-    expect(leftSide?.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('left');
-    const leftRow = leftSide?.querySelector<HTMLElement>('[data-k="uploads"]');
-    expect(leftRow?.querySelector('.side-ind-left')?.getAttribute('aria-hidden')).toBeNull();
-    expect(leftRow?.querySelector('.side-ind-right')?.getAttribute('aria-hidden')).toBe('true');
-    expect(leftRow?.querySelector('.side-count')?.getAttribute('aria-hidden')).toBe('true');
-    expect(leftSide?.querySelector('.side-group .side-count')?.getAttribute('aria-hidden')).toBeNull();
+    const combos = [
+      { props: {}, expectedPos: 'left', expectedCounts: true, expectedCountsAttr: 'show' },
+      { props: { indicator: 'left', counts: 'false' }, expectedPos: 'left', expectedCounts: false, expectedCountsAttr: 'hide' },
+      { props: { indicator: 'right', counts: 'true' }, expectedPos: 'right', expectedCounts: true, expectedCountsAttr: 'show' },
+      { props: { indicator: 'right', counts: 'false' }, expectedPos: 'right', expectedCounts: false, expectedCountsAttr: 'hide' },
+    ];
 
-    const rightCtx = makeCtx({ indicator: 'right' });
-    expect(page.value?.('indicator', rightCtx.view)).toBe('right');
-    render(root, page.stage(rightCtx));
-    const rightSide = root.querySelector<HTMLElement>('.side');
-    expect(rightSide?.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('right');
-    const rightRow = rightSide?.querySelector<HTMLElement>('[data-k="uploads"]');
-    expect(rightRow?.querySelector('.side-ind-left')?.getAttribute('aria-hidden')).toBe('true');
-    expect(rightRow?.querySelector('.side-ind-right')?.getAttribute('aria-hidden')).toBeNull();
-    expect(rightRow?.querySelector('.side-count')?.getAttribute('aria-hidden')).toBe('true');
-    expect(rightSide?.querySelector('.side-group .side-count')?.getAttribute('aria-hidden')).toBeNull();
+    for (const { props, expectedPos, expectedCounts, expectedCountsAttr } of combos) {
+      const ctx = makeCtx(props);
+      expect(page.value?.('indicator', ctx.view)).toBe(expectedPos);
+      expect(page.value?.('counts', ctx.view)).toBe(expectedCounts);
+      render(root, page.stage(ctx));
 
-    const cleanCtx = makeCtx({ indicator: 'right-clean' });
-    expect(page.value?.('indicator', cleanCtx.view)).toBe('right-clean');
-    render(root, page.stage(cleanCtx));
-    expect(root.querySelector('.side')?.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('right-clean');
-    expect(root.querySelector('.side-group .side-count')).not.toBeNull();
+      const side = root.querySelector<HTMLElement>('.side');
+      expect(side?.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe(expectedPos);
+      expect(side?.getAttribute(SIDEBAR_COUNTS_ATTR)).toBe(expectedCountsAttr);
+
+      const threadRow = side?.querySelector<HTMLElement>('[data-k="uploads"]');
+      expect(threadRow?.querySelector('.side-ind-left')?.getAttribute('aria-hidden')).toBe(expectedPos === 'right' ? 'true' : null);
+      expect(threadRow?.querySelector('.side-ind-right')?.getAttribute('aria-hidden')).toBe(expectedPos === 'right' ? null : 'true');
+      expect(threadRow?.querySelector('.side-count')?.getAttribute('aria-hidden')).toBe('true');
+      expect(side?.querySelector('.side-group .side-count')?.getAttribute('aria-hidden')).toBeNull();
+
+      // Regular thread rows have no leading icon beside the status indicator.
+      expect(threadRow?.querySelector('.side-left > .as-icon')).toBeNull();
+      expect(side?.querySelector('[data-k="days"] .side-left > .as-icon')).toBeNull();
+      expect(side?.querySelector('[data-k="retry"] .side-left > .as-icon')).toBeNull();
+
+      // Top-level / typed rows keep their leading icon.
+      expect(side?.querySelector('[data-k="inbox"] .side-left > .as-icon')).not.toBeNull();
+      expect(side?.querySelector('[data-k="release"] .side-left > .as-icon')).not.toBeNull();
+    }
+
     page.close?.();
   });
 
-  it('defines 3-mode sidebar indicator CSS invariants in primitives.css and surfaces.css', () => {
+  it('collapses left indicator slot and empty left wrapper with display: none in primitives.css and surfaces.css', () => {
     const primitives = readFileSync(resolve(process.cwd(), 'src/web/primitives.css'), 'utf8');
     expect(primitives).toContain('.as-sb-right-ind');
-    expect(primitives).toMatch(/\.as-sb-left-slot\s*\{[^}]*justify-content:\s*flex-start;[^}]*min-width:\s*16px;[^}]*flex:\s*none;/s);
-    expect(primitives).not.toMatch(/\.as-sb-left-slot\s*\{[^}]*(?<!min-)width:\s*16px;/s);
+    expect(primitives).toMatch(/\.as-sb-left-slot\s*\{[^}]*justify-content:\s*flex-start;[^}]*min-width:\s*0;[^}]*flex:\s*none;/s);
+    expect(primitives).not.toMatch(/\.as-sb-left-slot\s*\{[^}]*min-width:\s*16px;/s);
     expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*none;/s);
-    expect(primitives).not.toMatch(/\[data-as-sidebar-indicator="left"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*visible;/s);
-    expect(primitives).toContain('[data-as-sidebar-indicator="right"] .as-sb-left-slot .as-sb-ind');
-    expect(primitives).toContain('[data-as-sidebar-indicator="right-clean"] .as-sb-left-slot .as-sb-ind');
-    expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind,\s*\[data-as-sidebar-indicator="right-clean"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*hidden;[^}]*pointer-events:\s*none;/s);
-    expect(primitives).not.toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind,\s*\[data-as-sidebar-indicator="right-clean"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*display:\s*none;/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*display:\s*none;/s);
+    expect(primitives).not.toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*hidden;/s);
+    expect(primitives).toContain('[data-as-sidebar-indicator="right"] .as-sb-left-slot:not(:has(> :not(.as-sb-ind)))');
     expect(primitives).toContain('.as-sb-left-slot > .as-sb-chevron');
-    expect(primitives).toContain('width: 16px;');
-    expect(primitives).toContain('height: 16px;');
-    expect(primitives).toContain('[data-as-sidebar-indicator="right-clean"] .as-sb-badge');
+    expect(primitives).toContain('[data-as-sidebar-counts="hide"] .as-sb-badge');
+    expect(primitives).not.toContain('right-clean');
 
     const surfaces = readFileSync(resolve(process.cwd(), 'catalogue/src/surfaces.css'), 'utf8');
     expect(surfaces).toMatch(/\.side \.side-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s);
     expect(surfaces).toMatch(/\.side \.side-title\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/s);
     expect(surfaces).toMatch(/\.side \.side-ind-left\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*none;/s);
-    expect(surfaces).not.toMatch(/\.side\[data-as-sidebar-indicator="left"\] \.side-ind-left\s*\{[^}]*visibility:\s*visible;/s);
     expect(surfaces).toContain('.side[data-as-sidebar-indicator="left"] .side-ind-right');
-    expect(surfaces).toContain('.side[data-as-sidebar-indicator="right"] .side-ind-left');
-    expect(surfaces).toContain('.side[data-as-sidebar-indicator="right-clean"] .side-ind-left');
-    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator="right"\] \.side-ind-left,\s*\.side\[data-as-sidebar-indicator="right-clean"\] \.side-ind-left\s*\{\s*visibility:\s*hidden;\s*\}/s);
-    expect(surfaces).not.toMatch(/\.side\[data-as-sidebar-indicator="right"\] \.side-ind-left,\s*\.side\[data-as-sidebar-indicator="right-clean"\] \.side-ind-left\s*\{\s*display:\s*none;\s*\}/s);
+    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator="right"\] \.side-ind-left\s*\{\s*display:\s*none;\s*\}/s);
+    expect(surfaces).not.toMatch(/\.side\[data-as-sidebar-indicator="right"\] \.side-ind-left\s*\{\s*visibility:\s*hidden;\s*\}/s);
+    expect(surfaces).toContain('.side[data-as-sidebar-indicator="right"] .side-left:not(:has(> :not(.side-ind-left)))');
     expect(surfaces).toContain('.side[data-as-sidebar-indicator="right"] .side-ind-right');
-    expect(surfaces).toContain('.side[data-as-sidebar-indicator="right-clean"] .side-ind-right');
-    expect(surfaces).toContain('.side[data-as-sidebar-indicator="right-clean"] .side-count');
+    expect(surfaces).toContain('.side[data-as-sidebar-counts="hide"] .side-count');
+    expect(surfaces).not.toContain('right-clean');
   });
 });

@@ -1,9 +1,10 @@
 // The complete workspace: the threads on the left, the feed in the middle, and a page on the right that several people see and change.
 import type { ActorV1 } from '../../src/contracts/index.js';
 import {
+  SIDEBAR_COUNTS_ATTR,
   SIDEBAR_INDICATOR_ATTR,
-  normalizeSidebarIndicatorMode,
-  type SidebarIndicatorMode,
+  normalizeSidebarIndicatorPosition,
+  type SidebarIndicatorPosition,
 } from '../../src/web/sidebar-indicator.js';
 import type { DeliveryEvent } from './delivery.js';
 import { h, render, type Child } from './dom.js';
@@ -132,9 +133,10 @@ export class ThreadList {
     }
   }
 
-  draw(chosen: string, waits: number, close: () => void, indicator: SidebarIndicatorMode = 'left'): HTMLElement {
-    const mode = normalizeSidebarIndicatorMode(indicator);
-    const right = mode !== 'left';
+  draw(chosen: string, waits: number, close: () => void, indicator: SidebarIndicatorPosition = 'left', showCounts = true): HTMLElement {
+    const position = normalizeSidebarIndicatorPosition(indicator);
+    const right = position === 'right';
+    const counts = showCounts ? 'show' : 'hide';
     if (this.visits[this.at] !== chosen) this.visits.splice(++this.at, Infinity, chosen);
     const query = this.query.trim().toLowerCase();
     const found = THREADS.filter(({ id, title, state }) =>
@@ -145,12 +147,13 @@ export class ThreadList {
       const { id, title, state, group } = thread;
       const note = noteOf(thread, waits);
       const badge = id === 'uploads' && waits > 0 ? waits : null;
+      const leadingIcon = !group ? icon('inbox') : group === 'Orchestrators' ? icon('agent') : null;
       return h('button', {
         class: 'side-row as-sb-row', type: 'button', 'data-k': id, 'aria-current': id === chosen ? 'true' : null,
         title: `${title} · ${note}`, onclick: () => this.pick(id),
       },
       h('span', { class: 'side-left as-sb-left-slot' },
-        icon(!group ? 'inbox' : group === 'Orchestrators' ? 'agent' : 'comment'),
+        leadingIcon,
         h('span', { class: 'side-ind-left as-sb-ind', 'aria-hidden': right ? 'true' : null }, STATE_MARK[state]()),
       ),
       h('span', { class: 'side-title' }, title),
@@ -159,7 +162,7 @@ export class ThreadList {
       h('span', { class: 'sr' }, note));
     };
     return h(
-      'nav', { class: 'side', id: 'workspace-threads', 'aria-label': 'Threads', 'data-k': 'side', [SIDEBAR_INDICATOR_ATTR]: mode },
+      'nav', { class: 'side', id: 'workspace-threads', 'aria-label': 'Threads', 'data-k': 'side', [SIDEBAR_INDICATOR_ATTR]: position, [SIDEBAR_COUNTS_ATTR]: counts },
       h('div', { class: 'side-head' },
         workspaceButton('Hide threads', 'table', close),
         h('strong', null, 'Workspace'),

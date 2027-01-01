@@ -4567,13 +4567,14 @@
   }
 }
 
-/* ---------------------------------------------------------------- sidebar status indicator modes */
+/* ---------------------------------------------------------------- sidebar status indicator placement */
 
-/* Framework-agnostic 3-mode placement contract controlled by data-as-sidebar-indicator:
- * - left (default): indicator in .as-sb-left-slot, numeric .as-sb-badge visible, .as-sb-right-ind hidden.
- * - right: indicator moves to 16x16 .as-sb-right-ind after .as-sb-badge; .as-sb-chevron stays visible on the left.
- * - right-clean: same as right, with numeric .as-sb-badge hidden.
- * Sidebar width, padding, row height, indentation, icons, and tabs stay identical across modes.
+/* Framework-agnostic placement contract controlled by two independent attributes:
+ * - data-as-sidebar-indicator: "left" (default) or "right". When "right", the left
+ *   indicator is collapsed (display: none) and .as-sb-left-slot collapses when it has
+ *   no visible children so row text shifts cleanly left with zero dead gap.
+ * - data-as-sidebar-counts: "show" (default) or "hide". When "hide", numeric
+ *   .as-sb-badge elements are collapsed (display: none).
  */
 .as-sb-row {
   display: flex;
@@ -4586,8 +4587,12 @@
   align-items: center;
   justify-content: flex-start;
   gap: 6px;
-  min-width: 16px;
+  min-width: 0;
   flex: none;
+}
+
+.as-sb-left-slot:empty {
+  display: none;
 }
 
 .as-sb-chevron {
@@ -4622,21 +4627,21 @@
   display: none;
 }
 
-[data-as-sidebar-indicator="right"] .as-sb-left-slot .as-sb-ind,
-[data-as-sidebar-indicator="right-clean"] .as-sb-left-slot .as-sb-ind {
-  visibility: hidden;
-  pointer-events: none;
+[data-as-sidebar-indicator="right"] .as-sb-left-slot .as-sb-ind {
+  display: none;
 }
 
-[data-as-sidebar-indicator="right"] .as-sb-left-slot > .as-sb-chevron,
-[data-as-sidebar-indicator="right-clean"] .as-sb-left-slot > .as-sb-chevron {
+[data-as-sidebar-indicator="right"] .as-sb-left-slot:not(:has(> :not(.as-sb-ind))) {
+  display: none;
+}
+
+[data-as-sidebar-indicator="right"] .as-sb-left-slot > .as-sb-chevron {
   display: inline-flex;
   opacity: 1;
   pointer-events: auto;
 }
 
-[data-as-sidebar-indicator="right"] .as-sb-right-ind,
-[data-as-sidebar-indicator="right-clean"] .as-sb-right-ind {
+[data-as-sidebar-indicator="right"] .as-sb-right-ind {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4646,7 +4651,7 @@
   margin-inline-start: 6px;
 }
 
-[data-as-sidebar-indicator="right-clean"] .as-sb-badge {
+[data-as-sidebar-counts="hide"] .as-sb-badge {
   display: none;
 }
 
