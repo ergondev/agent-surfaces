@@ -13,6 +13,17 @@ import { formatDuration } from './format.js';
 import { createSvgIcon } from './icons.js';
 import { resolveSafeLinkUrl, revealBidiControls, setAttrIfChanged, setTextIfChanged } from './security.js';
 import type { IconV1 } from '../contracts/primitives.v1.js';
+import {
+  boundDiagnosticReasonV1,
+  isFailureOriginV1,
+  resolveFailureOriginBadgeV1,
+  resolveVendorExtensionDisplayV1,
+  type FailureCategoryV1,
+  type FailureOriginV1,
+  type FailureStageV1,
+  type VendorExtensionDisplayModeV1,
+  type VendorExtensionItemCategoryV1,
+} from '../contracts/vendor-extension-display.v1.js';
 
 // ---------------------------------------------------------------- the contract
 
@@ -114,10 +125,34 @@ export interface StructuredError {
   readonly stack?: string;
   /** An address of the host that tries again. `onRetry` goes first. */
   readonly retryHref?: string;
+  /** Structured failure provenance origin (`host`, `runtime`, `launcher`, `transport`, `protocol`, `provider`, `agent`, `tool`). */
+  readonly origin?: FailureOriginV1;
+  /** Failure lifecycle stage (for example `pre_start`, `mid_stream`, `post_output`). */
+  readonly stage?: FailureStageV1;
+  /** Normalised failure category (for example `launch_failure`, `sqlite_busy`, `rate_limit`). */
+  readonly category?: FailureCategoryV1;
+  /** Whether the turn was accepted before failing. */
+  readonly turnAccepted?: boolean;
+  /** Whether the failure may be retried safely. */
+  readonly retryable?: boolean;
+  /** Optional upstream HTTP status code. */
+  readonly httpStatus?: number;
+  /** Optional ISO timestamp when a limit or quota resets. */
+  readonly resetAt?: string;
+  /** Optional bounded diagnostic reason text. */
+  readonly reason?: string;
+  /** Optional display category; defaults to `'terminal_failure'` when provenance is set. */
+  readonly displayCategory?: VendorExtensionItemCategoryV1;
+  /** Optional raw payload shown in the debug inspector when mode is `'expanded'`. */
+  readonly rawPayload?: unknown;
+  /** Optional validation diagnostic shown when mode is `'expanded'`. */
+  readonly validationDiagnostic?: string;
 }
 
 export interface StructuredErrorOptions extends RichTranscriptOptions {
   readonly onRetry?: (errorId: string) => void;
+  /** Controls visibility and inspector disclosure. Terminal failures and pending questions are never hidden. */
+  readonly vendorExtensionDisplayMode?: VendorExtensionDisplayModeV1;
 }
 
 // ---------------------------------------------------------------- shared parts
@@ -936,15 +971,38 @@ export function renderStructuredError(error: StructuredError, options: Structure
 
   const mark = createLiveMark(doc);
   mark.set('failed');
+  const originBadge = make(doc, 'span', 'as-rt-origin-badge');
+  originBadge.setAttribute('role', 'status');
   const title = make(doc, 'p', 'as-rt-error-title');
   const detail = make(doc, 'p', 'as-rt-error-detail');
+  const reasonEl = make(doc, 'p', 'as-rt-error-reason');
   const code = make(doc, 'span', 'as-rt-error-code');
   const command = make(doc, 'code', 'as-rt-target');
   command.dir = 'ltr';
+  const provenanceMeta = make(doc, 'div', 'as-rt-error-provenance');
   const facts = make(doc, 'div', 'as-rt-error-facts');
 
+  const inspectorBlock = createTextBlock(doc, 'Raw JSON & diagnostics', 'the raw diagnostics', speak, options);
+  const inspectorWrap = make(doc, 'div', 'as-rt-error-inspector', inspectorBlock.el);
+
   const report = (): string =>
-    [data.title, data.detail, data.command && `$ ${data.command}`, isExit(data.exitCode) && `Exit code ${data.exitCode}`, data.stack && `\n${stripAnsi(data.stack)}`]
+    [
+      data.origin && isFailureOriginV1(data.origin)
+        ? `Origin: ${resolveFailureOriginBadgeV1(data.origin).label}`
+        : null,
+      data.stage && `Stage: ${data.stage}`,
+      data.category && `Category: ${data.category}`,
+      typeof data.turnAccepted === 'boolean' && `Turn accepted: ${data.turnAccepted ? 'yes' : 'no'}`,
+      typeof data.retryable === 'boolean' && `Retryable: ${data.retryable ? 'yes' : 'no'}`,
+      isHttpStatus(data.httpStatus) && `HTTP ${data.httpStatus}`,
+      data.resetAt && `Resets at: ${data.resetAt}`,
+      data.title,
+      data.detail,
+      data.reason && boundDiagnosticReasonV1(data.reason),
+      data.command && `$ ${data.command}`,
+      isExit(data.exitCode) && `Exit code ${data.exitCode}`,
+      data.stack && `\n${stripAnsi(data.stack)}`,
+    ]
       .filter(Boolean)
       .join('\n');
   const copy = createCopyButton(doc, 'the error', report, speak, options);
@@ -965,21 +1023,95 @@ export function renderStructuredError(error: StructuredError, options: Structure
   const text = make(doc, 'div', 'as-rt-error-text', title);
   root.append(make(doc, 'div', 'as-rt-error-head', mark.el, text, actions), stackLine, fold.panel, speaker);
 
+  function addMetaChip(parent: HTMLElement, textContent: string, kind: string): void {
+    const chip = make(doc, 'span', 'as-rt-meta-chip', textContent);
+    chip.setAttribute('data-as-meta', kind);
+    parent.append(chip);
+  }
+
   function update(next: StructuredError): void {
     data = next;
+    const category = next.displayCategory ?? 'terminal_failure';
+    const resolution = resolveVendorExtensionDisplayV1(options.vendorExtensionDisplayMode, category, false);
+    root.hidden = !resolution.visible;
+    root.setAttribute('data-as-display-mode', resolution.mode);
+    root.setAttribute('data-as-presentation', resolution.presentation);
+    if (resolution.forcedVisible) {
+      root.setAttribute('data-as-forced-visible', 'true');
+    } else {
+      root.removeAttribute('data-as-forced-visible');
+    }
+
     const shown = revealBidiControls(next.title);
     root.setAttribute('aria-label', `Error: ${shown}`);
     setTextIfChanged(title, shown);
     setTextIfChanged(detail, revealBidiControls(next.detail ?? ''));
+
+    const boundedReason = next.reason ? revealBidiControls(boundDiagnosticReasonV1(next.reason)) : '';
+    setTextIfChanged(reasonEl, boundedReason);
+
+    provenanceMeta.replaceChildren();
+    if (next.origin && isFailureOriginV1(next.origin)) {
+      const badge = resolveFailureOriginBadgeV1(next.origin);
+      setTextIfChanged(originBadge, badge.label);
+      originBadge.setAttribute('aria-label', badge.ariaLabel);
+      originBadge.setAttribute('data-as-origin', badge.origin);
+      originBadge.setAttribute('data-as-tone', badge.tone);
+      originBadge.setAttribute('data-as-highlighted', badge.highlighted ? 'true' : 'false');
+      root.setAttribute('data-as-origin', badge.origin);
+      provenanceMeta.append(originBadge);
+    } else {
+      root.removeAttribute('data-as-origin');
+    }
+    if (next.stage) addMetaChip(provenanceMeta, `Stage: ${revealBidiControls(next.stage)}`, 'stage');
+    if (next.category) addMetaChip(provenanceMeta, `Category: ${revealBidiControls(next.category)}`, 'category');
+    if (typeof next.turnAccepted === 'boolean') {
+      addMetaChip(provenanceMeta, next.turnAccepted ? 'Turn accepted' : 'Turn not accepted', 'turn-accepted');
+    }
+    if (typeof next.retryable === 'boolean') {
+      addMetaChip(provenanceMeta, next.retryable ? 'Retryable' : 'Non-retryable', 'retryable');
+    }
+    if (isHttpStatus(next.httpStatus)) {
+      addMetaChip(provenanceMeta, `HTTP ${next.httpStatus}`, 'http-status');
+    }
+    if (next.resetAt) {
+      addMetaChip(provenanceMeta, `Resets at ${revealBidiControls(next.resetAt)}`, 'reset-at');
+    }
+
     setTextIfChanged(code, isExit(next.exitCode) ? `Exit code ${next.exitCode}` : '');
     setTextIfChanged(command, revealBidiControls(next.command ?? ''));
     setAttrIfChanged(command, 'title', next.command ? revealBidiControls(next.command) : null);
     facts.replaceChildren(...(next.command ? [command] : []), ...(isExit(next.exitCode) ? [code] : []));
-    text.replaceChildren(title, ...(next.detail ? [detail] : []), ...(facts.hasChildNodes() ? [facts] : []));
+    text.replaceChildren(
+      ...(provenanceMeta.hasChildNodes() ? [provenanceMeta] : []),
+      title,
+      ...(next.detail ? [detail] : []),
+      ...(boundedReason ? [reasonEl] : []),
+      ...(facts.hasChildNodes() ? [facts] : []),
+    );
 
     const href = resolveSafeLinkUrl(next.retryHref);
     if (href) retryLink.href = href;
     placeChildren(actions, [...(options.onRetry ? [retry] : href ? [retryLink] : []), copy], getActiveElementInRoot(actions, doc));
+
+    const showInspector =
+      resolution.includeInspector && (next.rawPayload !== undefined || next.validationDiagnostic !== undefined);
+    inspectorWrap.hidden = !showInspector;
+    if (showInspector) {
+      const inspectorLines: string[] = [];
+      if (next.validationDiagnostic) {
+        inspectorLines.push(`Validation: ${revealBidiControls(next.validationDiagnostic)}`);
+      }
+      if (next.rawPayload !== undefined) {
+        inspectorLines.push(formatArgs(next.rawPayload));
+      }
+      inspectorBlock.set(inspectorLines.join('\n\n'));
+      if (!inspectorWrap.isConnected) {
+        root.insertBefore(inspectorWrap, stackLine);
+      }
+    } else if (inspectorWrap.parentElement === root) {
+      inspectorWrap.remove();
+    }
 
     block.set(next.stack ?? '');
     const lines = next.stack ? stripAnsi(next.stack).trimEnd().split('\n').length : 0;
@@ -993,6 +1125,8 @@ export function renderStructuredError(error: StructuredError, options: Structure
 }
 
 const isExit = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value);
+const isHttpStatus = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isInteger(value) && value >= 100 && value <= 599;
 
 // ---------------------------------------------------------------- 5. multi-agent delegation tree & swimlane run
 
