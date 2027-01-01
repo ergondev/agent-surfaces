@@ -4918,6 +4918,13 @@
 }
 
 .as-dp[data-surface="card"] {
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+.as-dp[data-surface="card"] .as-dp-nodes {
   background: var(--as-bg-elevated);
   border: 1px solid var(--as-border-hairline);
   border-radius: var(--as-radius-lg);
@@ -5805,7 +5812,7 @@
 }
 
 @media (forced-colors: active) {
-  .as-dp[data-surface="card"],
+  .as-dp[data-surface="card"] .as-dp-nodes,
   .as-dp-disk,
   .as-dp-part,
   .as-dp-gap,

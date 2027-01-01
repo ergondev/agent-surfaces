@@ -291,11 +291,13 @@ export function diskPlannerPage(): Page {
   const getAllowCross = (ctx: Ctx): boolean => ctx.view.props['allowCrossNode'] !== 'false';
   const getReadOnly = (ctx: Ctx): boolean => ctx.view.props['readOnly'] === 'true';
 
+  const getStatusText = (): string => lastAppliedSummary;
+
   const updateStatusText = (): void => {
     if (!statusEl) return;
-    statusEl.textContent = lastAppliedSummary
-      ? lastAppliedSummary
-      : `${lastOpCount} pending ${lastOpCount === 1 ? 'operation' : 'operations'}`;
+    const text = getStatusText();
+    statusEl.textContent = text;
+    statusEl.hidden = text.length === 0;
   };
 
   return {
@@ -335,12 +337,7 @@ export function diskPlannerPage(): Page {
       if (name === 'readOnly') return view.props['readOnly'] === 'true';
       return undefined;
     },
-    measured: () =>
-      h(
-        'span',
-        { class: 'on-canvas' },
-        lastAppliedSummary || `${lastOpCount} pending ${lastOpCount === 1 ? 'operation' : 'operations'}`,
-      ),
+    measured: () => (lastAppliedSummary ? h('span', { class: 'on-canvas' }, lastAppliedSummary) : null),
     stage() {
       return h(
         'section',
@@ -398,8 +395,9 @@ export function diskPlannerPage(): Page {
                   class: 'dp-feed-status',
                   'data-own': 'disk-planner-apply-status',
                   'data-k': 'disk-planner-apply-status',
+                  hidden: !lastAppliedSummary,
                 },
-                lastAppliedSummary || `${lastOpCount} pending ${lastOpCount === 1 ? 'operation' : 'operations'}`,
+                lastAppliedSummary,
               ),
             ),
           ),

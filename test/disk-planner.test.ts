@@ -784,8 +784,15 @@ describe('disk-planner DOM component', () => {
     // Move horizontally within the current drive track (+20px, Y stays inside bar +/- 12px)
     window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 91, clientX: 70, clientY: 48 }));
     expect(rootPart.classList.contains('is-sliding')).toBe(true);
-    expect(rootPart.style.transform).toContain('translateX(');
+    expect(rootPart.style.transform).toBe('');
     expect(h.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!.hidden).toBe(true);
+    // Live adjacent gaps resize smoothly without green drop-target highlight
+    const tempBefore = rootPart.previousElementSibling as HTMLElement;
+    expect(tempBefore.classList.contains('as-dp-gap')).toBe(true);
+    expect(tempBefore.classList.contains('as-dp-drop-valid')).toBe(false);
+    expect(Number(tempBefore.dataset['sizeBytes'])).toBeCloseTo(20 * GIB, -3);
+    expect(d1AdjGap.classList.contains('as-dp-drop-valid')).toBe(false);
+    expect(Number(d1AdjGap.dataset['sizeBytes'])).toBeCloseTo(28 * GIB, -3);
     // Other drives must NOT be highlighted while staying on the same drive track
     expect(d2Gap.classList.contains('as-dp-drop-valid')).toBe(false);
     expect(d2Gap.classList.contains('as-dp-drop-invalid')).toBe(false);
@@ -1970,7 +1977,9 @@ describe('disk-planner PR #38 regression tests', () => {
     rightHandle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
 
     const statusEl = stageEl.querySelector<HTMLElement>('[data-own="disk-planner-apply-status"]')!;
-    expect(statusEl.textContent).toBe('1 pending operation');
+    expect(statusEl.textContent).toBe('');
+    expect(statusEl.hidden).toBe(true);
+    expect(shadow.querySelectorAll('.as-dp-pending-toggle')).toHaveLength(1);
     expect(shadow.querySelectorAll('.as-dp-op-row')).toHaveLength(1);
     const undoBtnBefore = shadow.querySelector<HTMLButtonElement>('[data-dp-action="undo"]')!;
     expect(undoBtnBefore.disabled).toBe(false);
@@ -1983,14 +1992,17 @@ describe('disk-planner PR #38 regression tests', () => {
 
     expect(shadow.querySelector<HTMLElement>('.as-dp')?.dataset['surface']).toBe('plain');
     expect(shadow.querySelectorAll('.as-dp-op-row')).toHaveLength(1);
-    expect(statusEl.textContent).toBe('1 pending operation');
+    expect(statusEl.textContent).toBe('');
+    expect(statusEl.hidden).toBe(true);
     const undoBtnAfter = shadow.querySelector<HTMLButtonElement>('[data-dp-action="undo"]')!;
     expect(undoBtnAfter.disabled).toBe(false);
 
     // Undo should still revert the operation performed before the surface toggle
     undoBtnAfter.click();
     expect(shadow.querySelectorAll('.as-dp-op-row')).toHaveLength(0);
-    expect(statusEl.textContent).toBe('0 pending operations');
+    expect(shadow.querySelectorAll('.as-dp-pending-toggle')).toHaveLength(0);
+    expect(statusEl.textContent).toBe('');
+    expect(statusEl.hidden).toBe(true);
 
     page.close?.();
   });
@@ -2209,7 +2221,8 @@ describe('disk-planner PR #47 review fixes', () => {
       p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 202, button: 0, clientX: 250, clientY: 40, bubbles: true }));
       window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 202, clientX: 150, clientY: 40 }));
       expect(p2.classList.contains('is-sliding')).toBe(true);
-      expect(p2.style.transform).toBe('translateX(0.0px)');
+      expect(p2.style.transform).toBe('');
+      expect(p2.previousElementSibling?.classList.contains('as-dp-gap-slide-temp')).toBe(false);
       expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('Slide P2 within /dev/d1 (200 GiB)');
 
       // Even if pointerup happens over firstGap without a hover transition, clamped slide must commit nothing.
@@ -2246,7 +2259,8 @@ describe('disk-planner PR #47 review fixes', () => {
       p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 203, button: 0, clientX: 250, clientY: 40, bubbles: true }));
       window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 203, clientX: 200, clientY: 40 }));
       expect(p2.classList.contains('is-sliding')).toBe(true);
-      expect(p2.style.transform).toBe('translateX(-50.0px)');
+      expect(p2.style.transform).toBe('');
+      expect(Number((p2.previousElementSibling as HTMLElement).dataset['sizeBytes'])).toBeCloseTo(50 * GIB, -3);
       expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('250 GiB');
 
       window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 203, clientX: 200, clientY: 40 }));
@@ -2285,7 +2299,8 @@ describe('disk-planner PR #47 review fixes', () => {
       p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 204, button: 0, clientX: 250, clientY: 40, bubbles: true }));
       window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 204, clientX: 300, clientY: 40 }));
       expect(p2.classList.contains('is-sliding')).toBe(true);
-      expect(p2.style.transform).toBe('translateX(50.0px)');
+      expect(p2.style.transform).toBe('');
+      expect(Number((p2.previousElementSibling as HTMLElement).dataset['sizeBytes'])).toBeCloseTo(50 * GIB, -3);
       expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('250 GiB');
 
       window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 204, clientX: 300, clientY: 40 }));
@@ -2377,5 +2392,126 @@ describe('disk-planner PR #47 review fixes', () => {
     expect(titleRule).toContain('white-space: nowrap');
     expect(titleRule).toContain('overflow: hidden');
     expect(titleRule).toContain('text-overflow: ellipsis');
+  });
+
+  it('scopes card surface strictly to .as-dp-nodes so footer buttons and pending ops sit outside', () => {
+    const css = readFileSync(resolve(repoRoot, 'src/web/primitives.css'), 'utf8');
+    const cardRootStart = css.indexOf('.as-dp[data-surface="card"] {');
+    const cardRootRule = css.slice(cardRootStart, css.indexOf('}', cardRootStart));
+    expect(cardRootRule).toContain('background: transparent');
+    expect(cardRootRule).toContain('border: 0');
+    expect(cardRootRule).toContain('padding: 0');
+
+    const cardNodesStart = css.indexOf('.as-dp[data-surface="card"] .as-dp-nodes {');
+    const cardNodesRule = css.slice(cardNodesStart, css.indexOf('}', cardNodesStart));
+    expect(cardNodesRule).toContain('background: var(--as-bg-elevated)');
+    expect(cardNodesRule).toContain('border: 1px solid var(--as-border-hairline)');
+    expect(cardNodesRule).toContain('border-radius: var(--as-radius-lg)');
+    expect(cardNodesRule).toContain('padding: var(--as-space-4) var(--as-space-5)');
+
+    const h = renderDiskPartitionPlanner(makeFixture(), { surface: 'card' });
+    document.body.replaceChildren(h.element);
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+
+    const nodesBox = h.element.querySelector<HTMLElement>('.as-dp-nodes')!;
+    const footer = h.element.querySelector<HTMLElement>('footer.as-dp-footer')!;
+    expect(nodesBox.contains(footer)).toBe(false);
+    expect(h.element.querySelectorAll('.as-dp-pending-toggle')).toHaveLength(1);
+    expect(h.element.querySelectorAll('.as-dp-pending-fold')).toHaveLength(1);
+    expect(nodesBox.querySelector('.as-dp-pending-toggle')).toBeNull();
+    expect(nodesBox.querySelector('.as-dp-actions')).toBeNull();
+    h.destroy();
+  });
+
+  it('keeps live-mutated adjacent gap in slide mode across multiple pointermove events without drop-target highlight or snap-back', () => {
+    const h = renderDiskPartitionPlanner(makeNonAdjacentFixture());
+    document.body.replaceChildren(h.element);
+
+    const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    const p2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p2"]')!;
+    const afterGap = p2.nextElementSibling as HTMLElement;
+    expect(afterGap.classList.contains('as-dp-gap')).toBe(true);
+    mockRect(bar, 0, 10, 500, 78);
+
+    const origElementFromPoint = (document as { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint;
+    (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = () => afterGap;
+
+    try {
+      p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 205, button: 0, clientX: 250, clientY: 40, bubbles: true }));
+
+      // Sequential pointer moves over the live-mutated adjacent gap.
+      // After the first move, afterGap's data-start-bytes / data-size-bytes are mutated live,
+      // so an attribute-based adjacency check would falsely treat it as non-adjacent and snap back.
+      const steps: Array<{ clientX: number; expectedOffsetBytes: number }> = [
+        { clientX: 270, expectedOffsetBytes: 20 * GIB },
+        { clientX: 295, expectedOffsetBytes: 45 * GIB },
+        { clientX: 320, expectedOffsetBytes: 70 * GIB },
+        { clientX: 340, expectedOffsetBytes: 90 * GIB },
+      ];
+
+      for (const step of steps) {
+        window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 205, clientX: step.clientX, clientY: 40 }));
+        expect(p2.classList.contains('is-sliding')).toBe(true);
+        expect(afterGap.classList.contains('as-dp-drop-valid')).toBe(false);
+        expect(afterGap.classList.contains('as-dp-drop-invalid')).toBe(false);
+        expect(afterGap.classList.contains('is-drop-hover')).toBe(false);
+        expect(afterGap.querySelector('.as-dp-gap-footprint')).toBeNull();
+        const leadingGap = p2.previousElementSibling as HTMLElement;
+        expect(leadingGap.classList.contains('as-dp-gap-slide-temp')).toBe(true);
+        expect(Number(leadingGap.dataset['sizeBytes'])).toBeCloseTo(step.expectedOffsetBytes, -3);
+        expect(Number(afterGap.dataset['startBytes'])).toBeCloseTo(300 * GIB + step.expectedOffsetBytes, -3);
+      }
+
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 205, clientX: 340, clientY: 40 }));
+      expect(h.getState().operations).toHaveLength(1);
+      const movedP2 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p2')!;
+      expect(movedP2.startBytes).toBe(290 * GIB);
+    } finally {
+      if (origElementFromPoint) {
+        (document as { elementFromPoint: typeof origElementFromPoint }).elementFromPoint = origElementFromPoint;
+      } else {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      h.destroy();
+    }
+  });
+
+  it('does not emit a duplicate pending-operations count from catalogue measured()', async () => {
+    const { diskPlannerPage } = await import('../catalogue/src/pages/disk-planner.js');
+    const page = diskPlannerPage();
+    const ctx = {
+      view: { path: 'surfaces/disk-planner', props: {}, mode: 'dark', skin: 'ergon', density: 'comfortable', font: 'system' },
+      set: () => {},
+      copy: () => {},
+      announce: () => {},
+      motion: 'reduced',
+    } as any;
+
+    const stageEl = page.stage(ctx) as HTMLElement;
+    document.body.replaceChildren(stageEl);
+    page.after?.(stageEl, ctx);
+
+    // Clean state: measured() emits nothing (no stale "0 pending operations" in toolbar)
+    expect(page.measured?.(ctx)).toBeNull();
+
+    // Create a pending operation by resizing via a partition handle's keyboard shortcut
+    const mount = stageEl.querySelector<HTMLElement>('[data-own="disk-planner-mount"]')!;
+    const shadow = mount.shadowRoot!;
+    const handle = shadow.querySelector<HTMLElement>('.as-dp-handle[data-edge="right"]')!;
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+
+    // Planner itself shows strictly one pending-operations disclosure, and measured() stays empty
+    expect(shadow.querySelectorAll('.as-dp-pending-toggle')).toHaveLength(1);
+    expect(shadow.querySelector('.as-dp-pending-toggle')!.textContent).toContain('1 pending operation');
+    expect(page.measured?.(ctx)).toBeNull();
+
+    // After Apply, measured() still never emits a pending-operations count (only applied summary if set)
+    const applyBtn = shadow.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    applyBtn.click();
+    await Promise.resolve();
+    const measuredAfterApply = page.measured?.(ctx) as HTMLElement | null;
+    expect(measuredAfterApply?.textContent ?? '').not.toContain('pending operation');
+
+    page.close?.();
   });
 });

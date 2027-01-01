@@ -806,17 +806,21 @@ export function renderDiskPartitionPlanner(
   }
 
   function highlightGapsForScope(loc: PartitionLocation, scope: 'same-disk' | 'all'): void {
+    const partStart = loc.partition.startBytes;
+    const partEnd = partStart + loc.partition.sizeBytes;
     const gaps = root.querySelectorAll<HTMLElement>('.as-dp-gap[data-gap-id]');
     for (const gapEl of gaps) {
       const targetNodeId = gapEl.dataset['nodeId'] ?? '';
       const targetDiskId = gapEl.dataset['diskId'] ?? '';
       const isSameDisk = targetNodeId === loc.node.id && targetDiskId === loc.disk.id;
-      if (scope === 'same-disk' && !isSameDisk) {
+      const gapStartBytes = Number(gapEl.dataset['startBytes'] ?? '0');
+      const gapSizeBytes = Number(gapEl.dataset['sizeBytes'] ?? '0');
+      const isAdjacentSameDisk =
+        isSameDisk && (gapStartBytes + gapSizeBytes === partStart || gapStartBytes === partEnd);
+      if (scope === 'same-disk' && (!isSameDisk || isAdjacentSameDisk)) {
         gapEl.classList.remove('as-dp-drop-valid', 'as-dp-drop-invalid', 'is-drop-hover');
         continue;
       }
-      const gapStartBytes = Number(gapEl.dataset['startBytes'] ?? '0');
-      const gapSizeBytes = Number(gapEl.dataset['sizeBytes'] ?? '0');
       const verdict = evaluateGapDrop(loc, targetNodeId, targetDiskId, gapStartBytes, gapSizeBytes);
       gapEl.classList.toggle('as-dp-drop-valid', verdict.canFit);
       gapEl.classList.toggle('as-dp-drop-invalid', !verdict.canFit);
@@ -964,37 +968,53 @@ export function renderDiskPartitionPlanner(
     return row;
   }
 
+  function updateGapSegmentVisual(
+    disk: DiskDevice,
+    gapEl: HTMLElement,
+    startBytes: number,
+    sizeBytes: number,
+  ): void {
+    gapEl.dataset['startBytes'] = String(startBytes);
+    gapEl.dataset['sizeBytes'] = String(sizeBytes);
+    gapEl.hidden = sizeBytes <= 0;
+    if (sizeBytes <= 0) {
+      return;
+    }
+    const pct = disk.sizeBytes > 0 ? (sizeBytes / disk.sizeBytes) * 100 : 0;
+    gapEl.style.flexGrow = String(Math.max(sizeBytes, 1));
+    gapEl.style.flexBasis = '0px';
+    gapEl.setAttribute(
+      'aria-label',
+      revealBidiControls(`Unallocated space on ${disk.device}, ${formatBytes(sizeBytes)}`),
+    );
+
+    const titleText = pct >= 9 ? 'Unallocated' : 'Free';
+    let content = gapEl.querySelector<HTMLElement>('.as-dp-gap-content');
+    if (!content) {
+      content = el(doc, 'div', 'as-dp-gap-content');
+      gapEl.appendChild(content);
+    }
+    clearChildren(content);
+    if (pct >= 5) {
+      content.append(
+        el(doc, 'span', 'as-dp-gap-title', titleText),
+        el(doc, 'span', 'as-dp-gap-size', formatBytes(sizeBytes)),
+      );
+    } else {
+      content.append(el(doc, 'span', 'as-sr', `Unallocated ${formatBytes(sizeBytes)}`));
+    }
+  }
+
   function renderGapSegment(
     node: StorageNode,
     disk: DiskDevice,
     gap: UnallocatedGap,
   ): HTMLElement {
-    const pct = disk.sizeBytes > 0 ? (gap.sizeBytes / disk.sizeBytes) * 100 : 0;
     const gapEl = el(doc, 'div', 'as-dp-seg as-dp-gap');
     gapEl.dataset['gapId'] = gap.id;
     gapEl.dataset['diskId'] = disk.id;
     gapEl.dataset['nodeId'] = node.id;
-    gapEl.dataset['startBytes'] = String(gap.startBytes);
-    gapEl.dataset['sizeBytes'] = String(gap.sizeBytes);
-    gapEl.style.flexGrow = String(Math.max(gap.sizeBytes, 1));
-    gapEl.style.flexBasis = '0px';
-    gapEl.setAttribute(
-      'aria-label',
-      revealBidiControls(`Unallocated space on ${disk.device}, ${formatBytes(gap.sizeBytes)}`),
-    );
-
-    const titleText = pct >= 9 ? 'Unallocated' : 'Free';
-    const content = el(doc, 'div', 'as-dp-gap-content');
-    if (pct >= 5) {
-      content.append(
-        el(doc, 'span', 'as-dp-gap-title', titleText),
-        el(doc, 'span', 'as-dp-gap-size', formatBytes(gap.sizeBytes)),
-      );
-    } else {
-      content.append(el(doc, 'span', 'as-sr', `Unallocated ${formatBytes(gap.sizeBytes)}`));
-    }
-    gapEl.appendChild(content);
-
+    updateGapSegmentVisual(disk, gapEl, gap.startBytes, gap.sizeBytes);
     return gapEl;
   }
 
@@ -1028,13 +1048,32 @@ export function renderDiskPartitionPlanner(
     const dirSign = isRtl ? -1 : 1;
 
     const mergedSelfGap = findMergedSelfGap(disk, node.id, part);
+    const prevSibling = partEl.previousElementSibling;
+    const nextSibling = partEl.nextElementSibling;
+    const initialBeforeGapEl =
+      prevSibling && prevSibling.classList.contains('as-dp-gap') ? (prevSibling as HTMLElement) : null;
+    const initialAfterGapEl =
+      nextSibling && nextSibling.classList.contains('as-dp-gap') ? (nextSibling as HTMLElement) : null;
+    const initialBeforeStart = initialBeforeGapEl
+      ? Number(initialBeforeGapEl.dataset['startBytes'] ?? '0')
+      : part.startBytes;
+    const initialBeforeSize = initialBeforeGapEl
+      ? Number(initialBeforeGapEl.dataset['sizeBytes'] ?? '0')
+      : 0;
+    const initialAfterStart = initialAfterGapEl
+      ? Number(initialAfterGapEl.dataset['startBytes'] ?? '0')
+      : part.startBytes + part.sizeBytes;
+    const initialAfterSize = initialAfterGapEl
+      ? Number(initialAfterGapEl.dataset['sizeBytes'] ?? '0')
+      : 0;
+    let tempBeforeGapEl: HTMLElement | null = null;
+    let tempAfterGapEl: HTMLElement | null = null;
 
-    const isGapAdjacentToPart = (gapEl: HTMLElement): boolean => {
-      const gapStartBytes = Number(gapEl.dataset['startBytes'] ?? '0');
-      const gapSizeBytes = Number(gapEl.dataset['sizeBytes'] ?? '0');
-      const partEnd = part.startBytes + part.sizeBytes;
-      return gapStartBytes + gapSizeBytes === part.startBytes || gapStartBytes === partEnd;
-    };
+    const isGapAdjacentToPart = (gapEl: HTMLElement): boolean =>
+      gapEl === initialBeforeGapEl ||
+      gapEl === initialAfterGapEl ||
+      gapEl === tempBeforeGapEl ||
+      gapEl === tempAfterGapEl;
 
     const isPointerWithinSameDisk = (clientY: number): boolean => {
       const barRect = bar.getBoundingClientRect();
@@ -1050,6 +1089,61 @@ export function renderDiskPartitionPlanner(
     const clearSlideTransform = (): void => {
       partEl.style.transform = '';
       partEl.classList.remove('is-sliding');
+      if (initialBeforeGapEl) {
+        updateGapSegmentVisual(disk, initialBeforeGapEl, initialBeforeStart, initialBeforeSize);
+        initialBeforeGapEl.classList.remove('as-dp-drop-valid', 'as-dp-drop-invalid', 'is-drop-hover');
+      }
+      if (initialAfterGapEl) {
+        updateGapSegmentVisual(disk, initialAfterGapEl, initialAfterStart, initialAfterSize);
+        initialAfterGapEl.classList.remove('as-dp-drop-valid', 'as-dp-drop-invalid', 'is-drop-hover');
+      }
+      if (tempBeforeGapEl) {
+        tempBeforeGapEl.remove();
+        tempBeforeGapEl = null;
+      }
+      if (tempAfterGapEl) {
+        tempAfterGapEl.remove();
+        tempAfterGapEl = null;
+      }
+    };
+
+    const applySlideGapPreview = (targetStart: number): void => {
+      if (!mergedSelfGap) {
+        return;
+      }
+      const nextBeforeSize = Math.max(0, targetStart - mergedSelfGap.startBytes);
+      const nextAfterStart = targetStart + part.sizeBytes;
+      const nextAfterSize = Math.max(0, mergedSelfGap.endBytes - nextAfterStart);
+
+      if (initialBeforeGapEl) {
+        updateGapSegmentVisual(disk, initialBeforeGapEl, mergedSelfGap.startBytes, nextBeforeSize);
+      } else if (nextBeforeSize > 0) {
+        if (!tempBeforeGapEl) {
+          tempBeforeGapEl = el(doc, 'div', 'as-dp-seg as-dp-gap as-dp-gap-slide-temp');
+          tempBeforeGapEl.dataset['diskId'] = disk.id;
+          tempBeforeGapEl.dataset['nodeId'] = node.id;
+          partEl.parentElement?.insertBefore(tempBeforeGapEl, partEl);
+        }
+        updateGapSegmentVisual(disk, tempBeforeGapEl, mergedSelfGap.startBytes, nextBeforeSize);
+      } else if (tempBeforeGapEl) {
+        tempBeforeGapEl.remove();
+        tempBeforeGapEl = null;
+      }
+
+      if (initialAfterGapEl) {
+        updateGapSegmentVisual(disk, initialAfterGapEl, nextAfterStart, nextAfterSize);
+      } else if (nextAfterSize > 0) {
+        if (!tempAfterGapEl) {
+          tempAfterGapEl = el(doc, 'div', 'as-dp-seg as-dp-gap as-dp-gap-slide-temp');
+          tempAfterGapEl.dataset['diskId'] = disk.id;
+          tempAfterGapEl.dataset['nodeId'] = node.id;
+          partEl.parentElement?.insertBefore(tempAfterGapEl, partEl.nextSibling);
+        }
+        updateGapSegmentVisual(disk, tempAfterGapEl, nextAfterStart, nextAfterSize);
+      } else if (tempAfterGapEl) {
+        tempAfterGapEl.remove();
+        tempAfterGapEl = null;
+      }
     };
 
     const cleanup = (): void => {
@@ -1081,8 +1175,7 @@ export function renderDiskPartitionPlanner(
       if (!isSameDisk) {
         return { targetStartBytes: undefined, isAdjacentSameDisk: false };
       }
-      const partEnd = part.startBytes + part.sizeBytes;
-      const isAdjacent = gapStartBytes + gapSizeBytes === part.startBytes || gapStartBytes === partEnd;
+      const isAdjacent = isGapAdjacentToPart(gapEl);
       if (isAdjacent) {
         const merged = findMergedSelfGap(disk, node.id, part);
         const barRect = bar.getBoundingClientRect();
@@ -1189,8 +1282,8 @@ export function renderDiskPartitionPlanner(
             );
           }
         } else if (mergedSelfGap && mergedSelfGap.sizeBytes > part.sizeBytes && barRect.width > 0) {
-          // In-drive slide-drag mode: visually slide horizontally within adjacent free space
-          // on the current drive without activating cross-drive drop targets.
+          // In-drive slide-drag mode: live-resize adjacent unallocated spaces in exact lockstep
+          // with the dragged partition, keeping the exact dropped style (no green highlight).
           const dx = (clientX - startX) * dirSign;
           const bytesPerPx = disk.sizeBytes / barRect.width;
           const targetStart = Math.max(
@@ -1199,9 +1292,9 @@ export function renderDiskPartitionPlanner(
           );
           isSliding = true;
           slideTargetStartBytes = targetStart;
-          const clampedPx = ((targetStart - part.startBytes) / bytesPerPx) * dirSign;
           partEl.classList.add('is-sliding');
-          partEl.style.transform = `translateX(${clampedPx.toFixed(1)}px)`;
+          partEl.style.transform = '';
+          applySlideGapPreview(targetStart);
           dragTooltip.textContent = revealBidiControls(
             `Slide ${part.label} within ${disk.device} (${formatBytes(targetStart)})`,
           );
