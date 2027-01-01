@@ -4710,12 +4710,15 @@
   }
 }
 
-/* Stackable attention/status icons (staggered horizontal overlap or single vertical stack) */
+/* Stackable attention/status icons (staggered ~50% horizontal overlap matching T3 Infinity, or single vertical stack) */
 .as-sb-attn-stack {
   display: inline-flex;
   align-items: center;
+  position: relative;
   flex: none;
   min-width: 0;
+  overflow: visible;
+  line-height: 0;
 }
 
 .as-sb-attn-icon {
@@ -4729,10 +4732,12 @@
   border-radius: 9999px;
   background: var(--as-bg-sidebar, var(--as-bg-subtle));
   box-shadow: 0 0 0 1.5px var(--as-bg-sidebar, var(--as-bg-subtle));
+  box-sizing: border-box;
 }
 
+/* ~50% overlap on 16px circular badges (matching T3 Infinity desktop & Android: margin -6px / cutout ring) */
 .as-sb-attn-icon + .as-sb-attn-icon {
-  margin-inline-start: -2px;
+  margin-inline-start: -6px;
 }
 
 .as-sb-attn-icon:nth-child(1) { z-index: 4; }
@@ -4741,8 +4746,8 @@
 .as-sb-attn-icon:nth-child(n+4) { z-index: 1; }
 
 .as-sb-attn-icon svg {
-  width: 12px;
-  height: 12px;
+  width: 11px;
+  height: 11px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -4766,11 +4771,11 @@
   color: var(--as-tone-warning);
 }
 
-/* Dots style: crisp semantic status dots instead of line icons */
+/* Dots style: crisp semantic status dots with ~50% staggered overlap */
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon {
-  width: 12px;
-  height: 12px;
-  box-shadow: 0 0 0 1px var(--as-bg-sidebar, var(--as-bg-subtle));
+  width: 10px;
+  height: 10px;
+  box-shadow: 0 0 0 1.5px var(--as-bg-sidebar, var(--as-bg-subtle));
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon svg {
@@ -4787,7 +4792,7 @@
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon + .as-sb-attn-icon {
-  margin-inline-start: 1px;
+  margin-inline-start: -4px;
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-ind .as-mark svg,
