@@ -75,7 +75,8 @@ export function startViewportResize(event: PointerEvent, options: ResizeHandleOp
   if (event.button !== 0) return;
   event.preventDefault();
   const target = event.currentTarget as HTMLElement;
-  target.setPointerCapture?.(event.pointerId);
+  const activePointerId = event.pointerId;
+  target.setPointerCapture?.(activePointerId);
   target.dataset['dragging'] = 'true';
   const startX = event.clientX;
   const startY = event.clientY;
@@ -85,6 +86,7 @@ export function startViewportResize(event: PointerEvent, options: ResizeHandleOp
   const resizesY = options.axis === 'y' || options.axis === 'xy';
 
   const onMove = (moveEvent: PointerEvent): void => {
+    if (moveEvent.pointerId !== activePointerId) return;
     const current = options.getCurrent();
     const patch: { width?: number; height?: number } = {};
     if (resizesX) {
@@ -98,7 +100,8 @@ export function startViewportResize(event: PointerEvent, options: ResizeHandleOp
     if (patch.width !== undefined || patch.height !== undefined) options.onResize(patch);
   };
 
-  const onEnd = (): void => {
+  const onEnd = (endEvent: PointerEvent): void => {
+    if (endEvent.pointerId !== activePointerId) return;
     delete target.dataset['dragging'];
     target.removeEventListener('pointermove', onMove);
     target.removeEventListener('pointerup', onEnd);

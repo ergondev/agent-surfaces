@@ -387,10 +387,13 @@ body {
   position: relative;
   min-width: 0;
   max-width: 100%;
-  height: var(--tall, auto);
+  height: auto;
   padding-block-end: 18px;
   overflow-x: clip;
   overflow-y: visible;
+}
+.room[style*='--tall'] {
+  height: calc(var(--tall) + 18px);
 }
 .room:not([data-explicit]) {
   /* Reserve space for the 14px drag handle and its 3px gap so fluid frames never overflow horizontally. */
@@ -426,8 +429,19 @@ body {
   overflow: auto;
 }
 .stage[data-custom-height] > .workspace,
-.stage[data-custom-height] > .thread,
+.stage[data-custom-height] > .thread {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
 .stage[data-custom-height] > .shown {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.stage[data-custom-height] > .shown > .thread {
   flex: 1 1 auto;
   min-height: 0;
   height: 100%;
@@ -833,7 +847,8 @@ body {
   .page-studio > .canvas > .room[data-explicit] > .viewport-shell {
     flex: none;
     height: var(--tall, auto);
-    margin: auto;
+    margin-block: 0 auto;
+    margin-inline: auto;
   }
   .page-studio > .canvas > .room:not([data-explicit]):not([data-custom-height]) > .viewport-shell {
     flex: 1 1 auto;

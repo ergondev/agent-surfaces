@@ -495,9 +495,7 @@ interface Fit {
   readonly around: number | null;
 }
 const fits = new Map<string, Fit>();
-const fitStyle = ({ scale, tall, wide: scaledW, around, width, height }: Fit): Record<string, string> => ({
-  '--stage-w': `${width}px`,
-  '--stage-h': `${height}px`,
+const fitStyle = ({ scale, tall, wide: scaledW, around }: Fit): Record<string, string> => ({
   ...(tall === null ? {} : { '--scale': scale.toFixed(4), '--tall': `${tall}px` }),
   ...(scaledW === null ? {} : { '--scaled-w': `${scaledW}px` }),
   ...(around === null ? {} : { '--around': `${around}px` }),
@@ -813,7 +811,7 @@ function fit(): void {
     const next: Fit = { width, height, scale, tall, wide: scaledW, around };
     fits.set(path, next);
     const style = fitStyle(next);
-    for (const name of ['--scale', '--tall', '--scaled-w', '--around', '--stage-w', '--stage-h']) room.style.setProperty(name, style[name] ?? null);
+    for (const name of ['--scale', '--tall', '--scaled-w', '--around']) room.style.setProperty(name, style[name] ?? null);
     if (!old || Math.abs(old.scale - scale) > 0.004 || old.width !== width || old.height !== height || old.tall !== tall) news = true;
   }
   if (news) redraw();

@@ -202,6 +202,26 @@ describe('viewport resize handles (DOM pointer + keyboard + reset)', () => {
     expect(onResize).not.toHaveBeenCalled();
   });
 
+  it('ignores pointermove, pointerup, and pointercancel from a different pointerId', () => {
+    const { el, onResize, getCurrent } = setupHandle('xy', { width: 900, height: 600, scale: 1 });
+    el.dispatchEvent(pointer('pointerdown', { clientX: 100, clientY: 100, pointerId: 1 }));
+    expect(el.dataset['dragging']).toBe('true');
+
+    el.dispatchEvent(pointer('pointermove', { clientX: 200, clientY: 200, pointerId: 2 }));
+    expect(onResize).not.toHaveBeenCalled();
+
+    el.dispatchEvent(pointer('pointerup', { clientX: 200, clientY: 200, pointerId: 2 }));
+    el.dispatchEvent(pointer('pointercancel', { clientX: 200, clientY: 200, pointerId: 2 }));
+    expect(el.dataset['dragging']).toBe('true');
+
+    el.dispatchEvent(pointer('pointermove', { clientX: 150, clientY: 160, pointerId: 1 }));
+    expect(onResize).toHaveBeenLastCalledWith({ width: 950, height: 660 });
+    expect(getCurrent()).toEqual({ width: 950, height: 660 });
+
+    el.dispatchEvent(pointer('pointerup', { clientX: 150, clientY: 160, pointerId: 1 }));
+    expect(el.dataset['dragging']).toBeUndefined();
+  });
+
   it('supports keyboard arrow resizing and Shift coarse steps on all three handles', () => {
     const xHandle = setupHandle('x', { width: 1000, height: 600 });
     xHandle.el.dispatchEvent(new win.KeyboardEvent('keydown', { key: 'ArrowRight' }) as unknown as Event);
@@ -246,8 +266,12 @@ describe('viewport resize CSS rules', () => {
     expect(css).toMatch(/\.viewport-handle\s*\{[^}]*cursor:\s*ew-resize;/);
     expect(css).toMatch(/\.viewport-handle-y\s*\{[^}]*cursor:\s*ns-resize;/);
     expect(css).toMatch(/\.viewport-handle-xy\s*\{[^}]*cursor:\s*nwse-resize;/);
-    expect(css).toMatch(/^\.room\s*\{[^}]*padding-block-end:\s*18px;/m);
+    expect(css).toMatch(/^\.room\s*\{[^}]*height:\s*auto;/m);
     expect(css).toMatch(/^\.room\s*\{[^}]*overflow-x:\s*clip;/m);
+    expect(css).toMatch(/\.room\[style\*='--tall'\]\s*\{[^}]*height:\s*calc\(var\(--tall\)\s*\+\s*18px\);/);
     expect(css).toMatch(/\.stage\[data-custom-height\]\s*>\s*\.workspace\s*\{[^}]*--window:\s*100%;/);
+    expect(css).toMatch(/\.stage\[data-custom-height\]\s*>\s*\.shown\s*\{[^}]*display:\s*flex;[^}]*flex-direction:\s*column;[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*height:\s*100%;/);
+    expect(css).toMatch(/\.stage\[data-custom-height\]\s*>\s*\.shown\s*>\s*\.thread\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*height:\s*100%;/);
+    expect(css).toMatch(/\.page-studio\s*>\s*\.canvas\s*>\s*\.room\[data-explicit\]\s*>\s*\.viewport-shell\s*\{[^}]*margin-block:\s*0 auto;/);
   });
 });
