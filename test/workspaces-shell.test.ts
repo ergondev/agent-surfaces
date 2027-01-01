@@ -303,7 +303,11 @@ describe('workspace shell controls', () => {
     expect(primitives).toContain('.as-sb-right-ind');
     expect(primitives).toMatch(/\.as-sb-left-slot\s*\{[^}]*justify-content:\s*flex-start;[^}]*min-width:\s*0;[^}]*flex:\s*none;/s);
     expect(primitives).not.toMatch(/\.as-sb-left-slot\s*\{[^}]*min-width:\s*16px;/s);
-    expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*none;/s);
+    expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
+    expect(primitives).not.toMatch(/\.as-sb-ind\s*\{[^}]*(?<!min-)width:\s*16px;/s);
+    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-sidebar,\s*var\(--as-bg-subtle\)\);/s);
+    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-2px;\s*\}/s);
+    expect(primitives).not.toContain('margin-inline-start: -5px');
     expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*display:\s*none;/s);
     expect(primitives).not.toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*hidden;/s);
     expect(primitives).toContain('[data-as-sidebar-indicator="right"] .as-sb-left-slot:not(:has(> :not(.as-sb-ind)))');
@@ -314,7 +318,13 @@ describe('workspace shell controls', () => {
     const surfaces = readFileSync(resolve(process.cwd(), 'catalogue/src/surfaces.css'), 'utf8');
     expect(surfaces).toMatch(/\.side \.side-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s);
     expect(surfaces).toMatch(/\.side \.side-title\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/s);
-    expect(surfaces).toMatch(/\.side \.side-ind-left\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*none;/s);
+    expect(surfaces).toMatch(/\.side \.side-ind-left\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
+    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-subtle\);/s);
+    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-2px;\s*\}/s);
+    expect(surfaces).not.toContain('margin-inline-start: -5px');
+    expect(surfaces).toMatch(/\.side \.side-group:focus-visible,[\s\S]*?outline-offset:\s*-2px;/);
+    expect(surfaces).toMatch(/\.side \.side-hosts button\s*\{\s*min-height:\s*26px;\s*padding-inline:\s*8px;\s*gap:\s*8px;\s*\}/);
+    expect(surfaces).toMatch(/\.side \.side-hosts button > \.as-icon\s*\{\s*width:\s*16px;\s*height:\s*16px;\s*flex:\s*none;\s*\}/);
     expect(surfaces).toContain('.side[data-as-sidebar-indicator="left"] .side-ind-right');
     expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator="right"\] \.side-ind-left\s*\{\s*display:\s*none;\s*\}/s);
     expect(surfaces).not.toMatch(/\.side\[data-as-sidebar-indicator="right"\] \.side-ind-left\s*\{\s*visibility:\s*hidden;\s*\}/s);

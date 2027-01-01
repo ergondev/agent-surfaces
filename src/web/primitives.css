@@ -4719,12 +4719,12 @@
   height: 16px;
   flex: none;
   border-radius: 9999px;
-  background: var(--as-bg-surface);
-  box-shadow: 0 0 0 1px var(--as-bg-surface);
+  background: var(--as-bg-sidebar, var(--as-bg-subtle));
+  box-shadow: 0 0 0 1px var(--as-bg-sidebar, var(--as-bg-subtle));
 }
 
 .as-sb-attn-icon + .as-sb-attn-icon {
-  margin-inline-start: -5px;
+  margin-inline-start: -2px;
 }
 
 .as-sb-attn-icon svg {
@@ -4757,9 +4757,9 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  min-width: 16px;
   height: 16px;
-  flex: none;
+  flex: 0 0 auto;
 }
 
 .as-sb-badge {

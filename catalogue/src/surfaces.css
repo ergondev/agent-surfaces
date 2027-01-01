@@ -262,7 +262,7 @@
   color: var(--as-action);
   font-size: var(--as-font-size-xs);
 }
-.workspace-button, .workspace-button, .side :is(.side-group, .side-project-row, .side-hosts button) {
+.workspace-button, .side :is(.side-group, .side-project-row, .side-hosts button) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -350,6 +350,11 @@
   cursor: pointer;
   text-align: start;
 }
+.side .side-group:focus-visible,
+.side .side-project-row:focus-visible,
+.side .side-hosts button:focus-visible {
+  outline-offset: -2px;
+}
 .side .side-project-row:hover,
 .side .side-project-row:focus-visible {
   background: var(--as-soft-fill);
@@ -387,11 +392,16 @@
   height: 16px;
   flex: none;
   border-radius: 9999px;
-  background: var(--as-bg-surface);
-  box-shadow: 0 0 0 1px var(--as-bg-surface);
+  background: var(--as-bg-subtle);
+  box-shadow: 0 0 0 1px var(--as-bg-subtle);
+}
+.side .side-row[aria-current] .as-sb-attn-icon,
+.side .side-row:hover .as-sb-attn-icon {
+  background: color-mix(in srgb, var(--as-text-primary) 8%, var(--as-bg-subtle));
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--as-text-primary) 8%, var(--as-bg-subtle));
 }
 .side .as-sb-attn-icon + .as-sb-attn-icon {
-  margin-inline-start: -5px;
+  margin-inline-start: -2px;
 }
 .side .as-sb-attn-icon svg {
   width: 12px;
@@ -440,7 +450,7 @@
   .side .side-lead-icon,
   .side .side-lead-chevron { transition: none; }
 }
-.side .side-ind-left { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; flex: none; }
+.side .side-ind-left { display: inline-flex; align-items: center; justify-content: center; min-width: 16px; height: 16px; flex: 0 0 auto; }
 .side .side-ind-right { display: none; align-items: center; justify-content: center; min-width: 16px; height: 16px; flex: none; margin-inline-start: 6px; }
 .side .side-row[data-k='inbox'] .side-ind-right { display: inline-flex; }
 .side .side-row[data-k='inbox'] .side-ind-left { display: none; }
@@ -459,7 +469,8 @@
 .side .as-mark[data-shape='check'] { border-radius: 50%; padding: 2px; background: var(--as-tone-success); color: var(--as-bg-surface); }
 .side-hosts { padding-top: 8px; }
 .side-hosts strong { display: block; padding: 4px 8px; font-size: var(--as-font-size-xs); }
-.side .side-hosts button { min-height: 26px; }
+.side .side-hosts button { min-height: 26px; padding-inline: 8px; gap: 8px; }
+.side .side-hosts button > .as-icon { width: 16px; height: 16px; flex: none; }
 .side .side-hosts button[aria-pressed='true'] { color: var(--as-text-primary); }
 .side-hosts .as-mark { margin-inline: auto 0; }
 .side-tools { height: 40px; }
