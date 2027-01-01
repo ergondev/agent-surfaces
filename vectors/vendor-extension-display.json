@@ -34,7 +34,14 @@
       "mode": "collapsed_after_done",
       "category": "unrecognised_vendor_frame",
       "turnActive": false,
-      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "unrecognised-vendor-frame-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "unrecognised_vendor_frame",
+      "turnActive": true,
+      "expect": { "visible": true, "presentation": "compact_active", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
     },
     {
       "name": "unrecognised-vendor-frame-expanded",
@@ -55,7 +62,14 @@
       "mode": "collapsed_after_done",
       "category": "malformed_vendor_frame",
       "turnActive": false,
-      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "malformed-vendor-frame-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "malformed_vendor_frame",
+      "turnActive": true,
+      "expect": { "visible": true, "presentation": "compact_active", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
     },
     {
       "name": "malformed-vendor-frame-expanded",
@@ -341,11 +355,16 @@
     { "eventType": "tool.trace", "expect": "tool_progress" },
     { "eventType": "reasoning", "expect": "reasoning" },
     { "eventType": "turn.progress", "expect": "reasoning" },
+    { "eventType": "turn.summary", "expect": "recovery_note" },
+    { "eventType": "model.usage", "expect": "recovery_note" },
+    { "eventType": "turn.diagnostic", "expect": "recovery_note" },
     { "eventType": "recovery.note", "expect": "recovery_note" },
     { "eventType": "answer.delivered_system", "expect": "delivered_answer_system_row" },
     { "eventType": "question.pending", "expect": "pending_question" },
+    { "eventType": "turn.failure", "expect": "terminal_failure" },
     { "eventType": "turn.failed", "expect": "terminal_failure" },
     { "eventType": "failure.terminal", "expect": "terminal_failure" },
+    { "eventType": "turn.limit", "expect": "limit_with_reset" },
     { "eventType": "limit.reached", "expect": "limit_with_reset" },
     { "eventType": "limit.quota_exhausted", "expect": "limit_with_reset" },
     { "eventType": "limit.rate_limit", "expect": "limit_with_reset" },
@@ -369,6 +388,7 @@
       "name": "valid-launcher-exit-64",
       "valid": true,
       "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
         "origin": "launcher",
         "stage": "pre_start",
         "category": "launch_failure",
@@ -386,76 +406,284 @@
       "name": "valid-runtime-sqlite-busy",
       "valid": true,
       "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
         "origin": "runtime",
         "stage": "prompt_dispatch",
         "category": "sqlite_busy",
         "turnAccepted": false,
         "retryable": true,
-        "reason": "database is locked"
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "database is locked",
+        "boundedStderr": null
       }
     },
     {
       "name": "valid-provider-rate-limit",
       "valid": true,
       "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
         "origin": "provider",
         "stage": "mid_stream",
         "category": "rate_limit",
         "turnAccepted": true,
         "retryable": true,
+        "exitCode": null,
+        "signal": null,
         "httpStatus": 429,
         "resetAt": "2026-12-31T15:00:00Z",
-        "reason": "upstream rate limit reached"
+        "reason": "upstream rate limit reached",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-missing-schema-version",
+      "valid": false,
+      "input": {
+        "origin": "runtime",
+        "stage": "prompt_dispatch",
+        "category": "sqlite_busy",
+        "turnAccepted": false,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "database is locked",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-launch-exit-64-wrong-origin",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "agent",
+        "stage": "pre_start",
+        "category": "launch_failure",
+        "turnAccepted": false,
+        "retryable": false,
+        "exitCode": 64,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "wrong origin for launch exit 64",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-launch-exit-64-turn-accepted",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "launcher",
+        "stage": "pre_start",
+        "category": "launch_failure",
+        "turnAccepted": true,
+        "retryable": false,
+        "exitCode": 64,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "turn cannot be accepted for launch exit 64",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-unknown-start-outcome-retryable",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "transport",
+        "stage": "prompt_dispatch",
+        "category": "unknown_start_outcome",
+        "turnAccepted": false,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "connection dropped during prompt dispatch",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-reset-at-not-rfc3339",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "provider",
+        "stage": "mid_stream",
+        "category": "rate_limit",
+        "turnAccepted": true,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": 429,
+        "resetAt": "2026-02-30T15:00:00Z",
+        "reason": "invalid calendar date",
+        "boundedStderr": null
       }
     },
     {
       "name": "invalid-origin",
       "valid": false,
       "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
         "origin": "unknown_origin",
         "stage": "pre_start",
         "category": "launch_failure",
         "turnAccepted": false,
         "retryable": false,
-        "reason": "bad origin"
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "bad origin",
+        "boundedStderr": null
       }
     },
     {
       "name": "invalid-http-status-out-of-range",
       "valid": false,
       "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
         "origin": "provider",
         "stage": "mid_stream",
         "category": "rate_limit",
         "turnAccepted": true,
         "retryable": true,
+        "exitCode": null,
+        "signal": null,
         "httpStatus": 999,
-        "reason": "invalid status"
+        "resetAt": null,
+        "reason": "invalid status",
+        "boundedStderr": null
       }
     },
     {
       "name": "invalid-empty-reason",
       "valid": false,
       "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
         "origin": "agent",
         "stage": "mid_stream",
         "category": "process_exit",
         "turnAccepted": true,
         "retryable": false,
-        "reason": "   "
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "   ",
+        "boundedStderr": null
       }
     },
     {
       "name": "invalid-unexpected-field",
       "valid": false,
       "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
         "origin": "tool",
         "stage": "mid_stream",
         "category": "tool_error",
         "turnAccepted": true,
         "retryable": false,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
         "reason": "command exited 1",
+        "boundedStderr": null,
         "extra": true
+      }
+    }
+  ],
+  "displayPolicyCases": [
+    {
+      "name": "valid-hidden-policy",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "hidden",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "hidden",
+          "vendor_extensions_after_done": "hidden"
+        }
+      }
+    },
+    {
+      "name": "valid-collapsed-after-done-policy",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "collapsed_after_done",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "expanded",
+          "vendor_extensions_after_done": "collapsed"
+        }
+      }
+    },
+    {
+      "name": "valid-expanded-policy",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "expanded",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "expanded",
+          "vendor_extensions_after_done": "expanded"
+        }
+      }
+    },
+    {
+      "name": "invalid-hidden-terminal-failure",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "hidden",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "hidden",
+          "vendor_extensions_in_progress": "hidden",
+          "vendor_extensions_after_done": "hidden"
+        }
+      }
+    },
+    {
+      "name": "invalid-collapsed-after-done-hidden-after-done",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "collapsed_after_done",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "expanded",
+          "vendor_extensions_after_done": "hidden"
+        }
+      }
+    },
+    {
+      "name": "invalid-expanded-not-expanded",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "expanded",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "collapsed",
+          "vendor_extensions_after_done": "expanded"
+        }
       }
     }
   ]

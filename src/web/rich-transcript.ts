@@ -16,6 +16,7 @@ import type { IconV1 } from '../contracts/primitives.v1.js';
 import {
   boundDiagnosticReasonV1,
   isFailureOriginV1,
+  isNonNegotiableDisplayCategoryV1,
   resolveFailureOriginBadgeV1,
   resolveVendorExtensionDisplayV1,
   type FailureCategoryV1,
@@ -1031,7 +1032,12 @@ export function renderStructuredError(error: StructuredError, options: Structure
 
   function update(next: StructuredError): void {
     data = next;
-    const category = next.displayCategory ?? 'terminal_failure';
+    // B5: structured failure envelopes and non-negotiable categories can never be hidden
+    // by a caller-supplied displayCategory or display mode.
+    const requestedCategory = next.displayCategory ?? 'terminal_failure';
+    const category = isNonNegotiableDisplayCategoryV1(requestedCategory)
+      ? requestedCategory
+      : 'terminal_failure';
     const resolution = resolveVendorExtensionDisplayV1(options.vendorExtensionDisplayMode, category, false);
     root.hidden = !resolution.visible;
     root.setAttribute('data-as-display-mode', resolution.mode);

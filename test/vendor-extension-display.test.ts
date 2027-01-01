@@ -15,6 +15,7 @@ import {
   resolveFailureOriginBadgeV1,
   resolveVendorExtensionDisplayV1,
   validateFailureEnvelopeV1,
+  validateVendorExtensionDisplayPolicyV1,
   type FailureOriginV1,
   type VendorExtensionItemCategoryV1,
 } from '../src/contracts/vendor-extension-display.v1.js';
@@ -52,6 +53,11 @@ interface DisplayVectorFile {
     };
   }>;
   failureEnvelopeCases: Array<{
+    name: string;
+    valid: boolean;
+    input: unknown;
+  }>;
+  displayPolicyCases: Array<{
     name: string;
     valid: boolean;
     input: unknown;
@@ -124,9 +130,27 @@ describe('vendor-extension-display.v1 conformance vectors (TypeScript)', () => {
       expect(res.ok, c.name).toBe(c.valid);
     }
     const protoPayload = JSON.parse(
-      '{"origin":"runtime","stage":"pre_start","category":"sqlite_busy","turnAccepted":false,"retryable":true,"reason":"locked","__proto__":{"bad":true}}',
+      '{"schemaVersion":"agent-foundry.failure-envelope.v1","origin":"runtime","stage":"pre_start","category":"sqlite_busy","turnAccepted":false,"retryable":true,"exitCode":null,"signal":null,"httpStatus":null,"resetAt":null,"reason":"locked","boundedStderr":null,"__proto__":{"bad":true}}',
     );
     expect(validateFailureEnvelopeV1(protoPayload).ok).toBe(false);
+  });
+
+  it('passes all display policy validation vectors', () => {
+    for (const c of vectors.displayPolicyCases) {
+      const res = validateVendorExtensionDisplayPolicyV1(c.input);
+      expect(res.ok, c.name).toBe(c.valid);
+    }
+  });
+
+  it('keeps turn.failure and turn.limit visible in all display modes', () => {
+    for (const eventType of ['turn.failure', 'turn.limit']) {
+      const category = classifyVendorExtensionEventTypeV1(eventType);
+      for (const mode of VENDOR_EXTENSION_DISPLAY_MODES_V1) {
+        const res = resolveVendorExtensionDisplayV1(mode, category, false);
+        expect(res.visible, `${eventType} / ${mode}`).toBe(true);
+        expect(res.presentation, `${eventType} / ${mode}`).not.toBe('hidden');
+      }
+    }
   });
 
   it('bounds diagnostic reason strings without splitting surrogate pairs', () => {
@@ -206,5 +230,26 @@ describe('renderStructuredError failure provenance & display policy', () => {
     expect(inspector?.textContent).toContain('Validation: missing field: result');
     expect(inspector?.textContent).toContain('-32603');
     view.destroy();
+  });
+
+  it('never hides a structured error even when caller passes a hideable displayCategory', () => {
+    for (const mode of VENDOR_EXTENSION_DISPLAY_MODES_V1) {
+      const view = renderStructuredError(
+        {
+          id: `err-override-${mode}`,
+          title: 'Terminal failure with overridden category',
+          origin: 'runtime',
+          stage: 'mid_stream',
+          category: 'process_exit',
+          turnAccepted: true,
+          retryable: false,
+          displayCategory: 'keepalive',
+        },
+        { vendorExtensionDisplayMode: mode },
+      );
+      expect(view.element.hidden, `mode=${mode}`).toBe(false);
+      expect(view.element.getAttribute('data-as-presentation'), `mode=${mode}`).not.toBe('hidden');
+      view.destroy();
+    }
   });
 });

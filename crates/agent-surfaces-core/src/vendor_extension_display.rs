@@ -95,18 +95,16 @@ impl VendorExtensionItemCategoryV1 {
     pub fn is_hidden_by_default(self) -> bool {
         matches!(
             self,
-            Self::Keepalive
-                | Self::UnrecognisedVendorFrame
-                | Self::MalformedVendorFrame
-                | Self::SuccessfulRetry
-                | Self::SuppressedWarning
+            Self::Keepalive | Self::SuccessfulRetry | Self::SuppressedWarning
         )
     }
 
     pub fn is_collapsed_by_default(self) -> bool {
         matches!(
             self,
-            Self::ToolProgress
+            Self::UnrecognisedVendorFrame
+                | Self::MalformedVendorFrame
+                | Self::ToolProgress
                 | Self::Reasoning
                 | Self::RecoveryNote
                 | Self::DeliveredAnswerSystemRow
@@ -261,11 +259,15 @@ pub fn classify_vendor_extension_event_type_v1(
         "warning.suppressed" => VendorExtensionItemCategoryV1::SuppressedWarning,
         "tool.progress" | "tool.trace" => VendorExtensionItemCategoryV1::ToolProgress,
         "reasoning" | "turn.progress" => VendorExtensionItemCategoryV1::Reasoning,
-        "recovery.note" => VendorExtensionItemCategoryV1::RecoveryNote,
+        "turn.summary" | "model.usage" | "turn.diagnostic" | "recovery.note" => {
+            VendorExtensionItemCategoryV1::RecoveryNote
+        }
         "answer.delivered_system" => VendorExtensionItemCategoryV1::DeliveredAnswerSystemRow,
         "question.pending" => VendorExtensionItemCategoryV1::PendingQuestion,
-        "turn.failed" | "failure.terminal" => VendorExtensionItemCategoryV1::TerminalFailure,
-        "limit.reached" | "limit.quota_exhausted" | "limit.rate_limit" => {
+        "turn.failure" | "turn.failed" | "failure.terminal" => {
+            VendorExtensionItemCategoryV1::TerminalFailure
+        }
+        "turn.limit" | "limit.reached" | "limit.quota_exhausted" | "limit.rate_limit" => {
             VendorExtensionItemCategoryV1::LimitWithReset
         }
         "start.outcome_unknown" | "turn.unknown_start_outcome" => {
@@ -441,7 +443,179 @@ pub fn resolve_failure_origin_badge_v1(origin: FailureOriginV1) -> FailureOrigin
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtensionVisibilityStateV1 {
+    Hidden,
+    Collapsed,
+    Expanded,
+}
+
+impl ExtensionVisibilityStateV1 {
+    pub fn parse(value: &str) -> Option<Self> {
+        match value {
+            "hidden" => Some(Self::Hidden),
+            "collapsed" => Some(Self::Collapsed),
+            "expanded" => Some(Self::Expanded),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VendorExtensionVisibilityRulesV1 {
+    pub pending_question: String,
+    pub terminal_failure: String,
+    pub vendor_extensions_in_progress: ExtensionVisibilityStateV1,
+    pub vendor_extensions_after_done: ExtensionVisibilityStateV1,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VendorExtensionDisplayPolicyV1 {
+    pub schema_version: String,
+    pub vendor_extension_display_mode: VendorExtensionDisplayModeV1,
+    pub visibility_rules: VendorExtensionVisibilityRulesV1,
+}
+
+const ALLOWED_POLICY_KEYS: &[&str] = &[
+    "schemaVersion",
+    "vendorExtensionDisplayMode",
+    "visibilityRules",
+];
+
+const ALLOWED_VISIBILITY_RULE_KEYS: &[&str] = &[
+    "pending_question",
+    "terminal_failure",
+    "vendor_extensions_in_progress",
+    "vendor_extensions_after_done",
+];
+
+/// Validates a `agent-foundry.vendor-extension-display.v1` policy document.
+pub fn validate_vendor_extension_display_policy_value(value: &Value) -> Result<(), String> {
+    let obj = value
+        .as_object()
+        .ok_or_else(|| "vendorExtensionDisplay: expected an object".to_string())?;
+
+    for key in obj.keys() {
+        if unsafe_name(key) {
+            return Err(format!(
+                "vendorExtensionDisplay: forbidden property \"{key}\""
+            ));
+        }
+        if !ALLOWED_POLICY_KEYS.contains(&key.as_str()) {
+            return Err(format!(
+                "vendorExtensionDisplay: unexpected property \"{key}\""
+            ));
+        }
+    }
+
+    if obj.get("schemaVersion").and_then(Value::as_str)
+        != Some(VENDOR_EXTENSION_DISPLAY_SCHEMA_VERSION_V1)
+    {
+        return Err(format!(
+            "vendorExtensionDisplay: schemaVersion must equal '{VENDOR_EXTENSION_DISPLAY_SCHEMA_VERSION_V1}'"
+        ));
+    }
+
+    let mode = match obj
+        .get("vendorExtensionDisplayMode")
+        .and_then(Value::as_str)
+    {
+        Some("hidden") => VendorExtensionDisplayModeV1::Hidden,
+        Some("collapsed_after_done") => VendorExtensionDisplayModeV1::CollapsedAfterDone,
+        Some("expanded") => VendorExtensionDisplayModeV1::Expanded,
+        _ => {
+            return Err(
+                "vendorExtensionDisplay: invalid vendorExtensionDisplayMode".to_string(),
+            );
+        }
+    };
+
+    let rules = obj
+        .get("visibilityRules")
+        .and_then(Value::as_object)
+        .ok_or_else(|| "vendorExtensionDisplay: visibilityRules must be an object".to_string())?;
+
+    for key in rules.keys() {
+        if unsafe_name(key) {
+            return Err(format!(
+                "vendorExtensionDisplay.visibilityRules: forbidden property \"{key}\""
+            ));
+        }
+        if !ALLOWED_VISIBILITY_RULE_KEYS.contains(&key.as_str()) {
+            return Err(format!(
+                "vendorExtensionDisplay.visibilityRules: unexpected property \"{key}\""
+            ));
+        }
+    }
+
+    if rules.get("pending_question").and_then(Value::as_str) != Some("always_visible") {
+        return Err(
+            "vendorExtensionDisplay: visibilityRules.pending_question must equal 'always_visible'"
+                .to_string(),
+        );
+    }
+    if rules.get("terminal_failure").and_then(Value::as_str) != Some("always_visible") {
+        return Err(
+            "vendorExtensionDisplay: visibilityRules.terminal_failure must equal 'always_visible'"
+                .to_string(),
+        );
+    }
+
+    let in_progress = rules
+        .get("vendor_extensions_in_progress")
+        .and_then(Value::as_str)
+        .and_then(ExtensionVisibilityStateV1::parse)
+        .ok_or_else(|| {
+            "vendorExtensionDisplay: invalid visibilityRules.vendor_extensions_in_progress"
+                .to_string()
+        })?;
+    let after_done = rules
+        .get("vendor_extensions_after_done")
+        .and_then(Value::as_str)
+        .and_then(ExtensionVisibilityStateV1::parse)
+        .ok_or_else(|| {
+            "vendorExtensionDisplay: invalid visibilityRules.vendor_extensions_after_done"
+                .to_string()
+        })?;
+
+    match mode {
+        VendorExtensionDisplayModeV1::Hidden => {
+            if in_progress != ExtensionVisibilityStateV1::Hidden
+                || after_done != ExtensionVisibilityStateV1::Hidden
+            {
+                return Err(
+                    "vendorExtensionDisplay: hidden mode requires vendor_extensions_in_progress and vendor_extensions_after_done to be 'hidden'"
+                        .to_string(),
+                );
+            }
+        }
+        VendorExtensionDisplayModeV1::CollapsedAfterDone => {
+            if after_done != ExtensionVisibilityStateV1::Collapsed {
+                return Err(
+                    "vendorExtensionDisplay: collapsed_after_done mode requires vendor_extensions_after_done to be 'collapsed'"
+                        .to_string(),
+                );
+            }
+        }
+        VendorExtensionDisplayModeV1::Expanded => {
+            if in_progress != ExtensionVisibilityStateV1::Expanded
+                || after_done != ExtensionVisibilityStateV1::Expanded
+            {
+                return Err(
+                    "vendorExtensionDisplay: expanded mode requires vendor_extensions_in_progress and vendor_extensions_after_done to be 'expanded'"
+                        .to_string(),
+                );
+            }
+        }
+    }
+
+    Ok(())
+}
+
 const ALLOWED_ENVELOPE_KEYS: &[&str] = &[
+    "schemaVersion",
     "origin",
     "stage",
     "category",
@@ -455,21 +629,99 @@ const ALLOWED_ENVELOPE_KEYS: &[&str] = &[
     "boundedStderr",
 ];
 
-const MAX_SAFE_INTEGER_U64: u64 = 9_007_199_254_740_991;
-const MAX_SAFE_INTEGER_I64: i64 = 9_007_199_254_740_991;
+const MAX_BOUNDED_STDERR_CHARS: usize = 65_536;
 
-fn is_non_empty_str(v: &Value) -> bool {
-    matches!(v, Value::String(s) if !s.trim().is_empty())
+fn is_int32(v: &Value) -> bool {
+    v.as_i64()
+        .is_some_and(|i| (i32::MIN as i64..=i32::MAX as i64).contains(&i))
 }
 
-fn is_safe_integer(v: &Value) -> bool {
-    if let Some(u) = v.as_u64() {
-        return u <= MAX_SAFE_INTEGER_U64;
+fn is_leap_year(year: u32) -> bool {
+    (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400)
+}
+
+fn days_in_month(year: u32, month: u32) -> u32 {
+    match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 => {
+            if is_leap_year(year) {
+                29
+            } else {
+                28
+            }
+        }
+        _ => 0,
     }
-    if let Some(i) = v.as_i64() {
-        return (-MAX_SAFE_INTEGER_I64..=MAX_SAFE_INTEGER_I64).contains(&i);
+}
+
+fn is_valid_rfc3339(value: &str) -> bool {
+    let bytes = value.as_bytes();
+    if bytes.len() < 20 {
+        return false;
     }
-    false
+    let parse_digits = |start: usize, len: usize| -> Option<u32> {
+        let slice = bytes.get(start..start + len)?;
+        if !slice.iter().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        std::str::from_utf8(slice).ok()?.parse::<u32>().ok()
+    };
+
+    if bytes.get(4) != Some(&b'-')
+        || bytes.get(7) != Some(&b'-')
+        || bytes.get(10) != Some(&b'T')
+        || bytes.get(13) != Some(&b':')
+        || bytes.get(16) != Some(&b':')
+    {
+        return false;
+    }
+
+    let (Some(year), Some(month), Some(day), Some(hour), Some(minute), Some(second)) = (
+        parse_digits(0, 4),
+        parse_digits(5, 2),
+        parse_digits(8, 2),
+        parse_digits(11, 2),
+        parse_digits(14, 2),
+        parse_digits(17, 2),
+    ) else {
+        return false;
+    };
+
+    if !(1..=12).contains(&month)
+        || !(1..=days_in_month(year, month)).contains(&day)
+        || hour > 23
+        || minute > 59
+        || second > 59
+    {
+        return false;
+    }
+
+    let mut idx = 19;
+    if bytes.get(idx) == Some(&b'.') {
+        idx += 1;
+        let frac_start = idx;
+        while idx < bytes.len() && bytes[idx].is_ascii_digit() {
+            idx += 1;
+        }
+        if idx == frac_start {
+            return false;
+        }
+    }
+
+    match bytes.get(idx) {
+        Some(b'Z') => idx + 1 == bytes.len(),
+        Some(b'+' | b'-') => {
+            if idx + 6 != bytes.len() || bytes.get(idx + 3) != Some(&b':') {
+                return false;
+            }
+            let (Some(oh), Some(om)) = (parse_digits(idx + 1, 2), parse_digits(idx + 4, 2)) else {
+                return false;
+            };
+            oh <= 23 && om <= 59
+        }
+        _ => false,
+    }
 }
 
 pub fn validate_failure_envelope_value(value: &Value) -> Result<(), String> {
@@ -486,55 +738,81 @@ pub fn validate_failure_envelope_value(value: &Value) -> Result<(), String> {
         }
     }
 
-    if !obj
+    for required in ALLOWED_ENVELOPE_KEYS {
+        if !obj.contains_key(*required) {
+            return Err(format!(
+                "failureEnvelope: missing required property \"{required}\""
+            ));
+        }
+    }
+
+    if obj.get("schemaVersion").and_then(Value::as_str) != Some(FAILURE_ENVELOPE_SCHEMA_VERSION_V1)
+    {
+        return Err(format!(
+            "failureEnvelope: schemaVersion must equal '{FAILURE_ENVELOPE_SCHEMA_VERSION_V1}'"
+        ));
+    }
+    let origin = obj
         .get("origin")
         .and_then(Value::as_str)
         .and_then(FailureOriginV1::parse)
-        .is_some()
-    {
-        return Err("failureEnvelope: invalid origin".to_string());
-    }
-    if !obj
+        .ok_or_else(|| "failureEnvelope: invalid origin".to_string())?;
+    let stage = obj
         .get("stage")
         .and_then(Value::as_str)
         .and_then(FailureStageV1::parse)
-        .is_some()
-    {
-        return Err("failureEnvelope: invalid stage".to_string());
-    }
-    if !obj
+        .ok_or_else(|| "failureEnvelope: invalid stage".to_string())?;
+    let category = obj
         .get("category")
         .and_then(Value::as_str)
         .and_then(FailureCategoryV1::parse)
-        .is_some()
-    {
-        return Err("failureEnvelope: invalid category".to_string());
-    }
-    if !obj.get("turnAccepted").is_some_and(Value::is_boolean) {
-        return Err("failureEnvelope: turnAccepted must be a boolean".to_string());
-    }
-    if !obj.get("retryable").is_some_and(Value::is_boolean) {
-        return Err("failureEnvelope: retryable must be a boolean".to_string());
-    }
-    if !obj.get("reason").is_some_and(is_non_empty_str) {
-        return Err("failureEnvelope: reason must be a non-empty string".to_string());
+        .ok_or_else(|| "failureEnvelope: invalid category".to_string())?;
+    let turn_accepted = obj
+        .get("turnAccepted")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| "failureEnvelope: turnAccepted must be a boolean".to_string())?;
+    let retryable = obj
+        .get("retryable")
+        .and_then(Value::as_bool)
+        .ok_or_else(|| "failureEnvelope: retryable must be a boolean".to_string())?;
+    let reason = obj
+        .get("reason")
+        .and_then(Value::as_str)
+        .ok_or_else(|| {
+            "failureEnvelope: reason must be a non-empty non-whitespace string <= 8192 chars"
+                .to_string()
+        })?;
+    if reason.trim().is_empty() || reason.chars().count() > 8192 {
+        return Err(
+            "failureEnvelope: reason must be a non-empty non-whitespace string <= 8192 chars"
+                .to_string(),
+        );
     }
 
-    if let Some(exit_code) = obj.get("exitCode")
-        && !exit_code.is_null()
-        && !is_safe_integer(exit_code)
-    {
-        return Err("failureEnvelope: exitCode must be a safe integer or null".to_string());
+    let exit_code_val = obj.get("exitCode").unwrap();
+    let exit_code = if exit_code_val.is_null() {
+        None
+    } else if is_int32(exit_code_val) {
+        exit_code_val.as_i64()
+    } else {
+        return Err("failureEnvelope: exitCode must be an int32 integer or null".to_string());
+    };
+
+    let signal = obj.get("signal").unwrap();
+    if !signal.is_null() {
+        let valid = signal
+            .as_str()
+            .is_some_and(|s| !s.trim().is_empty() && s.chars().count() <= 64);
+        if !valid {
+            return Err(
+                "failureEnvelope: signal must be a non-empty string <= 64 chars or null"
+                    .to_string(),
+            );
+        }
     }
-    if let Some(signal) = obj.get("signal")
-        && !signal.is_null()
-        && !is_non_empty_str(signal)
-    {
-        return Err("failureEnvelope: signal must be a non-empty string or null".to_string());
-    }
-    if let Some(http_status) = obj.get("httpStatus")
-        && !http_status.is_null()
-    {
+
+    let http_status = obj.get("httpStatus").unwrap();
+    if !http_status.is_null() {
         let valid = http_status
             .as_u64()
             .is_some_and(|status| (100..=599).contains(&status));
@@ -545,17 +823,52 @@ pub fn validate_failure_envelope_value(value: &Value) -> Result<(), String> {
             );
         }
     }
-    if let Some(reset_at) = obj.get("resetAt")
-        && !reset_at.is_null()
-        && !is_non_empty_str(reset_at)
-    {
-        return Err("failureEnvelope: resetAt must be a non-empty string or null".to_string());
+
+    let reset_at = obj.get("resetAt").unwrap();
+    if !reset_at.is_null() {
+        let valid = reset_at.as_str().is_some_and(is_valid_rfc3339);
+        if !valid {
+            return Err(
+                "failureEnvelope: resetAt must be a valid RFC 3339 date-time string or null"
+                    .to_string(),
+            );
+        }
     }
-    if let Some(stderr) = obj.get("boundedStderr")
-        && !stderr.is_null()
-        && !stderr.is_string()
+
+    let stderr = obj.get("boundedStderr").unwrap();
+    if !stderr.is_null() {
+        let valid = stderr
+            .as_str()
+            .is_some_and(|s| s.chars().count() <= MAX_BOUNDED_STDERR_CHARS);
+        if !valid {
+            return Err(format!(
+                "failureEnvelope: boundedStderr must be a string <= {MAX_BOUNDED_STDERR_CHARS} chars or null"
+            ));
+        }
+    }
+
+    // Cross-field invariants matching failure-envelope-v1.schema.json
+    if category == FailureCategoryV1::LaunchFailure
+        && stage == FailureStageV1::PreStart
+        && exit_code == Some(64)
     {
-        return Err("failureEnvelope: boundedStderr must be a string or null".to_string());
+        if origin != FailureOriginV1::Launcher {
+            return Err(
+                "failureEnvelope: launch_failure at pre_start with exitCode == 64 requires origin == 'launcher'"
+                    .to_string(),
+            );
+        }
+        if turn_accepted {
+            return Err(
+                "failureEnvelope: launch_failure at pre_start with exitCode == 64 requires turnAccepted == false"
+                    .to_string(),
+            );
+        }
+    }
+    if category == FailureCategoryV1::UnknownStartOutcome && retryable {
+        return Err(
+            "failureEnvelope: unknown_start_outcome requires retryable == false".to_string(),
+        );
     }
 
     Ok(())

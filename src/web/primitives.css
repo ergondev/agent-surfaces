@@ -3439,8 +3439,8 @@
   align-items: center;
   gap: 4px;
   padding: 1px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--as-border-subtle);
+  border-radius: var(--as-radius-pill);
+  border: 1px solid var(--as-border-hairline);
   background-color: var(--as-bg-elevated);
   color: var(--as-text-secondary);
   font-size: var(--as-font-size-xs);
@@ -3451,23 +3451,23 @@
 }
 
 .as-rt-origin-badge[data-as-tone='danger'] {
-  color: var(--as-status-danger, var(--as-text-primary));
-  border-color: color-mix(in srgb, var(--as-status-danger, currentColor) 35%, transparent);
+  color: var(--as-tone-danger);
+  border-color: color-mix(in srgb, var(--as-tone-danger) 35%, transparent);
 }
 
 .as-rt-origin-badge[data-as-tone='warning'] {
-  color: var(--as-status-warning, var(--as-text-primary));
-  border-color: color-mix(in srgb, var(--as-status-warning, currentColor) 35%, transparent);
+  color: var(--as-tone-warning);
+  border-color: color-mix(in srgb, var(--as-tone-warning) 35%, transparent);
 }
 
 .as-rt-origin-badge[data-as-tone='info'] {
-  color: var(--as-accent, var(--as-text-primary));
-  border-color: color-mix(in srgb, var(--as-accent, currentColor) 35%, transparent);
+  color: var(--as-tone-info);
+  border-color: color-mix(in srgb, var(--as-tone-info) 35%, transparent);
 }
 
 .as-rt-origin-badge[data-as-highlighted='true'] {
   font-weight: var(--as-font-weight-medium);
-  border-color: var(--as-border-default, var(--as-border-subtle));
+  border-color: var(--as-border-strong);
 }
 
 .as-rt-error-reason {

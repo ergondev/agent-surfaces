@@ -55,13 +55,13 @@ const NON_NEGOTIABLE_SET = new Set<string>(NON_NEGOTIABLE_DISPLAY_CATEGORIES_V1)
 
 const HIDDEN_BY_DEFAULT_SET = new Set<string>([
   'keepalive',
-  'unrecognised_vendor_frame',
-  'malformed_vendor_frame',
   'successful_retry',
   'suppressed_warning',
 ]);
 
 const COLLAPSED_BY_DEFAULT_SET = new Set<string>([
+  'unrecognised_vendor_frame',
+  'malformed_vendor_frame',
   'tool_progress',
   'reasoning',
   'recovery_note',
@@ -253,15 +253,20 @@ export function classifyVendorExtensionEventTypeV1(
     case 'reasoning':
     case 'turn.progress':
       return 'reasoning';
+    case 'turn.summary':
+    case 'model.usage':
+    case 'turn.diagnostic':
     case 'recovery.note':
       return 'recovery_note';
     case 'answer.delivered_system':
       return 'delivered_answer_system_row';
     case 'question.pending':
       return 'pending_question';
+    case 'turn.failure':
     case 'turn.failed':
     case 'failure.terminal':
       return 'terminal_failure';
+    case 'turn.limit':
     case 'limit.reached':
     case 'limit.quota_exhausted':
     case 'limit.rate_limit':
@@ -426,18 +431,170 @@ export function boundDiagnosticReasonV1(
   return `${chars.slice(0, limit - 1).join('')}\u2026`;
 }
 
+export const EXTENSION_VISIBILITY_STATES_V1 = Object.freeze([
+  'hidden',
+  'collapsed',
+  'expanded',
+] as const);
+
+export type ExtensionVisibilityStateV1 =
+  (typeof EXTENSION_VISIBILITY_STATES_V1)[number];
+
+const EXTENSION_VISIBILITY_STATE_SET = new Set<string>(EXTENSION_VISIBILITY_STATES_V1);
+
+export interface VendorExtensionVisibilityRulesV1 {
+  readonly pending_question: 'always_visible';
+  readonly terminal_failure: 'always_visible';
+  readonly vendor_extensions_in_progress: ExtensionVisibilityStateV1;
+  readonly vendor_extensions_after_done: ExtensionVisibilityStateV1;
+}
+
+export interface VendorExtensionDisplayPolicyV1 {
+  readonly schemaVersion: VendorExtensionDisplaySchemaVersionV1;
+  readonly vendorExtensionDisplayMode: VendorExtensionDisplayModeV1;
+  readonly visibilityRules: VendorExtensionVisibilityRulesV1;
+}
+
+export type VendorExtensionDisplayPolicyValidationResultV1 =
+  | { readonly ok: true; readonly value: VendorExtensionDisplayPolicyV1 }
+  | { readonly ok: false; readonly error: string };
+
+const ALLOWED_POLICY_KEYS = new Set<string>([
+  'schemaVersion',
+  'vendorExtensionDisplayMode',
+  'visibilityRules',
+]);
+
+const ALLOWED_VISIBILITY_RULE_KEYS = new Set<string>([
+  'pending_question',
+  'terminal_failure',
+  'vendor_extensions_in_progress',
+  'vendor_extensions_after_done',
+]);
+
+export function isExtensionVisibilityStateV1(
+  value: unknown,
+): value is ExtensionVisibilityStateV1 {
+  return typeof value === 'string' && EXTENSION_VISIBILITY_STATE_SET.has(value);
+}
+
+/**
+ * Validates a `agent-foundry.vendor-extension-display.v1` policy document.
+ */
+export function validateVendorExtensionDisplayPolicyV1(
+  value: unknown,
+): VendorExtensionDisplayPolicyValidationResultV1 {
+  if (!isPlainObject(value)) {
+    return { ok: false, error: 'vendorExtensionDisplay: expected an object' };
+  }
+
+  for (const key of Object.keys(value)) {
+    if (UNSAFE_KEYS.has(key)) {
+      return { ok: false, error: `vendorExtensionDisplay: forbidden property "${key}"` };
+    }
+    if (!ALLOWED_POLICY_KEYS.has(key)) {
+      return { ok: false, error: `vendorExtensionDisplay: unexpected property "${key}"` };
+    }
+  }
+
+  if (value['schemaVersion'] !== VENDOR_EXTENSION_DISPLAY_SCHEMA_VERSION_V1) {
+    return {
+      ok: false,
+      error: `vendorExtensionDisplay: schemaVersion must equal '${VENDOR_EXTENSION_DISPLAY_SCHEMA_VERSION_V1}'`,
+    };
+  }
+
+  if (!isVendorExtensionDisplayModeV1(value['vendorExtensionDisplayMode'])) {
+    return {
+      ok: false,
+      error: 'vendorExtensionDisplay: invalid vendorExtensionDisplayMode',
+    };
+  }
+  const mode = value['vendorExtensionDisplayMode'];
+
+  const rules = value['visibilityRules'];
+  if (!isPlainObject(rules)) {
+    return {
+      ok: false,
+      error: 'vendorExtensionDisplay: visibilityRules must be an object',
+    };
+  }
+
+  for (const key of Object.keys(rules)) {
+    if (UNSAFE_KEYS.has(key)) {
+      return { ok: false, error: `vendorExtensionDisplay.visibilityRules: forbidden property "${key}"` };
+    }
+    if (!ALLOWED_VISIBILITY_RULE_KEYS.has(key)) {
+      return { ok: false, error: `vendorExtensionDisplay.visibilityRules: unexpected property "${key}"` };
+    }
+  }
+
+  if (rules['pending_question'] !== 'always_visible') {
+    return {
+      ok: false,
+      error: "vendorExtensionDisplay: visibilityRules.pending_question must equal 'always_visible'",
+    };
+  }
+  if (rules['terminal_failure'] !== 'always_visible') {
+    return {
+      ok: false,
+      error: "vendorExtensionDisplay: visibilityRules.terminal_failure must equal 'always_visible'",
+    };
+  }
+
+  const inProgress = rules['vendor_extensions_in_progress'];
+  const afterDone = rules['vendor_extensions_after_done'];
+  if (!isExtensionVisibilityStateV1(inProgress)) {
+    return {
+      ok: false,
+      error: 'vendorExtensionDisplay: invalid visibilityRules.vendor_extensions_in_progress',
+    };
+  }
+  if (!isExtensionVisibilityStateV1(afterDone)) {
+    return {
+      ok: false,
+      error: 'vendorExtensionDisplay: invalid visibilityRules.vendor_extensions_after_done',
+    };
+  }
+
+  if (mode === 'hidden' && (inProgress !== 'hidden' || afterDone !== 'hidden')) {
+    return {
+      ok: false,
+      error:
+        "vendorExtensionDisplay: hidden mode requires vendor_extensions_in_progress and vendor_extensions_after_done to be 'hidden'",
+    };
+  }
+  if (mode === 'collapsed_after_done' && afterDone !== 'collapsed') {
+    return {
+      ok: false,
+      error:
+        "vendorExtensionDisplay: collapsed_after_done mode requires vendor_extensions_after_done to be 'collapsed'",
+    };
+  }
+  if (mode === 'expanded' && (inProgress !== 'expanded' || afterDone !== 'expanded')) {
+    return {
+      ok: false,
+      error:
+        "vendorExtensionDisplay: expanded mode requires vendor_extensions_in_progress and vendor_extensions_after_done to be 'expanded'",
+    };
+  }
+
+  return { ok: true, value: value as unknown as VendorExtensionDisplayPolicyV1 };
+}
+
 export interface FailureEnvelopeV1 {
+  readonly schemaVersion: FailureEnvelopeSchemaVersionV1;
   readonly origin: FailureOriginV1;
   readonly stage: FailureStageV1;
   readonly category: FailureCategoryV1;
   readonly turnAccepted: boolean;
   readonly retryable: boolean;
-  readonly exitCode?: number | null;
-  readonly signal?: string | null;
-  readonly httpStatus?: number | null;
-  readonly resetAt?: string | null;
+  readonly exitCode: number | null;
+  readonly signal: string | null;
+  readonly httpStatus: number | null;
+  readonly resetAt: string | null;
   readonly reason: string;
-  readonly boundedStderr?: string | null;
+  readonly boundedStderr: string | null;
 }
 
 export type FailureEnvelopeValidationResultV1 =
@@ -445,6 +602,7 @@ export type FailureEnvelopeValidationResultV1 =
   | { readonly ok: false; readonly error: string };
 
 const ALLOWED_ENVELOPE_KEYS = new Set<string>([
+  'schemaVersion',
   'origin',
   'stage',
   'category',
@@ -458,12 +616,77 @@ const ALLOWED_ENVELOPE_KEYS = new Set<string>([
   'boundedStderr',
 ]);
 
+const INT32_MIN = -2_147_483_648;
+const INT32_MAX = 2_147_483_647;
+const MAX_BOUNDED_STDERR_CHARS = 65_536;
+
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
+}
+
+function isLeapYear(year: number): boolean {
+  return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0;
+}
+
+function daysInMonth(year: number, month: number): number {
+  switch (month) {
+    case 1:
+    case 3:
+    case 5:
+    case 7:
+    case 8:
+    case 10:
+    case 12:
+      return 31;
+    case 4:
+    case 6:
+    case 9:
+    case 11:
+      return 30;
+    case 2:
+      return isLeapYear(year) ? 29 : 28;
+    default:
+      return 0;
+  }
+}
+
+function isValidRfc3339(value: string): boolean {
+  const match =
+    /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d+)?(Z|([+-])(\d{2}):(\d{2}))$/.exec(
+      value,
+    );
+  if (!match) {
+    return false;
+  }
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const hour = Number(match[4]);
+  const minute = Number(match[5]);
+  const second = Number(match[6]);
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > daysInMonth(year, month) ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  ) {
+    return false;
+  }
+  if (match[7] !== 'Z') {
+    const oh = Number(match[9]);
+    const om = Number(match[10]);
+    if (oh > 23 || om > 59) {
+      return false;
+    }
+  }
+  return true;
 }
 
 export function validateFailureEnvelopeV1(
@@ -482,6 +705,18 @@ export function validateFailureEnvelopeV1(
     }
   }
 
+  for (const required of ALLOWED_ENVELOPE_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(value, required)) {
+      return { ok: false, error: `failureEnvelope: missing required property "${required}"` };
+    }
+  }
+
+  if (value['schemaVersion'] !== FAILURE_ENVELOPE_SCHEMA_VERSION_V1) {
+    return {
+      ok: false,
+      error: `failureEnvelope: schemaVersion must equal '${FAILURE_ENVELOPE_SCHEMA_VERSION_V1}'`,
+    };
+  }
   if (!isFailureOriginV1(value['origin'])) {
     return { ok: false, error: 'failureEnvelope: invalid origin' };
   }
@@ -497,24 +732,39 @@ export function validateFailureEnvelopeV1(
   if (typeof value['retryable'] !== 'boolean') {
     return { ok: false, error: 'failureEnvelope: retryable must be a boolean' };
   }
-  if (!isNonEmptyString(value['reason'])) {
-    return { ok: false, error: 'failureEnvelope: reason must be a non-empty string' };
+  const reason = value['reason'];
+  if (!isNonEmptyString(reason) || Array.from(reason).length > 8192) {
+    return {
+      ok: false,
+      error: 'failureEnvelope: reason must be a non-empty non-whitespace string <= 8192 chars',
+    };
   }
 
   const exitCode = value['exitCode'];
-  if (exitCode !== undefined && exitCode !== null) {
-    if (typeof exitCode !== 'number' || !Number.isSafeInteger(exitCode)) {
-      return { ok: false, error: 'failureEnvelope: exitCode must be a safe integer or null' };
+  if (exitCode !== null) {
+    if (
+      typeof exitCode !== 'number' ||
+      !Number.isInteger(exitCode) ||
+      exitCode < INT32_MIN ||
+      exitCode > INT32_MAX
+    ) {
+      return {
+        ok: false,
+        error: 'failureEnvelope: exitCode must be an int32 integer or null',
+      };
     }
   }
 
   const signal = value['signal'];
-  if (signal !== undefined && signal !== null && !isNonEmptyString(signal)) {
-    return { ok: false, error: 'failureEnvelope: signal must be a non-empty string or null' };
+  if (signal !== null && (!isNonEmptyString(signal) || Array.from(signal).length > 64)) {
+    return {
+      ok: false,
+      error: 'failureEnvelope: signal must be a non-empty string <= 64 chars or null',
+    };
   }
 
   const httpStatus = value['httpStatus'];
-  if (httpStatus !== undefined && httpStatus !== null) {
+  if (httpStatus !== null) {
     if (
       typeof httpStatus !== 'number' ||
       !Number.isInteger(httpStatus) ||
@@ -529,13 +779,53 @@ export function validateFailureEnvelopeV1(
   }
 
   const resetAt = value['resetAt'];
-  if (resetAt !== undefined && resetAt !== null && !isNonEmptyString(resetAt)) {
-    return { ok: false, error: 'failureEnvelope: resetAt must be a non-empty string or null' };
+  if (resetAt !== null && (typeof resetAt !== 'string' || !isValidRfc3339(resetAt))) {
+    return {
+      ok: false,
+      error: 'failureEnvelope: resetAt must be a valid RFC 3339 date-time string or null',
+    };
   }
 
   const boundedStderr = value['boundedStderr'];
-  if (boundedStderr !== undefined && boundedStderr !== null && typeof boundedStderr !== 'string') {
-    return { ok: false, error: 'failureEnvelope: boundedStderr must be a string or null' };
+  if (
+    boundedStderr !== null &&
+    (typeof boundedStderr !== 'string' || Array.from(boundedStderr).length > MAX_BOUNDED_STDERR_CHARS)
+  ) {
+    return {
+      ok: false,
+      error: `failureEnvelope: boundedStderr must be a string <= ${MAX_BOUNDED_STDERR_CHARS} chars or null`,
+    };
+  }
+
+  // Cross-field invariants matching failure-envelope-v1.schema.json
+  const origin = value['origin'];
+  const stage = value['stage'];
+  const category = value['category'];
+  const turnAccepted = value['turnAccepted'];
+  const retryable = value['retryable'];
+
+  if (category === 'launch_failure' && stage === 'pre_start' && exitCode === 64) {
+    if (origin !== 'launcher') {
+      return {
+        ok: false,
+        error:
+          "failureEnvelope: launch_failure at pre_start with exitCode == 64 requires origin == 'launcher'",
+      };
+    }
+    if (turnAccepted) {
+      return {
+        ok: false,
+        error:
+          'failureEnvelope: launch_failure at pre_start with exitCode == 64 requires turnAccepted == false',
+      };
+    }
+  }
+
+  if (category === 'unknown_start_outcome' && retryable) {
+    return {
+      ok: false,
+      error: 'failureEnvelope: unknown_start_outcome requires retryable == false',
+    };
   }
 
   return { ok: true, value: value as unknown as FailureEnvelopeV1 };
