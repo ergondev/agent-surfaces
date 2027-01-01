@@ -771,9 +771,20 @@ export function renderDiskPartitionPlanner(
     const ruler = el(doc, 'div', 'as-dp-ruler');
     ruler.setAttribute('aria-hidden', 'true');
     const safeTotalBytes = Math.max(0, disk.sizeBytes);
-    for (let i = 0; i <= 4; i += 1) {
-      const tickLabel = i === 0 ? '0' : formatBytes((safeTotalBytes * i) / 4);
-      const tick = el(doc, 'span', 'as-dp-ruler-tick', tickLabel);
+    const tickCount = safeTotalBytes > 0 ? 4 : 1;
+    for (let i = 0; i <= tickCount; i += 1) {
+      const pct = (i / tickCount) * 100;
+      const tickLabel = i === 0 ? '0' : formatBytes((safeTotalBytes * i) / tickCount);
+      const tickClass =
+        i === 0
+          ? 'as-dp-ruler-tick as-dp-ruler-tick-start'
+          : i === tickCount
+            ? 'as-dp-ruler-tick as-dp-ruler-tick-end'
+            : i === 2
+              ? 'as-dp-ruler-tick as-dp-ruler-tick-mid'
+              : 'as-dp-ruler-tick as-dp-ruler-tick-quarter';
+      const tick = el(doc, 'span', tickClass, tickLabel);
+      tick.style.insetInlineStart = `${pct}%`;
       ruler.appendChild(tick);
     }
 
@@ -862,6 +873,7 @@ export function renderDiskPartitionPlanner(
       win.removeEventListener('pointerup', onUp as EventListener);
       win.removeEventListener('pointercancel', onCancel as EventListener);
       win.removeEventListener('keydown', onKeyDown as EventListener);
+      win.removeEventListener('blur', onBlur);
       partEl.classList.remove('is-dragging');
       clearDropHighlights();
       dragGhost.hidden = true;
@@ -870,6 +882,58 @@ export function renderDiskPartitionPlanner(
         activeDragCleanup = null;
         activeDragPointerId = null;
       }
+    };
+
+    const computeGapDropStartBytes = (
+      gapEl: HTMLElement,
+      clientX: number,
+    ): { targetStartBytes: number | undefined; isAdjacentSameDisk: boolean } => {
+      const targetNodeId = gapEl.dataset['nodeId'] ?? '';
+      const targetDiskId = gapEl.dataset['diskId'] ?? '';
+      const gapStartBytes = Number(gapEl.dataset['startBytes'] ?? '0');
+      const gapSizeBytes = Number(gapEl.dataset['sizeBytes'] ?? '0');
+      const isSameDisk = targetNodeId === node.id && targetDiskId === disk.id;
+      if (!isSameDisk) {
+        return { targetStartBytes: undefined, isAdjacentSameDisk: false };
+      }
+      const partEnd = part.startBytes + part.sizeBytes;
+      const isAdjacent = gapStartBytes + gapSizeBytes === part.startBytes || gapStartBytes === partEnd;
+      if (isAdjacent) {
+        const merged = findMergedSelfGap(disk, node.id, part);
+        const barRect = bar.getBoundingClientRect();
+        if (merged && barRect.width > 0) {
+          const dx = clientX - startX;
+          const bytesPerPx = disk.sizeBytes / barRect.width;
+          return {
+            targetStartBytes: Math.max(
+              merged.startBytes,
+              Math.min(part.startBytes + dx * bytesPerPx, merged.endBytes - part.sizeBytes),
+            ),
+            isAdjacentSameDisk: true,
+          };
+        }
+        if (merged) {
+          return {
+            targetStartBytes:
+              gapStartBytes < part.startBytes ? merged.startBytes : merged.endBytes - part.sizeBytes,
+            isAdjacentSameDisk: true,
+          };
+        }
+        return { targetStartBytes: undefined, isAdjacentSameDisk: true };
+      }
+      if (gapSizeBytes >= part.sizeBytes) {
+        const gapRect = gapEl.getBoundingClientRect();
+        if (gapRect.width > 0) {
+          const ratio = Math.max(0, Math.min(1, (clientX - gapRect.left) / gapRect.width));
+          const maxOffset = Math.max(0, gapSizeBytes - part.sizeBytes);
+          return {
+            targetStartBytes: gapStartBytes + ratio * maxOffset,
+            isAdjacentSameDisk: false,
+          };
+        }
+        return { targetStartBytes: gapStartBytes, isAdjacentSameDisk: false };
+      }
+      return { targetStartBytes: undefined, isAdjacentSameDisk: false };
     };
 
     const updateHover = (clientX: number, clientY: number): void => {
@@ -893,7 +957,21 @@ export function renderDiskPartitionPlanner(
         } else {
           const footprint = el(doc, 'div', 'as-dp-gap-footprint');
           footprint.setAttribute('aria-hidden', 'true');
-          const footprintPct = gapSize > 0 ? Math.min(100, (part.sizeBytes / gapSize) * 100) : 100;
+          const { targetStartBytes, isAdjacentSameDisk } = computeGapDropStartBytes(hoveredGap, clientX);
+          let leftPct = 0;
+          let footprintPct = gapSize > 0 ? Math.min(100, (part.sizeBytes / gapSize) * 100) : 100;
+          if (gapSize > 0 && targetStartBytes !== undefined) {
+            if (isAdjacentSameDisk) {
+              const visStart = Math.max(gapStart, targetStartBytes);
+              const visEnd = Math.min(gapStart + gapSize, targetStartBytes + part.sizeBytes);
+              leftPct = Math.max(0, Math.min(100, ((visStart - gapStart) / gapSize) * 100));
+              footprintPct = Math.max(0, Math.min(100 - leftPct, ((visEnd - visStart) / gapSize) * 100));
+            } else {
+              leftPct = Math.max(0, Math.min(100, ((targetStartBytes - gapStart) / gapSize) * 100));
+              footprintPct = Math.min(100 - leftPct, (part.sizeBytes / gapSize) * 100);
+            }
+          }
+          footprint.style.insetInlineStart = `${leftPct.toFixed(2)}%`;
           footprint.style.width = `${footprintPct.toFixed(2)}%`;
           hoveredGap.appendChild(footprint);
           if (tNodeId !== node.id) {
@@ -919,6 +997,11 @@ export function renderDiskPartitionPlanner(
 
     const onMove = (moveEvent: PointerEvent): void => {
       if (moveEvent.pointerId !== pointerId) {
+        return;
+      }
+      if (moveEvent.pointerType === 'mouse' && moveEvent.buttons === 0) {
+        cleanup();
+        render();
         return;
       }
       const dx = moveEvent.clientX - startX;
@@ -992,38 +1075,7 @@ export function renderDiskPartitionPlanner(
       const targetNodeId = targetGap.dataset['nodeId'] ?? '';
       const targetDiskId = targetGap.dataset['diskId'] ?? '';
       const targetGapId = targetGap.dataset['gapId'];
-      const gapStartBytes = Number(targetGap.dataset['startBytes'] ?? '0');
-      const gapSizeBytes = Number(targetGap.dataset['sizeBytes'] ?? '0');
-
-      const isSameDisk = targetNodeId === node.id && targetDiskId === disk.id;
-      let targetStartBytes: number | undefined;
-      if (isSameDisk) {
-        const partEnd = part.startBytes + part.sizeBytes;
-        const isAdjacent = gapStartBytes + gapSizeBytes === part.startBytes || gapStartBytes === partEnd;
-        const barRect = bar.getBoundingClientRect();
-        const gapRect = targetGap.getBoundingClientRect();
-        if (isAdjacent) {
-          const merged = findMergedSelfGap(disk, node.id, part);
-          if (merged && barRect.width > 0) {
-            const dx = upEvent.clientX - startX;
-            const bytesPerPx = disk.sizeBytes / barRect.width;
-            targetStartBytes = Math.max(
-              merged.startBytes,
-              Math.min(part.startBytes + dx * bytesPerPx, merged.endBytes - part.sizeBytes),
-            );
-          } else if (merged) {
-            targetStartBytes = gapStartBytes < part.startBytes ? merged.startBytes : merged.endBytes - part.sizeBytes;
-          }
-        } else if (gapSizeBytes >= part.sizeBytes) {
-          if (gapRect.width > 0) {
-            const ratio = Math.max(0, Math.min(1, (upEvent.clientX - gapRect.left) / gapRect.width));
-            const maxOffset = Math.max(0, gapSizeBytes - part.sizeBytes);
-            targetStartBytes = gapStartBytes + ratio * maxOffset;
-          } else {
-            targetStartBytes = gapStartBytes;
-          }
-        }
-      }
+      const { targetStartBytes } = computeGapDropStartBytes(targetGap, upEvent.clientX);
 
       movePartition({
         partitionId: part.id,
@@ -1043,6 +1095,11 @@ export function renderDiskPartitionPlanner(
       render();
     };
 
+    const onBlur = (): void => {
+      cleanup();
+      render();
+    };
+
     const onKeyDown = (keyEvent: KeyboardEvent): void => {
       if (keyEvent.key !== 'Escape') {
         return;
@@ -1058,6 +1115,7 @@ export function renderDiskPartitionPlanner(
     win.addEventListener('pointerup', onUp as EventListener);
     win.addEventListener('pointercancel', onCancel as EventListener);
     win.addEventListener('keydown', onKeyDown as EventListener);
+    win.addEventListener('blur', onBlur);
   }
 
   function movePartitionToAdjacentGap(
@@ -1480,6 +1538,7 @@ export function renderDiskPartitionPlanner(
         win.removeEventListener('pointerup', onUp as EventListener);
         win.removeEventListener('pointercancel', onCancel as EventListener);
         win.removeEventListener('keydown', onKeyDown as EventListener);
+        win.removeEventListener('blur', onBlur);
         partEl.classList.remove('is-resizing');
         dragTooltip.hidden = true;
         if (activeDragCleanup === cleanup) {
@@ -1490,6 +1549,11 @@ export function renderDiskPartitionPlanner(
 
       const onMove = (moveEvent: PointerEvent): void => {
         if (moveEvent.pointerId !== pointerId) {
+          return;
+        }
+        if (moveEvent.pointerType === 'mouse' && moveEvent.buttons === 0) {
+          cleanup();
+          render();
           return;
         }
         const dx = moveEvent.clientX - startX;
@@ -1556,6 +1620,11 @@ export function renderDiskPartitionPlanner(
         render();
       };
 
+      const onBlur = (): void => {
+        cleanup();
+        render();
+      };
+
       const onKeyDown = (keyEvent: KeyboardEvent): void => {
         if (keyEvent.key !== 'Escape') {
           return;
@@ -1571,6 +1640,7 @@ export function renderDiskPartitionPlanner(
       win.addEventListener('pointerup', onUp as EventListener);
       win.addEventListener('pointercancel', onCancel as EventListener);
       win.addEventListener('keydown', onKeyDown as EventListener);
+      win.addEventListener('blur', onBlur);
     });
 
     return handle;

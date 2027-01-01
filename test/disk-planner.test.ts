@@ -1427,4 +1427,138 @@ describe('disk-planner PR #38 regression tests', () => {
 
     h.destroy();
   });
+
+  it('positions ruler ticks at exact 0%-100% offsets and avoids duplicate 0 B labels on zero-size disks', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    const firstRuler = h.element.querySelector('.as-dp-ruler')!;
+    const ticks = Array.from(firstRuler.querySelectorAll<HTMLElement>('.as-dp-ruler-tick'));
+    expect(ticks.map((t) => t.style.insetInlineStart)).toEqual(['0%', '25%', '50%', '75%', '100%']);
+    h.destroy();
+
+    const zeroSnap: DiskLayoutSnapshot = {
+      id: 'zero-disk',
+      nodes: [
+        {
+          id: 'n0',
+          name: 'n0',
+          disks: [
+            {
+              id: 'd0',
+              device: '/dev/null0',
+              model: 'Empty',
+              bus: 'VirtIO',
+              tableType: 'GPT',
+              sizeBytes: 0,
+              partitions: [],
+            },
+          ],
+        },
+      ],
+    };
+    const hZero = renderDiskPartitionPlanner(zeroSnap);
+    document.body.replaceChildren(hZero.element);
+    const zeroTicks = Array.from(hZero.element.querySelectorAll<HTMLElement>('.as-dp-ruler-tick'));
+    expect(zeroTicks.map((t) => t.textContent)).toEqual(['0', '0 B']);
+    expect(zeroTicks.map((t) => t.style.insetInlineStart)).toEqual(['0%', '100%']);
+    hZero.destroy();
+  });
+
+  it('aligns same-disk drop footprint preview with actual landing offset and clears on blur or released mouse button', () => {
+    const snap: DiskLayoutSnapshot = {
+      id: 'same-disk-footprint',
+      nodes: [
+        {
+          id: 'n1',
+          name: 'n1',
+          disks: [
+            {
+              id: 'd1',
+              device: '/dev/nvme0n1',
+              model: 'NVMe',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 1000 * GIB,
+              partitions: [
+                {
+                  id: 'p-mover',
+                  label: 'Mover',
+                  fsType: 'ext4',
+                  startBytes: 0,
+                  sizeBytes: 100 * GIB,
+                  usedBytes: 40 * GIB,
+                },
+                {
+                  id: 'p-barrier',
+                  label: 'Barrier',
+                  fsType: 'xfs',
+                  startBytes: 100 * GIB,
+                  sizeBytes: 100 * GIB,
+                  usedBytes: 50 * GIB,
+                  locked: true,
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const gap = h.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d1"]')!;
+    vi.spyOn(gap, 'getBoundingClientRect').mockReturnValue({
+      left: 200,
+      top: 40,
+      right: 1000,
+      bottom: 108,
+      width: 800,
+      height: 68,
+      x: 200,
+      y: 40,
+      toJSON: () => ({}),
+    });
+
+    const partEl = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-mover"]')!;
+    partEl.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 50, clientY: 70, pointerId: 1, button: 0, pointerType: 'mouse', buttons: 1 }));
+    // Pointer near 95% of the 800px gap (x = 960): gap is 800 GiB, part is 100 GiB => maxOffset = 700 GiB => 0.95 * 700 = 665 GiB => 83.125%
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 960, clientY: 70, pointerId: 1, pointerType: 'mouse', buttons: 1 }));
+
+    const fp = gap.querySelector<HTMLElement>('.as-dp-gap-footprint');
+    expect(fp).not.toBeNull();
+    expect(parseFloat(fp!.style.insetInlineStart)).toBeCloseTo(83.13, 1);
+    expect(parseFloat(fp!.style.width)).toBeCloseTo(12.5, 1);
+
+    // Window blur cancels drag and removes footprint
+    window.dispatchEvent(new Event('blur'));
+    expect(h.element.querySelectorAll('.as-dp-gap-footprint')).toHaveLength(0);
+    expect(h.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!.hidden).toBe(true);
+    expect(h.getState().operations).toHaveLength(0);
+
+    // Mouse move with buttons === 0 also cancels active drag without committing on subsequent pointerup
+    const gap2 = h.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d1"]')!;
+    vi.spyOn(gap2, 'getBoundingClientRect').mockReturnValue({
+      left: 200,
+      top: 40,
+      right: 1000,
+      bottom: 108,
+      width: 800,
+      height: 68,
+      x: 200,
+      y: 40,
+      toJSON: () => ({}),
+    });
+    const partEl2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-mover"]')!;
+    partEl2.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, clientX: 50, clientY: 70, pointerId: 2, button: 0, pointerType: 'mouse', buttons: 1 }));
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 960, clientY: 70, pointerId: 2, pointerType: 'mouse', buttons: 1 }));
+    expect(h.element.querySelectorAll('.as-dp-gap-footprint')).toHaveLength(1);
+    window.dispatchEvent(new PointerEvent('pointermove', { bubbles: true, clientX: 960, clientY: 70, pointerId: 2, pointerType: 'mouse', buttons: 0 }));
+    expect(h.element.querySelectorAll('.as-dp-gap-footprint')).toHaveLength(0);
+    window.dispatchEvent(new PointerEvent('pointerup', { bubbles: true, clientX: 960, clientY: 70, pointerId: 2, pointerType: 'mouse', buttons: 0 }));
+    expect(h.getState().operations).toHaveLength(0);
+
+    h.destroy();
+  });
 });

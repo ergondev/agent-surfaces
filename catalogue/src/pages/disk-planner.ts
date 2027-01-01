@@ -291,8 +291,9 @@ export function diskPlannerPage(): Page {
       '0.5.0': FIRST,
     }),
     rules: [
-      'A 5-tick capacity ruler (tabular-nums) sits above each disk bar with hairline ticks and zero horizontal overflow.',
+      'A 5-tick capacity ruler (tabular-nums) sits above each disk bar with hairline ticks at exact 0%–100% positions and zero horizontal overflow.',
       'Full-height dual-tone interior fill distinguishes used content from reclaimable space, with a dashed vertical hairline at the content-floor boundary when partially used.',
+      'Resizing is clamped strictly at each partition\'s used-content floor so partitions can never shrink below used bytes.',
       'All resizing and moving happens inline on the disk bars via window-delegated Pointer Events (no inspector panel, no HTML5 draggable).',
       'Unlocked partitions show tactile vertical grip bars on hover, focus, or active drag, and dragging over a valid gap previews the inline landing footprint.',
       'Locked partitions (for example EFI boot partitions) cannot be resized, moved, or reordered.',
