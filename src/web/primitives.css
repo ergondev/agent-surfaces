@@ -3419,8 +3419,67 @@
 
 .as-rt-error-facts {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--as-space-2);
+}
+
+.as-rt-error-provenance {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--as-space-1);
+  margin-block-end: 2px;
+  min-width: 0;
+}
+
+.as-rt-origin-badge,
+.as-rt-meta-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: var(--as-radius-pill);
+  border: 1px solid var(--as-border-hairline);
+  background-color: var(--as-bg-elevated);
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  font-weight: var(--as-font-weight-medium);
+  line-height: 1.4;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.as-rt-origin-badge[data-as-tone='danger'] {
+  color: var(--as-tone-danger);
+  border-color: color-mix(in srgb, var(--as-tone-danger) 35%, transparent);
+}
+
+.as-rt-origin-badge[data-as-tone='warning'] {
+  color: var(--as-tone-warning);
+  border-color: color-mix(in srgb, var(--as-tone-warning) 35%, transparent);
+}
+
+.as-rt-origin-badge[data-as-tone='info'] {
+  color: var(--as-tone-info);
+  border-color: color-mix(in srgb, var(--as-tone-info) 35%, transparent);
+}
+
+.as-rt-origin-badge[data-as-highlighted='true'] {
+  font-weight: var(--as-font-weight-medium);
+  border-color: var(--as-border-strong);
+}
+
+.as-rt-error-reason {
+  max-width: 68ch;
+  color: var(--as-text-secondary);
+  font-size: var(--as-font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.as-rt-error-inspector {
+  padding-inline: var(--as-rt-bleed);
+  padding-block-start: var(--as-space-2);
 }
 
 .as-rt-error-facts > .as-rt-target + .as-rt-error-code::before {

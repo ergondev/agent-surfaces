@@ -1,0 +1,690 @@
+{
+  "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+  "resolutionCases": [
+    {
+      "name": "keepalive-hidden",
+      "mode": "hidden",
+      "category": "keepalive",
+      "turnActive": false,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "keepalive-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "keepalive",
+      "turnActive": true,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "keepalive-expanded",
+      "mode": "expanded",
+      "category": "keepalive",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "unrecognised-vendor-frame-hidden",
+      "mode": "hidden",
+      "category": "unrecognised_vendor_frame",
+      "turnActive": true,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "unrecognised-vendor-frame-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "unrecognised_vendor_frame",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "unrecognised-vendor-frame-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "unrecognised_vendor_frame",
+      "turnActive": true,
+      "expect": { "visible": true, "presentation": "compact_active", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "unrecognised-vendor-frame-expanded",
+      "mode": "expanded",
+      "category": "unrecognised_vendor_frame",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "malformed-vendor-frame-hidden",
+      "mode": "hidden",
+      "category": "malformed_vendor_frame",
+      "turnActive": false,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "malformed-vendor-frame-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "malformed_vendor_frame",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "malformed-vendor-frame-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "malformed_vendor_frame",
+      "turnActive": true,
+      "expect": { "visible": true, "presentation": "compact_active", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "malformed-vendor-frame-expanded",
+      "mode": "expanded",
+      "category": "malformed_vendor_frame",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "successful-retry-hidden",
+      "mode": "hidden",
+      "category": "successful_retry",
+      "turnActive": false,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "successful-retry-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "successful_retry",
+      "turnActive": false,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "successful-retry-expanded",
+      "mode": "expanded",
+      "category": "successful_retry",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "suppressed-warning-hidden",
+      "mode": "hidden",
+      "category": "suppressed_warning",
+      "turnActive": false,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "suppressed-warning-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "suppressed_warning",
+      "turnActive": false,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "suppressed-warning-expanded",
+      "mode": "expanded",
+      "category": "suppressed_warning",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "tool-progress-hidden",
+      "mode": "hidden",
+      "category": "tool_progress",
+      "turnActive": true,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "tool-progress-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "tool_progress",
+      "turnActive": true,
+      "expect": { "visible": true, "presentation": "compact_active", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "tool-progress-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "tool_progress",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "tool-progress-expanded",
+      "mode": "expanded",
+      "category": "tool_progress",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "reasoning-hidden",
+      "mode": "hidden",
+      "category": "reasoning",
+      "turnActive": true,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "reasoning-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "reasoning",
+      "turnActive": true,
+      "expect": { "visible": true, "presentation": "compact_active", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "reasoning-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "reasoning",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "reasoning-expanded",
+      "mode": "expanded",
+      "category": "reasoning",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "recovery-note-hidden",
+      "mode": "hidden",
+      "category": "recovery_note",
+      "turnActive": false,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "recovery-note-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "recovery_note",
+      "turnActive": true,
+      "expect": { "visible": true, "presentation": "compact_active", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "recovery-note-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "recovery_note",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "recovery-note-expanded",
+      "mode": "expanded",
+      "category": "recovery_note",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "delivered-answer-system-row-hidden",
+      "mode": "hidden",
+      "category": "delivered_answer_system_row",
+      "turnActive": false,
+      "expect": { "visible": false, "presentation": "hidden", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "delivered-answer-system-row-collapsed-active",
+      "mode": "collapsed_after_done",
+      "category": "delivered_answer_system_row",
+      "turnActive": true,
+      "expect": { "visible": true, "presentation": "compact_active", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "delivered-answer-system-row-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "delivered_answer_system_row",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "delivered-answer-system-row-expanded",
+      "mode": "expanded",
+      "category": "delivered_answer_system_row",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "pending-question-hidden-invariant",
+      "mode": "hidden",
+      "category": "pending_question",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": true, "retainInTelemetry": true }
+    },
+    {
+      "name": "pending-question-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "pending_question",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "pending-question-expanded",
+      "mode": "expanded",
+      "category": "pending_question",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "terminal-failure-hidden-invariant",
+      "mode": "hidden",
+      "category": "terminal_failure",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": true, "retainInTelemetry": true }
+    },
+    {
+      "name": "terminal-failure-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "terminal_failure",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "terminal-failure-expanded",
+      "mode": "expanded",
+      "category": "terminal_failure",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "limit-with-reset-hidden-invariant",
+      "mode": "hidden",
+      "category": "limit_with_reset",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": true, "retainInTelemetry": true }
+    },
+    {
+      "name": "limit-with-reset-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "limit_with_reset",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "limit-with-reset-expanded",
+      "mode": "expanded",
+      "category": "limit_with_reset",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "unknown-start-outcome-hidden-invariant",
+      "mode": "hidden",
+      "category": "unknown_start_outcome",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": true, "retainInTelemetry": true }
+    },
+    {
+      "name": "unknown-start-outcome-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "unknown_start_outcome",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "unknown-start-outcome-expanded",
+      "mode": "expanded",
+      "category": "unknown_start_outcome",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "reassigned-answer-hidden-invariant",
+      "mode": "hidden",
+      "category": "reassigned_answer",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": true, "retainInTelemetry": true }
+    },
+    {
+      "name": "reassigned-answer-collapsed-done",
+      "mode": "collapsed_after_done",
+      "category": "reassigned_answer",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "full", "collapsed": false, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "reassigned-answer-expanded",
+      "mode": "expanded",
+      "category": "reassigned_answer",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "expanded", "collapsed": false, "includeInspector": true, "forcedVisible": false, "retainInTelemetry": true }
+    },
+    {
+      "name": "unknown-mode-defaults-to-collapsed-after-done",
+      "mode": "invalid_mode",
+      "category": "tool_progress",
+      "turnActive": false,
+      "expect": { "visible": true, "presentation": "collapsed_chip", "collapsed": true, "includeInspector": false, "forcedVisible": false, "retainInTelemetry": true }
+    }
+  ],
+  "eventClassificationCases": [
+    { "eventType": "session.keepalive", "expect": "keepalive" },
+    { "eventType": "vendor.extension.unrecognised", "expect": "unrecognised_vendor_frame" },
+    { "eventType": "vendor.extension.malformed", "expect": "malformed_vendor_frame" },
+    { "eventType": "retry.succeeded", "expect": "successful_retry" },
+    { "eventType": "warning.suppressed", "expect": "suppressed_warning" },
+    { "eventType": "tool.progress", "expect": "tool_progress" },
+    { "eventType": "tool.trace", "expect": "tool_progress" },
+    { "eventType": "reasoning", "expect": "reasoning" },
+    { "eventType": "turn.progress", "expect": "reasoning" },
+    { "eventType": "turn.summary", "expect": "recovery_note" },
+    { "eventType": "model.usage", "expect": "recovery_note" },
+    { "eventType": "turn.diagnostic", "expect": "recovery_note" },
+    { "eventType": "recovery.note", "expect": "recovery_note" },
+    { "eventType": "answer.delivered_system", "expect": "delivered_answer_system_row" },
+    { "eventType": "question.pending", "expect": "pending_question" },
+    { "eventType": "turn.failure", "expect": "terminal_failure" },
+    { "eventType": "turn.failed", "expect": "terminal_failure" },
+    { "eventType": "failure.terminal", "expect": "terminal_failure" },
+    { "eventType": "turn.limit", "expect": "limit_with_reset" },
+    { "eventType": "limit.reached", "expect": "limit_with_reset" },
+    { "eventType": "limit.quota_exhausted", "expect": "limit_with_reset" },
+    { "eventType": "limit.rate_limit", "expect": "limit_with_reset" },
+    { "eventType": "start.outcome_unknown", "expect": "unknown_start_outcome" },
+    { "eventType": "turn.unknown_start_outcome", "expect": "unknown_start_outcome" },
+    { "eventType": "answer.reassigned", "expect": "reassigned_answer" },
+    { "eventType": "_vendor_custom.unknown_event", "expect": "unrecognised_vendor_frame" }
+  ],
+  "failureOriginBadgeCases": [
+    { "origin": "host", "expect": { "label": "Host", "ariaLabel": "Failure origin: Host", "tone": "danger", "highlighted": true } },
+    { "origin": "runtime", "expect": { "label": "Runtime", "ariaLabel": "Failure origin: Runtime", "tone": "danger", "highlighted": true } },
+    { "origin": "launcher", "expect": { "label": "Launcher", "ariaLabel": "Failure origin: Launcher", "tone": "danger", "highlighted": true } },
+    { "origin": "transport", "expect": { "label": "Transport", "ariaLabel": "Failure origin: Transport", "tone": "warning", "highlighted": false } },
+    { "origin": "protocol", "expect": { "label": "Protocol", "ariaLabel": "Failure origin: Protocol", "tone": "warning", "highlighted": false } },
+    { "origin": "provider", "expect": { "label": "Provider", "ariaLabel": "Failure origin: Provider", "tone": "warning", "highlighted": true } },
+    { "origin": "agent", "expect": { "label": "Agent", "ariaLabel": "Failure origin: Agent", "tone": "info", "highlighted": true } },
+    { "origin": "tool", "expect": { "label": "Tool", "ariaLabel": "Failure origin: Tool", "tone": "neutral", "highlighted": false } }
+  ],
+  "failureEnvelopeCases": [
+    {
+      "name": "valid-launcher-exit-64",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "launcher",
+        "stage": "pre_start",
+        "category": "launch_failure",
+        "turnAccepted": false,
+        "retryable": false,
+        "exitCode": 64,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "cannot start agent runner: executable not found",
+        "boundedStderr": "execvpe: No such file or directory"
+      }
+    },
+    {
+      "name": "valid-runtime-sqlite-busy",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "runtime",
+        "stage": "prompt_dispatch",
+        "category": "sqlite_busy",
+        "turnAccepted": false,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "database is locked",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "valid-provider-rate-limit",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "provider",
+        "stage": "mid_stream",
+        "category": "rate_limit",
+        "turnAccepted": true,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": 429,
+        "resetAt": "2026-12-31T15:00:00Z",
+        "reason": "upstream rate limit reached",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-missing-schema-version",
+      "valid": false,
+      "input": {
+        "origin": "runtime",
+        "stage": "prompt_dispatch",
+        "category": "sqlite_busy",
+        "turnAccepted": false,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "database is locked",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-launch-exit-64-wrong-origin",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "agent",
+        "stage": "pre_start",
+        "category": "launch_failure",
+        "turnAccepted": false,
+        "retryable": false,
+        "exitCode": 64,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "wrong origin for launch exit 64",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-launch-exit-64-turn-accepted",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "launcher",
+        "stage": "pre_start",
+        "category": "launch_failure",
+        "turnAccepted": true,
+        "retryable": false,
+        "exitCode": 64,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "turn cannot be accepted for launch exit 64",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-unknown-start-outcome-retryable",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "transport",
+        "stage": "prompt_dispatch",
+        "category": "unknown_start_outcome",
+        "turnAccepted": false,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "connection dropped during prompt dispatch",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-reset-at-not-rfc3339",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "provider",
+        "stage": "mid_stream",
+        "category": "rate_limit",
+        "turnAccepted": true,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": 429,
+        "resetAt": "2026-02-30T15:00:00Z",
+        "reason": "invalid calendar date",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-origin",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "unknown_origin",
+        "stage": "pre_start",
+        "category": "launch_failure",
+        "turnAccepted": false,
+        "retryable": false,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "bad origin",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-http-status-out-of-range",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "provider",
+        "stage": "mid_stream",
+        "category": "rate_limit",
+        "turnAccepted": true,
+        "retryable": true,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": 999,
+        "resetAt": null,
+        "reason": "invalid status",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-empty-reason",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "agent",
+        "stage": "mid_stream",
+        "category": "process_exit",
+        "turnAccepted": true,
+        "retryable": false,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "   ",
+        "boundedStderr": null
+      }
+    },
+    {
+      "name": "invalid-unexpected-field",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.failure-envelope.v1",
+        "origin": "tool",
+        "stage": "mid_stream",
+        "category": "tool_error",
+        "turnAccepted": true,
+        "retryable": false,
+        "exitCode": null,
+        "signal": null,
+        "httpStatus": null,
+        "resetAt": null,
+        "reason": "command exited 1",
+        "boundedStderr": null,
+        "extra": true
+      }
+    }
+  ],
+  "displayPolicyCases": [
+    {
+      "name": "valid-hidden-policy",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "hidden",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "hidden",
+          "vendor_extensions_after_done": "hidden"
+        }
+      }
+    },
+    {
+      "name": "valid-collapsed-after-done-policy",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "collapsed_after_done",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "expanded",
+          "vendor_extensions_after_done": "collapsed"
+        }
+      }
+    },
+    {
+      "name": "valid-expanded-policy",
+      "valid": true,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "expanded",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "expanded",
+          "vendor_extensions_after_done": "expanded"
+        }
+      }
+    },
+    {
+      "name": "invalid-hidden-terminal-failure",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "hidden",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "hidden",
+          "vendor_extensions_in_progress": "hidden",
+          "vendor_extensions_after_done": "hidden"
+        }
+      }
+    },
+    {
+      "name": "invalid-collapsed-after-done-hidden-after-done",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "collapsed_after_done",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "expanded",
+          "vendor_extensions_after_done": "hidden"
+        }
+      }
+    },
+    {
+      "name": "invalid-expanded-not-expanded",
+      "valid": false,
+      "input": {
+        "schemaVersion": "agent-foundry.vendor-extension-display.v1",
+        "vendorExtensionDisplayMode": "expanded",
+        "visibilityRules": {
+          "pending_question": "always_visible",
+          "terminal_failure": "always_visible",
+          "vendor_extensions_in_progress": "collapsed",
+          "vendor_extensions_after_done": "expanded"
+        }
+      }
+    }
+  ]
+}

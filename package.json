@@ -38,6 +38,10 @@
       "types": "./dist/contracts/status-view.v1.d.ts",
       "import": "./dist/contracts/status-view.v1.js"
     },
+    "./contracts/vendor-extension-display": {
+      "types": "./dist/contracts/vendor-extension-display.v1.d.ts",
+      "import": "./dist/contracts/vendor-extension-display.v1.js"
+    },
     "./triage": {
       "types": "./dist/triage/index.d.ts",
       "import": "./dist/triage/index.js"
