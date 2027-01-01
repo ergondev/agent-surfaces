@@ -4628,12 +4628,18 @@
 
 /* ---------------------------------------------------------------- sidebar status indicator placement */
 
-/* Framework-agnostic placement contract controlled by two independent attributes:
+/* Framework-agnostic placement contract controlled by four independent attributes:
  * - data-as-sidebar-indicator: "left" (default) or "right". When "right", the left
  *   indicator is collapsed (display: none) and .as-sb-left-slot collapses when it has
  *   no visible children so row text shifts cleanly left with zero dead gap.
  * - data-as-sidebar-counts: "show" (default) or "hide". When "hide", numeric
  *   .as-sb-badge elements are collapsed (display: none).
+ * - data-as-sidebar-indicator-style: "icons" (default) or "dots". When "dots",
+ *   attention/status glyphs render as crisp coloured semantic dots.
+ * - data-as-sidebar-indicator-stack: "stagger" (default) or "single". When "stagger",
+ *   multiple indicators overlap horizontally with a knockout ring; when "single",
+ *   indicators stack purely vertically (z-index) in a fixed 16px slot so only the
+ *   highest-priority indicator is visible.
  */
 .as-sb-row {
   display: flex;
@@ -4702,7 +4708,7 @@
   }
 }
 
-/* Stackable attention/status icons (overlapping cluster) */
+/* Stackable attention/status icons (staggered horizontal overlap or single vertical stack) */
 .as-sb-attn-stack {
   display: inline-flex;
   align-items: center;
@@ -4720,12 +4726,17 @@
   flex: none;
   border-radius: 9999px;
   background: var(--as-bg-sidebar, var(--as-bg-subtle));
-  box-shadow: 0 0 0 1px var(--as-bg-sidebar, var(--as-bg-subtle));
+  box-shadow: 0 0 0 1.5px var(--as-bg-sidebar, var(--as-bg-subtle));
 }
 
 .as-sb-attn-icon + .as-sb-attn-icon {
-  margin-inline-start: -2px;
+  margin-inline-start: -4px;
 }
+
+.as-sb-attn-icon:nth-child(1) { z-index: 4; }
+.as-sb-attn-icon:nth-child(2) { z-index: 3; }
+.as-sb-attn-icon:nth-child(3) { z-index: 2; }
+.as-sb-attn-icon:nth-child(n+4) { z-index: 1; }
 
 .as-sb-attn-icon svg {
   width: 12px;
@@ -4751,6 +4762,75 @@
 
 .as-sb-attn-icon[data-attn="approval"] {
   color: var(--as-tone-warning);
+}
+
+/* Dots style: crisp semantic status dots instead of line icons */
+[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon {
+  width: 12px;
+  height: 12px;
+  box-shadow: 0 0 0 1.5px var(--as-bg-sidebar, var(--as-bg-subtle));
+}
+
+[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon svg {
+  display: none;
+}
+
+[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon::before {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: currentColor;
+}
+
+[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon + .as-sb-attn-icon {
+  margin-inline-start: -4px;
+}
+
+[data-as-sidebar-indicator-style="dots"] .as-sb-ind .as-mark svg,
+[data-as-sidebar-indicator-style="dots"] .as-sb-right-ind .as-mark svg {
+  display: none;
+}
+
+[data-as-sidebar-indicator-style="dots"] .as-sb-ind .as-mark,
+[data-as-sidebar-indicator-style="dots"] .as-sb-right-ind .as-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 12px;
+  height: 12px;
+}
+
+[data-as-sidebar-indicator-style="dots"] .as-sb-ind .as-mark::before,
+[data-as-sidebar-indicator-style="dots"] .as-sb-right-ind .as-mark::before {
+  content: '';
+  display: block;
+  width: 8px;
+  height: 8px;
+  border-radius: 9999px;
+  background-color: currentColor;
+}
+
+/* Single vertical stack mode: show only the highest-priority indicator in a fixed 16px slot */
+[data-as-sidebar-indicator-stack="single"] .as-sb-attn-stack {
+  display: inline-grid;
+  grid-template-columns: 16px;
+  grid-template-rows: 16px;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+}
+
+[data-as-sidebar-indicator-stack="single"] .as-sb-attn-icon {
+  grid-area: 1 / 1;
+  margin-inline-start: 0;
+}
+
+[data-as-sidebar-indicator-stack="single"] .as-sb-attn-icon + .as-sb-attn-icon {
+  margin-inline-start: 0;
+  visibility: hidden;
+  pointer-events: none;
 }
 
 .as-sb-ind {
