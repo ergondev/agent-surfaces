@@ -4661,13 +4661,105 @@
   flex: none;
 }
 
-.as-sb-ind {
+/* Leading icon that swaps to expand/collapse chevron on hover/focus-visible */
+.as-sb-lead-swap {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 16px;
   height: 16px;
   flex: none;
+}
+
+.as-sb-lead-swap > .as-sb-lead-icon,
+.as-sb-lead-swap > .as-sb-lead-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: opacity 120ms ease;
+}
+
+.as-sb-lead-swap > .as-sb-lead-chevron {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}
+
+.as-sb-toggle:is(:hover, :focus-visible) .as-sb-lead-swap > .as-sb-lead-icon {
+  opacity: 0;
+}
+
+.as-sb-toggle:is(:hover, :focus-visible) .as-sb-lead-swap > .as-sb-lead-chevron {
+  opacity: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-sb-lead-swap > .as-sb-lead-icon,
+  .as-sb-lead-swap > .as-sb-lead-chevron {
+    transition: none;
+  }
+}
+
+/* Stackable attention/status icons (overlapping cluster) */
+.as-sb-attn-stack {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  min-width: 0;
+}
+
+.as-sb-attn-icon {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 9999px;
+  background: var(--as-bg-sidebar, var(--as-bg-subtle));
+  box-shadow: 0 0 0 1px var(--as-bg-sidebar, var(--as-bg-subtle));
+}
+
+.as-sb-attn-icon + .as-sb-attn-icon {
+  margin-inline-start: -2px;
+}
+
+.as-sb-attn-icon svg {
+  width: 12px;
+  height: 12px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.as-sb-attn-icon[data-attn="ready-for-test"] {
+  color: var(--as-tone-success);
+}
+
+.as-sb-attn-icon[data-attn="adr-review"] {
+  color: var(--as-tone-progress);
+}
+
+.as-sb-attn-icon[data-attn="question"] {
+  color: var(--as-tone-info);
+}
+
+.as-sb-attn-icon[data-attn="approval"] {
+  color: var(--as-tone-warning);
+}
+
+.as-sb-ind {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  flex: 0 0 auto;
 }
 
 .as-sb-badge {
@@ -4704,7 +4796,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
+  min-width: 16px;
   height: 16px;
   flex: none;
   margin-inline-start: 6px;
@@ -5561,7 +5653,7 @@
   @media (prefers-reduced-motion: reduce) {
     :is(.as-fold, .as-fold-body, .as-live-mark, .as-live-rays, .as-live-shape, .as-shimmer, .as-roll, .as-roll-text,
       .as-press, .as-active-arc, .as-button, .as-progress-fill, .as-progress-failed),
-    :is(.as-rt-row, .as-rt-swap > *, .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg, .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn),
+    :is(.as-rt-row, .as-rt-swap > *, .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg, .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-sb-lead-icon, .as-sb-lead-chevron),
     .as-rt-action::before,
     .as-button[aria-busy="true"]::before {
       animation: none !important;
@@ -5582,7 +5674,7 @@
   :is(.as-fold, .as-fold-body, .as-live-mark, .as-live-rays, .as-live-shape, .as-shimmer, .as-roll, .as-roll-text, .as-press,
     .as-active-arc, .as-button, .as-progress-fill, .as-progress-failed, .as-rt-row, .as-rt-swap > *,
     .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg,
-    .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn):is([data-as-motion="reduced"], [data-as-motion="reduced"] *),
+    .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-sb-lead-icon, .as-sb-lead-chevron):is([data-as-motion="reduced"], [data-as-motion="reduced"] *),
   .as-rt-action:is([data-as-motion="reduced"], [data-as-motion="reduced"] *)::before,
   .as-button[aria-busy="true"]:is([data-as-motion="reduced"], [data-as-motion="reduced"] *)::before {
     animation: none !important;
