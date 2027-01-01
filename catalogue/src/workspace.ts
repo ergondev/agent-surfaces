@@ -3,8 +3,14 @@ import type { ActorV1 } from '../../src/contracts/index.js';
 import {
   SIDEBAR_COUNTS_ATTR,
   SIDEBAR_INDICATOR_ATTR,
+  SIDEBAR_INDICATOR_STACK_ATTR,
+  SIDEBAR_INDICATOR_STYLE_ATTR,
   normalizeSidebarIndicatorPosition,
+  normalizeSidebarIndicatorStack,
+  normalizeSidebarIndicatorStyle,
   type SidebarIndicatorPosition,
+  type SidebarIndicatorStack,
+  type SidebarIndicatorStyle,
 } from '../../src/web/sidebar-indicator.js';
 import type { DeliveryEvent } from './delivery.js';
 import { h, render, s, type Child } from './dom.js';
@@ -109,17 +115,29 @@ export const attentionIcon = (kind: AttentionKind): HTMLElement => {
   );
 };
 
+const ATTENTION_PRIORITY: Readonly<Record<AttentionKind, number>> = {
+  approval: 0,
+  question: 1,
+  'ready-for-test': 2,
+  'adr-review': 3,
+};
+
+/** Sort attention kinds highest-priority first so `single` stack mode shows the most urgent badge. */
+export const sortAttentionKinds = (items: readonly AttentionKind[]): AttentionKind[] =>
+  [...items].sort((a, b) => ATTENTION_PRIORITY[a] - ATTENTION_PRIORITY[b]);
+
 export const attentionStack = (items: readonly AttentionKind[]): HTMLElement => {
-  const label = items.map((kind) => ATTENTION_META[kind].label).join(', ');
+  const ordered = sortAttentionKinds(items);
+  const label = ordered.map((kind) => ATTENTION_META[kind].label).join(', ');
   return h(
     'span',
     {
       class: 'as-sb-attn-stack',
-      'data-attn-count': String(items.length),
+      'data-attn-count': String(ordered.length),
       title: label,
       'aria-label': label,
     },
-    items.map(attentionIcon),
+    ordered.map(attentionIcon),
   );
 };
 
@@ -134,14 +152,50 @@ const STATE_MARK = {
 export interface ProjectInfo {
   readonly id: string;
   readonly name: string;
-  readonly icon: string;
+  readonly badgeBg: string;
+  readonly badgeFg: string;
+  readonly svgPath: string;
 }
 
 export const PROJECTS: readonly ProjectInfo[] = [
-  { id: 'api-gateway', name: 'api-gateway', icon: 'code' },
-  { id: 'web-app', name: 'web-app', icon: 'table' },
-  { id: 'docs-site', name: 'docs-site', icon: 'document' },
+  {
+    id: 'api-gateway',
+    name: 'api-gateway',
+    badgeBg: '#2563eb',
+    badgeFg: '#eff6ff',
+    svgPath: 'M3 4.5h10v3H3zM3 8.5h10v3H3zM5.2 6h.01M5.2 10h.01M7.5 6h3.2M7.5 10h3.2',
+  },
+  {
+    id: 'web-app',
+    name: 'web-app',
+    badgeBg: '#0d9488',
+    badgeFg: '#f0fdfa',
+    svgPath: 'M3 4h10v8H3zM3 6.5h10M5 5.25h.01M6.8 5.25h.01',
+  },
+  {
+    id: 'docs-site',
+    name: 'docs-site',
+    badgeBg: '#7c3aed',
+    badgeFg: '#f5f3ff',
+    svgPath: 'M3.5 3.5H7a1 1 0 0 1 1 1v8a1 1 0 0 0-1-1H3.5zM12.5 3.5H9a1 1 0 0 0-1 1v8a1 1 0 0 1 1-1h3.5z',
+  },
 ];
+
+export const projectAppIcon = (project: ProjectInfo): HTMLElement =>
+  h(
+    'span',
+    {
+      class: 'side-project-icon',
+      'data-project-icon': project.id,
+      style: { '--project-badge-bg': project.badgeBg, '--project-badge-fg': project.badgeFg },
+      'aria-hidden': 'true',
+    },
+    s(
+      'svg',
+      { viewBox: '0 0 16 16', 'aria-hidden': 'true' },
+      s('path', { d: project.svgPath }),
+    ),
+  );
 
 export interface ThreadInfo {
   readonly id: string;
@@ -159,8 +213,8 @@ const talk = (ask: string, answer: string): readonly DeliveryEvent[] => [
 ];
 
 export const THREADS: readonly ThreadInfo[] = [
-  { id: 'uploads', title: 'Large files stop on a slow network', group: 'Priority', state: 'working', attention: ['ready-for-test', 'question'], note: 'Builder tests the repair', opening: mainStory() },
-  { id: 'days', title: 'How long we keep an open upload', group: 'Priority', state: 'waiting', attention: ['adr-review', 'approval'], note: 'Waits for your answer', opening: talk('How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?') },
+  { id: 'uploads', title: 'Large files stop on a slow network', group: 'Priority', state: 'working', attention: ['question', 'ready-for-test'], note: 'Builder tests the repair', opening: mainStory() },
+  { id: 'days', title: 'How long we keep an open upload', group: 'Priority', state: 'waiting', attention: ['approval', 'adr-review'], note: 'Waits for your answer', opening: talk('How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?') },
   { id: 'inbox', title: 'Inbox', group: null, state: 'waiting', attention: ['question'], note: 'One question', opening: talk('What needs my attention?', 'The upload team needs a decision on how long to keep incomplete files. Shall I collect the retention figures?') },
   { id: 'retry', title: 'Retry limit on mobile', group: 'Priority', state: 'warning', attention: ['approval'], note: 'Test failed', opening: talk('Check the retry limit on a phone.', 'The client stopped after eight attempts. The server allows twelve. I will check the client settings.') },
   { id: 'rate-limit', title: 'Token bucket burst limit', group: 'Projects', project: 'api-gateway', state: 'working', attention: ['ready-for-test'], note: 'Running load check', opening: talk('Verify the token bucket burst limit.', 'Burst handling passed at 2x baseline. Running one more soak check before handoff.') },
@@ -216,17 +270,27 @@ export class ThreadList {
     }
   }
 
-  private leadSwap(glyph: string, expanded: boolean): HTMLElement {
+  private leadSwap(lead: HTMLElement | string, expanded: boolean): HTMLElement {
     return h(
       'span',
       { class: 'side-lead-swap as-sb-lead-swap', 'aria-hidden': 'true' },
-      h('span', { class: 'side-lead-icon as-sb-lead-icon' }, icon(glyph)),
+      h('span', { class: 'side-lead-icon as-sb-lead-icon' }, typeof lead === 'string' ? icon(lead) : lead),
       h('span', { class: 'side-lead-chevron as-sb-lead-chevron' }, icon(expanded ? 'chevron-down' : 'chevron-right')),
     );
   }
 
-  draw(chosen: string, waits: number, close: () => void, indicator: SidebarIndicatorPosition = 'left', showCounts = true): HTMLElement {
+  draw(
+    chosen: string,
+    waits: number,
+    close: () => void,
+    indicator: SidebarIndicatorPosition = 'left',
+    showCounts = true,
+    indicatorStyle: SidebarIndicatorStyle = 'icons',
+    indicatorStack: SidebarIndicatorStack = 'stagger',
+  ): HTMLElement {
     const position = normalizeSidebarIndicatorPosition(indicator);
+    const style = normalizeSidebarIndicatorStyle(indicatorStyle);
+    const stack = normalizeSidebarIndicatorStack(indicatorStack);
     const right = position === 'right';
     const counts = showCounts ? 'show' : 'hide';
     if (this.visits[this.at] !== chosen) this.visits.splice(++this.at, Infinity, chosen);
@@ -259,7 +323,7 @@ export class ThreadList {
     const renderGroup = (name: Group): HTMLElement | null => {
       const threads = found.filter((thread) => thread.group === name);
       if (!threads.length) return null;
-      const expanded = !this.closed.has(name);
+      const expanded = name === 'Projects' ? true : !this.closed.has(name);
       const id = `threads-${name}`;
       const body = name === 'Projects'
         ? h('div', { class: 'side-list side-projects', id, hidden: !expanded },
@@ -276,7 +340,7 @@ export class ThreadList {
                   'aria-expanded': pExpanded,
                   onclick: () => this.toggleProject(project.id),
                 },
-                this.leadSwap(project.icon, pExpanded),
+                this.leadSwap(projectAppIcon(project), pExpanded),
                 h('span', { class: 'side-project-label' }, project.name),
                 h('span', { class: 'side-count as-sb-badge' }, pThreads.length)),
                 h('ul', { class: 'side-list side-project-threads', id: pid, hidden: !pExpanded },
@@ -285,6 +349,14 @@ export class ThreadList {
             }),
           )
         : h('ul', { class: 'side-list', id, hidden: !expanded }, threads.map((item) => h('li', { 'data-k': item.id }, row(item))));
+      if (name === 'Projects') {
+        const headingId = 'side-projects-heading';
+        return h('section', { 'data-k': name, 'aria-labelledby': headingId },
+          h('h3', { class: 'side-section-title', id: headingId },
+            h('span', { class: 'side-group-label' }, name)),
+          body,
+        );
+      }
       return h('section', { 'data-k': name },
         h('button', {
           type: 'button',
@@ -300,7 +372,17 @@ export class ThreadList {
       );
     };
     return h(
-      'nav', { class: 'side', id: 'workspace-threads', 'aria-label': 'Threads', 'data-k': 'side', [SIDEBAR_INDICATOR_ATTR]: position, [SIDEBAR_COUNTS_ATTR]: counts },
+      'nav',
+      {
+        class: 'side',
+        id: 'workspace-threads',
+        'aria-label': 'Threads',
+        'data-k': 'side',
+        [SIDEBAR_INDICATOR_ATTR]: position,
+        [SIDEBAR_COUNTS_ATTR]: counts,
+        [SIDEBAR_INDICATOR_STYLE_ATTR]: style,
+        [SIDEBAR_INDICATOR_STACK_ATTR]: stack,
+      },
       h('div', { class: 'side-head' },
         workspaceButton('Hide threads', 'table', close),
         h('strong', null, 'Workspace'),
@@ -350,7 +432,10 @@ export class ThreadList {
           this.redraw();
         }),
         workspaceButton('Collapse all groups', 'chevron-right', () => {
-          for (const group of Object.keys(GROUPS) as Group[]) this.closed.add(group);
+          for (const group of Object.keys(GROUPS) as Group[]) {
+            if (group !== 'Projects') this.closed.add(group);
+          }
+          for (const project of PROJECTS) this.closedProjects.add(project.id);
           this.redraw();
         }),
         workspaceButton('Show settled threads', 'archive', () => {

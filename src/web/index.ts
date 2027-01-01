@@ -28,11 +28,23 @@ export {
   SIDEBAR_COUNTS_ATTR,
   SIDEBAR_INDICATOR_ATTR,
   SIDEBAR_INDICATOR_POSITIONS,
+  SIDEBAR_INDICATOR_STACKS,
+  SIDEBAR_INDICATOR_STACK_ATTR,
+  SIDEBAR_INDICATOR_STYLES,
+  SIDEBAR_INDICATOR_STYLE_ATTR,
   applySidebarCountsVisibility,
   applySidebarIndicatorPosition,
+  applySidebarIndicatorStack,
+  applySidebarIndicatorStyle,
   normalizeSidebarIndicatorPosition,
+  normalizeSidebarIndicatorStack,
+  normalizeSidebarIndicatorStyle,
 } from './sidebar-indicator.js';
-export type { SidebarIndicatorPosition } from './sidebar-indicator.js';
+export type {
+  SidebarIndicatorPosition,
+  SidebarIndicatorStack,
+  SidebarIndicatorStyle,
+} from './sidebar-indicator.js';
 
 export { ICON_PATHS, createSvgIcon, lookupIconPath } from './icons.js';
 export { renderSafeMarkdown } from './markdown.js';

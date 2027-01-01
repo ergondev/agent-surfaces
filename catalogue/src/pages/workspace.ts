@@ -2,8 +2,14 @@
 // with the approval and the tray, and a page that several people see and change. Everything stands at its real size.
 import {
   SIDEBAR_INDICATOR_POSITIONS,
+  SIDEBAR_INDICATOR_STACKS,
+  SIDEBAR_INDICATOR_STYLES,
   normalizeSidebarIndicatorPosition,
+  normalizeSidebarIndicatorStack,
+  normalizeSidebarIndicatorStyle,
   type SidebarIndicatorPosition,
+  type SidebarIndicatorStack,
+  type SidebarIndicatorStyle,
 } from '../../../src/web/sidebar-indicator.js';
 import { approvalDocument } from '../approval.js';
 import { PILL_PANELS, type PillPanel } from '../bottom-pill.js';
@@ -21,6 +27,8 @@ const threadOf = (view: View): (typeof THREADS)[number] => THREADS.find((thread)
 const pillOf = (view: View): PillPanel => (PILL_PANELS.includes(view.props['pill'] as PillPanel) ? (view.props['pill'] as PillPanel) : 'collapsed');
 const indicatorOf = (view: View): SidebarIndicatorPosition => normalizeSidebarIndicatorPosition(view.props['indicator']);
 const countsOf = (view: View): boolean => view.props['counts'] !== 'false';
+const indicatorStyleOf = (view: View): SidebarIndicatorStyle => normalizeSidebarIndicatorStyle(view.props['style']);
+const indicatorStackOf = (view: View): SidebarIndicatorStack => normalizeSidebarIndicatorStack(view.props['stack']);
 
 const PRESENCE_CODE = `interface Presence {
   actor: ActorV1;
@@ -117,10 +125,13 @@ export function workspacePage(): Page {
       'A small screen shows one part at a time, and each part keeps its state.',
       'Sidebar status indicators support left (default) and right placement via data-as-sidebar-indicator, collapsing the left slot when empty so text shifts cleanly left.',
       'Numeric count badges toggle independently via data-as-sidebar-counts (show or hide) so all four position and count combinations work.',
-      'Section headers (Priority, Projects, Snoozed, Settled) and project rows share exact horizontal padding and icon/label columns with Inbox, swap their leading icon to a chevron on hover/focus, and support stackable attention icons.',
+      'Indicator glyph style (icons or dots) and stacking mode (stagger or single) toggle independently via data-as-sidebar-indicator-style and data-as-sidebar-indicator-stack.',
+      'Projects renders as a quiet non-interactive section label with no hover or chevron; each project row displays a distinct app icon that swaps to a chevron on hover/focus.',
     ],
     controls: {
       indicator: { kind: 'choice', options: [...SIDEBAR_INDICATOR_POSITIONS] },
+      style: { kind: 'choice', options: [...SIDEBAR_INDICATOR_STYLES] },
+      stack: { kind: 'choice', options: [...SIDEBAR_INDICATOR_STACKS] },
       counts: { kind: 'toggle' },
       pill: { kind: 'choice', options: [...PILL_PANELS] },
       presence: { kind: 'choice', options: Object.keys(PRESENCES) },
@@ -130,15 +141,19 @@ export function workspacePage(): Page {
     value: (name, view) =>
       name === 'indicator'
         ? indicatorOf(view)
-        : name === 'counts'
-          ? countsOf(view)
-          : name === 'pill'
-            ? demo.parts.pill.panel
-            : name === 'presence'
-              ? presenceOf(view)
-              : name === 'thread'
-                ? threadOf(view).id
-                : measureOf(view),
+        : name === 'style'
+          ? indicatorStyleOf(view)
+          : name === 'stack'
+            ? indicatorStackOf(view)
+            : name === 'counts'
+              ? countsOf(view)
+              : name === 'pill'
+                ? demo.parts.pill.panel
+                : name === 'presence'
+                  ? presenceOf(view)
+                  : name === 'thread'
+                    ? threadOf(view).id
+                    : measureOf(view),
     tools: ({ view }) => [
       p('select', { view: 'segments', options: Object.entries(PRESENCES).map(([id, label]) => ({ id, label })), value: [presenceOf(view)] }, { key: 'presence', scope: 'workspace', name: 'Who is here', on: { change: (ids) => set('presence', (ids as string[])[0] ?? 'solo') } }),
       demo.clock(),
@@ -161,7 +176,17 @@ export function workspacePage(): Page {
             event.preventDefault();
           },
         },
-        sidebar ? list.draw(chosen.id, waits, toggleSidebar, indicatorOf(next.view), countsOf(next.view)) : null,
+        sidebar
+          ? list.draw(
+              chosen.id,
+              waits,
+              toggleSidebar,
+              indicatorOf(next.view),
+              countsOf(next.view),
+              indicatorStyleOf(next.view),
+              indicatorStackOf(next.view),
+            )
+          : null,
         h('section', {
           class: 'workspace-panel', 'data-k': 'panel', 'aria-label': 'Thread panel',
           'data-pane': pane, 'data-overlay': overlay, inert: compact && sidebar,
