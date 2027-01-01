@@ -1,8 +1,10 @@
-// Canonical v1 contract for user-message delivery states, transition events,
+// Canonical v1 contract (spec 1.1.0) for user-message delivery states, transition events,
 // and race-free transcript ordering (schema: `agent-foundry.message-delivery.v1`).
 
 export const MESSAGE_DELIVERY_SCHEMA_VERSION_V1 = 'agent-foundry.message-delivery.v1' as const;
 export type MessageDeliverySchemaVersionV1 = typeof MESSAGE_DELIVERY_SCHEMA_VERSION_V1;
+
+export const MESSAGE_DELIVERY_CONTRACT_VERSION_V1 = '1.1.0' as const;
 
 export const DELIVERY_STATES_V1 = Object.freeze([
   'sending',
@@ -20,14 +22,14 @@ export const ALLOWED_DELIVERY_TRANSITIONS_V1: Readonly<
   null: Object.freeze(['sending'] as const),
   sending: Object.freeze(['queued', 'steering', 'committed', 'failed'] as const),
   queued: Object.freeze(['steering', 'committed', 'failed'] as const),
-  steering: Object.freeze(['committed'] as const),
+  steering: Object.freeze(['committed', 'queued'] as const),
   failed: Object.freeze(['sending'] as const),
   committed: Object.freeze([] as const),
 });
 
 const DELIVERY_STATE_SET = new Set<string>(DELIVERY_STATES_V1);
 
-const ENVELOPE_KEYS = [
+const ENVELOPE_REQUIRED_KEYS = [
   'schemaVersion',
   'clientMessageId',
   'messageId',
@@ -38,6 +40,8 @@ const ENVELOPE_KEYS = [
   'failureReason',
   'updatedAt',
 ] as const;
+
+const ENVELOPE_OPTIONAL_KEYS = ['consumedByModelStep'] as const;
 
 const EVENT_KEYS = [
   'schemaVersion',
@@ -71,6 +75,7 @@ export interface SendingDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBaseV1
   readonly sequenceOrdinal: null;
   readonly queuePosition: null;
   readonly failureReason: null;
+  readonly consumedByModelStep?: null;
 }
 
 export interface QueuedDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBaseV1 {
@@ -80,6 +85,7 @@ export interface QueuedDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBaseV1 
   readonly sequenceOrdinal: null;
   readonly queuePosition: number;
   readonly failureReason: null;
+  readonly consumedByModelStep?: null;
 }
 
 export interface SteeringDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBaseV1 {
@@ -89,6 +95,7 @@ export interface SteeringDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBaseV
   readonly sequenceOrdinal: number;
   readonly queuePosition: null;
   readonly failureReason: null;
+  readonly consumedByModelStep?: string | null;
 }
 
 export interface CommittedDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBaseV1 {
@@ -98,6 +105,7 @@ export interface CommittedDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBase
   readonly sequenceOrdinal: number;
   readonly queuePosition: null;
   readonly failureReason: null;
+  readonly consumedByModelStep?: string | null;
 }
 
 export interface FailedDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBaseV1 {
@@ -107,6 +115,7 @@ export interface FailedDeliveryEnvelopeV1 extends MessageDeliveryEnvelopeBaseV1 
   readonly sequenceOrdinal: null;
   readonly queuePosition: null;
   readonly failureReason: string;
+  readonly consumedByModelStep?: null;
 }
 
 export type MessageDeliveryEnvelopeV1 =
@@ -183,17 +192,18 @@ function isQueuePositionNumber(value: unknown): value is number {
 
 function checkExactKeys(
   record: Record<string, unknown>,
-  expected: readonly string[],
+  required: readonly string[],
   label: string,
+  optional: readonly string[] = [],
 ): string | null {
-  const expectedSet = new Set(expected);
-  for (const key of expected) {
+  const allowedSet = new Set([...required, ...optional]);
+  for (const key of required) {
     if (!Object.prototype.hasOwnProperty.call(record, key)) {
       return `${label}: missing required property "${key}"`;
     }
   }
   for (const key of Object.keys(record)) {
-    if (!expectedSet.has(key)) {
+    if (!allowedSet.has(key)) {
       return `${label}: unexpected property "${key}"`;
     }
   }
@@ -243,7 +253,7 @@ export function validateMessageDeliveryEnvelopeV1(
     return { ok: false, error: 'envelope: expected an object' };
   }
 
-  const keyErr = checkExactKeys(value, ENVELOPE_KEYS, 'envelope');
+  const keyErr = checkExactKeys(value, ENVELOPE_REQUIRED_KEYS, 'envelope', ENVELOPE_OPTIONAL_KEYS);
   if (keyErr !== null) {
     return { ok: false, error: keyErr };
   }
@@ -270,8 +280,19 @@ export function validateMessageDeliveryEnvelopeV1(
     };
   }
 
-  const { deliveryState, messageId, boundRunId, sequenceOrdinal, queuePosition, failureReason } =
-    value;
+  const hasConsumedByModelStep = Object.prototype.hasOwnProperty.call(
+    value,
+    'consumedByModelStep',
+  );
+  const {
+    deliveryState,
+    messageId,
+    boundRunId,
+    sequenceOrdinal,
+    queuePosition,
+    failureReason,
+    consumedByModelStep,
+  } = value;
 
   switch (deliveryState) {
     case 'sending':
@@ -289,6 +310,12 @@ export function validateMessageDeliveryEnvelopeV1(
       }
       if (failureReason !== null) {
         return { ok: false, error: 'envelope: sending requires failureReason to be null' };
+      }
+      if (hasConsumedByModelStep && consumedByModelStep !== null) {
+        return {
+          ok: false,
+          error: 'envelope: sending requires consumedByModelStep to be null or omitted',
+        };
       }
       break;
 
@@ -310,6 +337,12 @@ export function validateMessageDeliveryEnvelopeV1(
       }
       if (failureReason !== null) {
         return { ok: false, error: 'envelope: queued requires failureReason to be null' };
+      }
+      if (hasConsumedByModelStep && consumedByModelStep !== null) {
+        return {
+          ok: false,
+          error: 'envelope: queued requires consumedByModelStep to be null or omitted',
+        };
       }
       break;
 
@@ -339,6 +372,16 @@ export function validateMessageDeliveryEnvelopeV1(
       if (failureReason !== null) {
         return { ok: false, error: `envelope: ${deliveryState} requires failureReason to be null` };
       }
+      if (
+        hasConsumedByModelStep &&
+        consumedByModelStep !== null &&
+        !isNonEmptyString(consumedByModelStep)
+      ) {
+        return {
+          ok: false,
+          error: `envelope: ${deliveryState} requires consumedByModelStep to be null or a non-empty string`,
+        };
+      }
       break;
 
     case 'failed':
@@ -359,6 +402,12 @@ export function validateMessageDeliveryEnvelopeV1(
       }
       if (!isNonEmptyString(failureReason)) {
         return { ok: false, error: 'envelope: failed requires non-empty string failureReason' };
+      }
+      if (hasConsumedByModelStep && consumedByModelStep !== null) {
+        return {
+          ok: false,
+          error: 'envelope: failed requires consumedByModelStep to be null or omitted',
+        };
       }
       break;
   }
@@ -454,6 +503,19 @@ export function validateDeliveryTransitionEventV1(
     return {
       ok: false,
       error: 'event: envelope.messageId does not match messageId',
+    };
+  }
+
+  // Zero-dropped-steer invariant (1.1.0): steering -> committed requires a
+  // non-empty consumedByModelStep watermark.
+  if (
+    value.fromState === 'steering' &&
+    value.toState === 'committed' &&
+    !isNonEmptyString(envelope.consumedByModelStep)
+  ) {
+    return {
+      ok: false,
+      error: 'event: steering -> committed requires non-empty envelope.consumedByModelStep',
     };
   }
 

@@ -242,7 +242,7 @@ Interactive surfaces (Approvals, Choice UI, TriageList, Editable Drafts, Filter 
 
 ### 7.2 Shared Security, Runtime & TS/Rust Parity Invariants
 
-Every shared contract is verified against five cross-language vector suites (`vectors/core.json`, `vectors/surface.json`, `vectors/status-view.json`, `vectors/reference-reply.json`, `vectors/url-safety.json`):
+Every shared contract is verified against six cross-language vector suites (`vectors/core.json`, `vectors/surface.json`, `vectors/status-view.json`, `vectors/reference-reply.json`, `vectors/url-safety.json`, `vectors/message-delivery.json`):
 
 1. **Field-scoped fail-closed URL validation:**
    - `StatusView` `href` and `icon_url`: strictly `http:` or `https:` with strict authority parsing (rejecting Unicode and ASCII whitespace, control chars, malformed IPv4/IPv6/ports, `javascript:`, `data:`, `blob:`, `file:`).

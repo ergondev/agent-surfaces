@@ -1,8 +1,11 @@
 import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 import {
   ALLOWED_DELIVERY_TRANSITIONS_V1,
   DELIVERY_STATES_V1,
+  MESSAGE_DELIVERY_CONTRACT_VERSION_V1,
   MESSAGE_DELIVERY_SCHEMA_VERSION_V1,
   compareBoundDeliveriesV1,
   isAllowedDeliveryTransitionV1,
@@ -194,6 +197,27 @@ const VALID_EVENTS = {
       queuePosition: null,
       failureReason: null,
       updatedAt: '2026-12-26T00:00:05Z',
+      consumedByModelStep: 'step_1',
+    },
+  },
+  'steering-to-queued': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    eventId: 'evt_01j9example0004',
+    clientMessageId: 'cmsg_01j9example0003',
+    messageId: 'msg_01j9example0003',
+    fromState: 'steering',
+    toState: 'queued',
+    occurredAt: '2026-12-26T00:00:06Z',
+    envelope: {
+      schemaVersion: 'agent-foundry.message-delivery.v1',
+      clientMessageId: 'cmsg_01j9example0003',
+      messageId: 'msg_01j9example0003',
+      deliveryState: 'queued',
+      boundRunId: null,
+      sequenceOrdinal: null,
+      queuePosition: 1,
+      failureReason: null,
+      updatedAt: '2026-12-26T00:00:06Z',
     },
   },
 } as const;
@@ -259,11 +283,32 @@ const INVALID_EVENTS = {
       updatedAt: '2026-12-26T00:00:11Z',
     },
   },
+  'steering-to-committed-without-watermark': {
+    schemaVersion: 'agent-foundry.message-delivery.v1',
+    eventId: 'evt_01j9invalid0014',
+    clientMessageId: 'cmsg_01j9invalid0014',
+    messageId: 'msg_01j9invalid0014',
+    fromState: 'steering',
+    toState: 'committed',
+    occurredAt: '2026-12-26T00:00:05Z',
+    envelope: {
+      schemaVersion: 'agent-foundry.message-delivery.v1',
+      clientMessageId: 'cmsg_01j9invalid0014',
+      messageId: 'msg_01j9invalid0014',
+      deliveryState: 'committed',
+      boundRunId: 'run_01j9invalid0014',
+      sequenceOrdinal: 12,
+      queuePosition: null,
+      failureReason: null,
+      updatedAt: '2026-12-26T00:00:05Z',
+    },
+  },
 } as const;
 
 describe('agent-foundry.message-delivery.v1 contract alignment', () => {
-  it('exports the canonical schema version and five delivery states', () => {
+  it('exports the canonical schema version, contract version 1.1.0, and five delivery states', () => {
     expect(MESSAGE_DELIVERY_SCHEMA_VERSION_V1).toBe('agent-foundry.message-delivery.v1');
+    expect(MESSAGE_DELIVERY_CONTRACT_VERSION_V1).toBe('1.1.0');
     expect(DELIVERY_STATES_V1).toEqual([
       'sending',
       'queued',
@@ -455,7 +500,7 @@ describe('agent-foundry.message-delivery.v1 contract alignment', () => {
       null: ['sending'],
       sending: ['queued', 'steering', 'committed', 'failed'],
       queued: ['steering', 'committed', 'failed'],
-      steering: ['committed'],
+      steering: ['committed', 'queued'],
       failed: ['sending'],
       committed: [],
     };
@@ -501,6 +546,112 @@ describe('agent-foundry.message-delivery.v1 contract alignment', () => {
     };
     const ordered = [committedHigh, steering, committedLow].sort(compareBoundDeliveriesV1);
     expect(ordered.map((m) => m.sequenceOrdinal)).toEqual([3, 12, 42]);
+  });
+
+  it('validates 1.1.0 consumedByModelStep watermark rules and 1.0.0 backwards compatibility', () => {
+    // 1.1.0: steering and committed accept non-empty consumedByModelStep or null
+    const steeringWithWatermark = {
+      ...VALID_ENVELOPES.steering,
+      consumedByModelStep: 'step_1',
+    };
+    const committedWithWatermark = {
+      ...VALID_ENVELOPES.committed,
+      consumedByModelStep: 'step_2',
+    };
+    expect(validateMessageDeliveryEnvelopeV1(steeringWithWatermark).ok).toBe(true);
+    expect(validateMessageDeliveryEnvelopeV1(committedWithWatermark).ok).toBe(true);
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.steering,
+        consumedByModelStep: null,
+      }).ok,
+    ).toBe(true);
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.committed,
+        consumedByModelStep: null,
+      }).ok,
+    ).toBe(true);
+
+    // 1.0.0 compatibility: omitting consumedByModelStep remains valid on envelopes
+    expect(validateMessageDeliveryEnvelopeV1(VALID_ENVELOPES.steering).ok).toBe(true);
+    expect(validateMessageDeliveryEnvelopeV1(VALID_ENVELOPES.committed).ok).toBe(true);
+
+    // Non-bound states may omit or set null, but reject non-null consumedByModelStep
+    for (const state of ['sending', 'queued', 'failed'] as const) {
+      expect(
+        validateMessageDeliveryEnvelopeV1({
+          ...VALID_ENVELOPES[state],
+          consumedByModelStep: null,
+        }).ok,
+        `Expected ${state} with null consumedByModelStep to be valid`,
+      ).toBe(true);
+      expect(
+        validateMessageDeliveryEnvelopeV1({
+          ...VALID_ENVELOPES[state],
+          consumedByModelStep: 'step_1',
+        }).ok,
+        `Expected ${state} with non-null consumedByModelStep to be invalid`,
+      ).toBe(false);
+    }
+
+    // Blank/whitespace consumedByModelStep rejected on steering and committed
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.steering,
+        consumedByModelStep: '   ',
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateMessageDeliveryEnvelopeV1({
+        ...VALID_ENVELOPES.committed,
+        consumedByModelStep: '',
+      }).ok,
+    ).toBe(false);
+
+    // steering -> committed with null or blank watermark rejected
+    expect(
+      validateDeliveryTransitionEventV1({
+        ...VALID_EVENTS['steering-to-committed'],
+        envelope: {
+          ...VALID_EVENTS['steering-to-committed'].envelope,
+          consumedByModelStep: null,
+        },
+      }).ok,
+    ).toBe(false);
+    expect(
+      validateDeliveryTransitionEventV1({
+        ...VALID_EVENTS['steering-to-committed'],
+        envelope: {
+          ...VALID_EVENTS['steering-to-committed'].envelope,
+          consumedByModelStep: '   ',
+        },
+      }).ok,
+    ).toBe(false);
+  });
+
+  it('matches shared vectors/message-delivery.json parity fixtures', () => {
+    const raw = readFileSync(resolve(import.meta.dirname, '../vectors/message-delivery.json'), 'utf8');
+    const doc = JSON.parse(raw) as {
+      schemaVersion: string;
+      contractVersion: string;
+      envelopes: Array<{ name: string; expect_ok: boolean; input: unknown }>;
+      events: Array<{ name: string; expect_ok: boolean; input: unknown }>;
+    };
+    expect(doc.schemaVersion).toBe(MESSAGE_DELIVERY_SCHEMA_VERSION_V1);
+    expect(doc.contractVersion).toBe(MESSAGE_DELIVERY_CONTRACT_VERSION_V1);
+    for (const c of doc.envelopes) {
+      expect(
+        validateMessageDeliveryEnvelopeV1(c.input).ok,
+        `envelope vector '${c.name}' mismatch`,
+      ).toBe(c.expect_ok);
+    }
+    for (const c of doc.events) {
+      expect(
+        validateDeliveryTransitionEventV1(c.input).ok,
+        `event vector '${c.name}' mismatch`,
+      ).toBe(c.expect_ok);
+    }
   });
 
   it('maps every canonical delivery state in web resolveStatusMeta', () => {
