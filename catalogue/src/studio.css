@@ -919,3 +919,49 @@ body {
   #app[data-fills] :is(.page-head > p, .canvas > .on-canvas) { display: none; }
   #app[data-fills] .canvas { padding-block: var(--as-space-2); }
 }
+
+/* ---------------------------------------------------------------- disk planner chat feed */
+
+.dp-feed {
+  --prose: min(42.5em, 72cqi);
+  --prose-narrow: calc(100cqi - 32px);
+  --breakout: 88cqi;
+  --breakout-narrow: calc(100cqi - 16px);
+  width: 100%;
+  min-width: 0;
+  height: auto;
+  min-height: 0;
+  overflow: visible;
+}
+.dp-feed-scroll {
+  overflow: visible;
+}
+.dp-feed-rows {
+  list-style: none;
+  margin: 0;
+  padding: var(--as-space-5) var(--as-space-4);
+}
+.dp-feed-reply {
+  margin: 0;
+  color: var(--as-text-primary);
+  line-height: var(--as-line-height-normal);
+}
+.dp-feed-mount {
+  width: 100%;
+  min-width: 0;
+}
+.dp-feed-status {
+  margin: 0;
+  color: var(--as-text-muted);
+  font-size: var(--as-font-size-xs);
+}
+.dp-feed .thread-rows > .part[data-wide] {
+  width: 100%;
+  max-width: var(--breakout);
+  min-width: 0;
+}
+@container as-surface (max-width: 559.98px) {
+  .dp-feed .thread-rows > .part[data-wide] {
+    max-width: var(--breakout-narrow);
+  }
+}
