@@ -455,6 +455,7 @@ describe('ThreadSurfaces dynamic parts & Raw / Rich / Split switching', () => {
       mode: 'light',
       frame: 'desktop',
       width: null,
+      height: null,
       zoom: 'fit',
       tweaks: NO_TWEAKS,
       state: 'normal',
@@ -517,7 +518,7 @@ describe('ThreadSurfaces dynamic parts & Raw / Rich / Split switching', () => {
     const page = transcriptPage();
     const view: View = {
       path: 'surfaces/thread', layout: 'studio', look: DEFAULT_LOOK, panes: 'auto', skin: 'demo', mode: 'light', frame: 'desktop',
-      width: null, zoom: 'fit', tweaks: NO_TWEAKS, state: 'normal', props: { mode: 'rich', measure: 'breakout' },
+      width: null, height: null, zoom: 'fit', tweaks: NO_TWEAKS, state: 'normal', props: { mode: 'rich', measure: 'breakout' },
     };
     const host = document.createElement('div');
     const toolsHost = document.createElement('div');

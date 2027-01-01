@@ -28,6 +28,7 @@ export type ZoomMode = (typeof ZOOMS)[number];
 
 /** Bounds for interactive drag resizing of the canvas viewport. */
 export const VIEWPORT_BOUNDS: readonly [number, number] = [360, 1920];
+export const VIEWPORT_HEIGHT_BOUNDS: readonly [number, number] = [240, 1440];
 
 /** `auto`: both side panes stay open on desktop in Studio because the middle canvas auto-scales smoothly to fit. */
 export const PANES = ['auto', 'open', 'closed', 'pages', 'inspector'] as const;
@@ -50,6 +51,8 @@ export interface View {
   readonly frame: FrameName;
   /** Optional custom viewport width in px set by dragging the canvas resize handle. */
   readonly width: number | null;
+  /** Optional custom viewport height in px set by dragging the bottom or corner resize handle. */
+  readonly height: number | null;
   /** Whether a wider viewport auto-scales to fit the middle canvas (`fit`) or renders at `100`% (1:1). */
   readonly zoom: ZoomMode;
   readonly tweaks: Tweaks;
@@ -85,6 +88,9 @@ function optionalInt(raw: string | null, [min, max]: readonly [number, number]):
 
 /** Logical viewport width in pixels for the active view, or null when set to fluid `fit` with no custom width. */
 export const viewportWidth = (view: Pick<View, 'frame' | 'width'>): number | null => view.width ?? FRAMES[view.frame].width;
+
+/** Custom viewport height in pixels for the active view, or null when height is automatic. */
+export const viewportHeight = (view: Pick<View, 'height'>): number | null => view.height;
 
 /** Which side panes are open. Studio keeps all 3 columns open on desktop (>= 1180px) because the middle canvas scales smoothly to fit. */
 export function panesOpen(view: Pick<View, 'layout' | 'panes' | 'frame'>, _wants: number | undefined, screen: number): Panes {
@@ -124,6 +130,7 @@ export function parseView(pathname: string, search: string, base: string, known:
     mode: mode === 'dark' || mode === 'light' ? mode : known.mode,
     frame: has(FRAMES, frame) ? (frame as FrameName) : DEFAULT_FRAME,
     width: optionalInt(query.get('w'), VIEWPORT_BOUNDS),
+    height: optionalInt(query.get('h'), VIEWPORT_HEIGHT_BOUNDS),
     zoom: zoom === '100' ? '100' : 'fit',
     tweaks: {
       accent: isHex(accent) ? accent.toLowerCase() : NO_TWEAKS.accent,
@@ -149,6 +156,7 @@ export function formatView(view: View, base: string): string {
     density: densityName(tweaks.space) ?? String(tweaks.space),
   });
   if (view.width !== null) query.set('w', String(view.width));
+  if (view.height !== null) query.set('h', String(view.height));
   if (view.zoom !== 'fit') query.set('zoom', view.zoom);
   if (view.panes !== 'auto') query.set('panes', view.panes);
   if (tweaks.accent) query.set('accent', tweaks.accent.slice(1));
