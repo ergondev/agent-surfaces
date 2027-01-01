@@ -434,6 +434,9 @@ describe('disk-planner DOM component', () => {
       });
     };
 
+    const bar = handle.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    mockRect(bar, 0, 10, 500, 78);
+
     // Mock target gap on node-02 d3 (trailing gap after p-small-gap-blocker)
     const targetGap = handle.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d3"]')!;
     mockRect(targetGap, 200, 300, 500, 368);
@@ -445,7 +448,7 @@ describe('disk-planner DOM component', () => {
     dataPart.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 10, button: 0, clientX: 200, clientY: 40, bubbles: true }));
     window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 10, clientX: 260, clientY: 330 }));
 
-    // Highlighted gaps and floating drag ghost are shown during drag
+    // Highlighted gaps and floating drag ghost are shown during off-disk drag
     expect(handle.element.querySelectorAll('.as-dp-drop-valid').length).toBeGreaterThanOrEqual(1);
     expect(handle.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!.hidden).toBe(false);
 
@@ -455,6 +458,8 @@ describe('disk-planner DOM component', () => {
     expect(handle.getState().operations[0]!.type).toBe('migrate_node');
 
     // Now move p-root within d1 into trailing gap
+    const d1Bar = handle.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    mockRect(d1Bar, 0, 10, 500, 78);
     const d1Gaps = handle.element.querySelectorAll<HTMLElement>('.as-dp-gap[data-disk-id="d1"]');
     const trailingGap = d1Gaps[d1Gaps.length - 1]!;
     mockRect(trailingGap, 150, 10, 490, 78);
@@ -515,8 +520,9 @@ describe('disk-planner DOM component', () => {
     handle.destroy();
   });
 
-  it('disables mutations in readOnly mode', () => {
-    const handle = renderDiskPartitionPlanner(makeFixture(), { readOnly: true });
+  it('omits mutating buttons completely in readOnly mode', () => {
+    const onApply = vi.fn().mockResolvedValue(undefined);
+    const handle = renderDiskPartitionPlanner(makeFixture(), { readOnly: true, onApply });
     document.body.appendChild(handle.element);
 
     const res = handle.resizePartition({
@@ -527,6 +533,16 @@ describe('disk-planner DOM component', () => {
     expect(res.ok).toBe(false);
     expect(res.validation.code).toBe('read_only');
     expect(handle.element.querySelectorAll('.as-dp-handle')).toHaveLength(0);
+
+    // Mutating buttons must NOT be rendered (not even disabled)
+    expect(handle.element.querySelector('[data-dp-action="undo"]')).toBeNull();
+    expect(handle.element.querySelector('[data-dp-action="redo"]')).toBeNull();
+    expect(handle.element.querySelector('[data-dp-action="reset"]')).toBeNull();
+    expect(handle.element.querySelector('[data-dp-action="apply"]')).toBeNull();
+    // Read-only button remains available and enabled
+    const copyBtn = handle.element.querySelector<HTMLButtonElement>('[data-dp-action="copy"]');
+    expect(copyBtn).not.toBeNull();
+    expect(copyBtn!.disabled).toBe(false);
 
     handle.destroy();
   });
@@ -735,6 +751,137 @@ describe('disk-planner DOM component', () => {
     window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 21, clientX: 200, clientY: 150 }));
     expect(h.element.querySelectorAll('.as-dp-gap-footprint')).toHaveLength(0);
     expect(h.getState().operations).toHaveLength(1);
+
+    h.destroy();
+  });
+
+  it('uses in-drive slide-drag on same drive and activates cross-drive targets only when dragged off-drive', () => {
+    const snap = makeFixture();
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const mockRect = (el: HTMLElement | null, left: number, top: number, right: number, bottom: number) => {
+      if (!el) return;
+      Object.defineProperty(el, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }),
+      });
+    };
+
+    const d1Bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    const d2Gap = h.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d2"]')!;
+    const d3Gap = h.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d3"]')!;
+    const d1Gaps = h.element.querySelectorAll<HTMLElement>('.as-dp-gap[data-disk-id="d1"]');
+    const d1AdjGap = d1Gaps[0]!;
+    mockRect(d1Bar, 0, 10, 500, 78);
+    mockRect(d1AdjGap, 102, 10, 150, 78);
+    mockRect(d2Gap, 100, 140, 500, 208);
+    mockRect(d3Gap, 100, 280, 300, 348);
+
+    const rootPart = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-root"]')!;
+    rootPart.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 91, button: 0, clientX: 50, clientY: 40, bubbles: true }));
+
+    // Move horizontally within the current drive track (+20px, Y stays inside bar +/- 12px)
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 91, clientX: 70, clientY: 48 }));
+    expect(rootPart.classList.contains('is-sliding')).toBe(true);
+    expect(rootPart.style.transform).toContain('translateX(');
+    expect(h.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!.hidden).toBe(true);
+    // Other drives must NOT be highlighted while staying on the same drive track
+    expect(d2Gap.classList.contains('as-dp-drop-valid')).toBe(false);
+    expect(d2Gap.classList.contains('as-dp-drop-invalid')).toBe(false);
+    expect(d3Gap.classList.contains('as-dp-drop-valid')).toBe(false);
+    expect(d3Gap.classList.contains('as-dp-drop-invalid')).toBe(false);
+
+    // Drag off the drive vertically (Y > bar.bottom + 12px) -> cross-drive targets activate
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 91, clientX: 200, clientY: 170 }));
+    expect(rootPart.classList.contains('is-sliding')).toBe(false);
+    expect(rootPart.style.transform).toBe('');
+    expect(h.element.querySelector<HTMLElement>('.as-dp-drag-ghost')!.hidden).toBe(false);
+    expect(d2Gap.classList.contains('as-dp-drop-valid')).toBe(true);
+    expect(d3Gap.classList.contains('as-dp-drop-invalid')).toBe(true);
+
+    // Escape cancels cleanly without mutating state
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(h.getState().operations).toHaveLength(0);
+    expect(rootPart.classList.contains('is-sliding')).toBe(false);
+    expect(rootPart.classList.contains('is-dragging')).toBe(false);
+    expect(d2Gap.classList.contains('as-dp-drop-valid')).toBe(false);
+
+    // Slide-drag and release inside same drive commits a same-disk move
+    const rootPart2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-root"]')!;
+    const d1Bar2 = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    mockRect(d1Bar2, 0, 10, 500, 78);
+    rootPart2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 92, button: 0, clientX: 50, clientY: 40, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 92, clientX: 80, clientY: 42 }));
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 92, clientX: 80, clientY: 42 }));
+    expect(h.getState().operations).toHaveLength(1);
+    expect(h.getState().operations[0]!.type).toBe('move');
+
+    h.destroy();
+  });
+
+  it('renders clean "<free> / <total> free" drive capacity label without "alloc"', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    const caps = Array.from(h.element.querySelectorAll<HTMLElement>('.as-dp-disk-cap')).map((el) => el.textContent?.trim());
+    expect(caps).toEqual([
+      '278 GiB / 500 GiB free',
+      '800 GiB / 1000 GiB free',
+      '50.0 GiB / 500 GiB free',
+    ]);
+    for (const cap of caps) {
+      expect(cap).not.toContain('alloc');
+    }
+
+    h.destroy();
+  });
+
+  it('renders pending operations collapsed by default in neutral disclosure with no top border, and hides when 0', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    // With 0 pending operations, disclosure is hidden completely
+    expect(h.element.querySelector('.as-dp-pending-toggle')).toBeNull();
+    expect(h.element.querySelector('.as-dp-pending-fold')).toBeNull();
+
+    // Perform 1 resize operation -> disclosure appears collapsed by default
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    const toggle = h.element.querySelector<HTMLButtonElement>('.as-dp-pending-toggle')!;
+    const fold = h.element.querySelector<HTMLElement>('.as-dp-pending-fold')!;
+    expect(toggle).not.toBeNull();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(toggle.textContent).toContain('1 pending operation');
+    expect(fold.dataset['asOpen']).toBe('false');
+    expect(fold.hidden).toBe(true);
+
+    // Clicking expands to show operation lines
+    toggle.click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(fold.dataset['asOpen']).toBe('true');
+    expect(fold.hidden).toBe(false);
+    expect(fold.querySelectorAll('.as-dp-op-row')).toHaveLength(1);
+
+    // Clicking again collapses
+    toggle.click();
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    expect(fold.hidden).toBe(true);
+
+    // CSS invariants: per-drive card, neutral collapsed disclosure, no top border on footer
+    const css = readFileSync(resolve(repoRoot, 'src/web/primitives.css'), 'utf8');
+    const dpStart = css.indexOf('/* ---------------------------------------------------------------- disk & partition planner */');
+    const dpEnd = css.indexOf('/* ---------------------------------------------------------------- less motion */');
+    const section = css.slice(dpStart, dpEnd);
+    const diskRule = section.slice(section.indexOf('.as-dp-disk {'), section.indexOf('.as-dp-disk-meta {'));
+    expect(diskRule).toContain('background: var(--as-bg-elevated)');
+    expect(diskRule).toContain('border: 1px solid var(--as-border-hairline)');
+    expect(diskRule).toContain('border-radius: var(--as-radius-md)');
+    const footerRule = section.slice(section.indexOf('.as-dp-footer {'), section.indexOf('.as-dp-footer-bar {'));
+    expect(footerRule).toContain('border-top: 0');
+    const toggleRule = section.slice(section.indexOf('.as-dp-pending-toggle {'), section.indexOf('.as-dp-pending-toggle:hover {'));
+    expect(toggleRule).toContain('color: var(--as-text-muted)');
+    expect(toggleRule).not.toContain('var(--as-accent)');
+    expect(section).not.toContain('.as-dp-pending-label:not([data-count="0"])');
 
     h.destroy();
   });
@@ -1609,9 +1756,13 @@ describe('disk-planner PR #38 regression tests', () => {
     expect(passedPlan.nonDestructive).toBe(true);
     expect(getApplyBtn().textContent).toContain('Applied');
 
-    // Apply is disabled in readOnly mode even if operations exist
+    // Apply is omitted completely in readOnly mode (not just disabled)
     const ro = renderDiskPartitionPlanner(makeFixture(), { readOnly: true, onApply });
-    expect(ro.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!.disabled).toBe(true);
+    expect(ro.element.querySelector('[data-dp-action="apply"]')).toBeNull();
+    expect(ro.element.querySelector('[data-dp-action="undo"]')).toBeNull();
+    expect(ro.element.querySelector('[data-dp-action="redo"]')).toBeNull();
+    expect(ro.element.querySelector('[data-dp-action="reset"]')).toBeNull();
+    expect(ro.element.querySelector('[data-dp-action="copy"]')).not.toBeNull();
     ro.destroy();
 
     h.destroy();
@@ -1955,5 +2106,276 @@ describe('disk-planner PR #38 regression tests', () => {
     const applyBtn2After = h2.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
     expect(applyBtn2After.textContent).not.toContain('Apply failed');
     h2.destroy();
+  });
+});
+
+describe('disk-planner PR #47 review fixes', () => {
+  const mockRect = (el: HTMLElement | null, left: number, top: number, right: number, bottom: number) => {
+    if (!el) return;
+    Object.defineProperty(el, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }),
+    });
+  };
+
+  function makeNonAdjacentFixture(): DiskLayoutSnapshot {
+    // 500 GiB drive: [free 100][P1 100][P2 100][free 200]
+    return {
+      nodes: [
+        {
+          id: 'n1',
+          name: 'node-1',
+          disks: [
+            {
+              id: 'd1',
+              device: '/dev/d1',
+              model: 'Test Disk',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 500 * GIB,
+              partitions: [
+                { id: 'p1', label: 'P1', fsType: 'ext4', startBytes: 100 * GIB, sizeBytes: 100 * GIB, usedBytes: 10 * GIB },
+                { id: 'p2', label: 'P2', fsType: 'ext4', startBytes: 200 * GIB, sizeBytes: 100 * GIB, usedBytes: 10 * GIB },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+  }
+
+  it('uses move + footprint preview (not slide) when dragging onto a non-adjacent valid gap on the same drive', () => {
+    const h = renderDiskPartitionPlanner(makeNonAdjacentFixture());
+    document.body.replaceChildren(h.element);
+
+    const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    const p2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p2"]')!;
+    const gaps = h.element.querySelectorAll<HTMLElement>('.as-dp-gap[data-disk-id="d1"]');
+    const firstGap = gaps[0]!; // [0, 100 GiB]
+    const lastGap = gaps[1]!; // [300 GiB, 500 GiB]
+    mockRect(bar, 0, 10, 500, 78);
+    mockRect(firstGap, 0, 10, 100, 78);
+    mockRect(lastGap, 300, 10, 500, 78);
+
+    const origElementFromPoint = (document as { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint;
+    (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = (x, y) => {
+      if (y >= 10 && y <= 78 && x >= 0 && x <= 100) return firstGap;
+      if (y >= 10 && y <= 78 && x >= 300 && x <= 500) return lastGap;
+      return bar;
+    };
+
+    try {
+      p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 201, button: 0, clientX: 250, clientY: 40, bubbles: true }));
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 201, clientX: 40, clientY: 40 }));
+
+      // Must enter move+footprint mode on the non-adjacent gap, not slide mode.
+      expect(p2.classList.contains('is-sliding')).toBe(false);
+      expect(p2.style.transform).toBe('');
+      expect(firstGap.classList.contains('is-drop-hover')).toBe(true);
+      expect(firstGap.querySelector('.as-dp-gap-footprint')).not.toBeNull();
+      expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('Move P2 within /dev/d1');
+
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 201, clientX: 40, clientY: 40 }));
+      expect(h.getState().operations).toHaveLength(1);
+      expect(h.getState().operations[0]!.type).toBe('move');
+      const movedP2 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p2')!;
+      expect(movedP2.startBytes).toBe(0);
+    } finally {
+      if (origElementFromPoint) {
+        (document as { elementFromPoint: typeof origElementFromPoint }).elementFromPoint = origElementFromPoint;
+      } else {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      h.destroy();
+    }
+  });
+
+  it('commits nothing on release when an in-drive slide is clamped at its original start position', () => {
+    const h = renderDiskPartitionPlanner(makeNonAdjacentFixture());
+    document.body.replaceChildren(h.element);
+
+    const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    const p2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p2"]')!;
+    const gaps = h.element.querySelectorAll<HTMLElement>('.as-dp-gap[data-disk-id="d1"]');
+    const firstGap = gaps[0]!; // [0, 100 GiB]
+    mockRect(bar, 0, 10, 500, 78);
+    mockRect(firstGap, 0, 10, 100, 78);
+
+    const origElementFromPoint = (document as { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint;
+    (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = () => bar;
+
+    try {
+      // Drag P2 left over P1 (clamped at 200 GiB because P1 is immediately adjacent on the left)
+      p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 202, button: 0, clientX: 250, clientY: 40, bubbles: true }));
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 202, clientX: 150, clientY: 40 }));
+      expect(p2.classList.contains('is-sliding')).toBe(true);
+      expect(p2.style.transform).toBe('translateX(0.0px)');
+      expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('Slide P2 within /dev/d1 (200 GiB)');
+
+      // Even if pointerup happens over firstGap without a hover transition, clamped slide must commit nothing.
+      (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = () => firstGap;
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 202, clientX: 50, clientY: 40 }));
+      expect(h.getState().operations).toHaveLength(0);
+      const stayedP2 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p2')!;
+      expect(stayedP2.startBytes).toBe(200 * GIB);
+    } finally {
+      if (origElementFromPoint) {
+        (document as { elementFromPoint: typeof origElementFromPoint }).elementFromPoint = origElementFromPoint;
+      } else {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      h.destroy();
+    }
+  });
+
+  it('slides in the matching logical direction in RTL mode', () => {
+    const h = renderDiskPartitionPlanner(makeNonAdjacentFixture());
+    h.element.setAttribute('dir', 'rtl');
+    h.element.style.direction = 'rtl';
+    document.body.replaceChildren(h.element);
+
+    const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    const p2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p2"]')!;
+    mockRect(bar, 0, 10, 500, 78);
+
+    const origElementFromPoint = (document as { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint;
+    (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = () => bar;
+
+    try {
+      // In RTL, logical start grows to the LEFT: dragging left (-50px) increases startBytes from 200 GiB to 250 GiB.
+      p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 203, button: 0, clientX: 250, clientY: 40, bubbles: true }));
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 203, clientX: 200, clientY: 40 }));
+      expect(p2.classList.contains('is-sliding')).toBe(true);
+      expect(p2.style.transform).toBe('translateX(-50.0px)');
+      expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('250 GiB');
+
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 203, clientX: 200, clientY: 40 }));
+      expect(h.getState().operations).toHaveLength(1);
+      const movedP2 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p2')!;
+      expect(movedP2.startBytes).toBe(250 * GIB);
+    } finally {
+      if (origElementFromPoint) {
+        (document as { elementFromPoint: typeof origElementFromPoint }).elementFromPoint = origElementFromPoint;
+      } else {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      h.destroy();
+    }
+  });
+
+  it('does not invert slide direction for an LTR planner nested inside an RTL ancestor', () => {
+    const h = renderDiskPartitionPlanner(makeNonAdjacentFixture());
+    const rtlAncestor = document.createElement('div');
+    rtlAncestor.setAttribute('dir', 'rtl');
+    rtlAncestor.style.direction = 'rtl';
+    h.element.setAttribute('dir', 'ltr');
+    h.element.style.direction = 'ltr';
+    rtlAncestor.appendChild(h.element);
+    document.body.replaceChildren(rtlAncestor);
+
+    const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    const p2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p2"]')!;
+    mockRect(bar, 0, 10, 500, 78);
+
+    const origElementFromPoint = (document as { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint;
+    (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = () => bar;
+
+    try {
+      // Computed direction is LTR despite the RTL ancestor: dragging right (+50px) increases startBytes from 200 GiB to 250 GiB.
+      p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 204, button: 0, clientX: 250, clientY: 40, bubbles: true }));
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 204, clientX: 300, clientY: 40 }));
+      expect(p2.classList.contains('is-sliding')).toBe(true);
+      expect(p2.style.transform).toBe('translateX(50.0px)');
+      expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('250 GiB');
+
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 204, clientX: 300, clientY: 40 }));
+      expect(h.getState().operations).toHaveLength(1);
+      const movedP2 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p2')!;
+      expect(movedP2.startBytes).toBe(250 * GIB);
+    } finally {
+      if (origElementFromPoint) {
+        (document as { elementFromPoint: typeof origElementFromPoint }).elementFromPoint = origElementFromPoint;
+      } else {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      h.destroy();
+    }
+  });
+
+  it('assigns unique pending-ops panel IDs matching aria-controls across multiple planners', () => {
+    const h1 = renderDiskPartitionPlanner(makeFixture());
+    const h2 = renderDiskPartitionPlanner(makeFixture());
+    const wrap = document.createElement('div');
+    wrap.append(h1.element, h2.element);
+    document.body.replaceChildren(wrap);
+
+    h1.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    h2.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+
+    const toggle1 = h1.element.querySelector<HTMLButtonElement>('.as-dp-pending-toggle')!;
+    const panel1 = h1.element.querySelector<HTMLElement>('.as-dp-pending-fold')!;
+    const toggle2 = h2.element.querySelector<HTMLButtonElement>('.as-dp-pending-toggle')!;
+    const panel2 = h2.element.querySelector<HTMLElement>('.as-dp-pending-fold')!;
+
+    expect(panel1.id).not.toBe('');
+    expect(panel2.id).not.toBe('');
+    expect(panel1.id).not.toBe(panel2.id);
+    expect(toggle1.getAttribute('aria-controls')).toBe(panel1.id);
+    expect(toggle2.getAttribute('aria-controls')).toBe(panel2.id);
+
+    h1.destroy();
+    h2.destroy();
+  });
+
+  it('keeps keyboard focus inside the planner when switching to readOnly or removing the last pending op', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    // 1. Focus Undo button, switch to readOnly -> focus moves to Copy JSON button (not body)
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    const undoBtn = h.element.querySelector<HTMLButtonElement>('[data-dp-action="undo"]')!;
+    undoBtn.focus();
+    expect(document.activeElement).toBe(undoBtn);
+
+    h.update(undefined, { readOnly: true });
+    const copyBtn = h.element.querySelector<HTMLButtonElement>('[data-dp-action="copy"]')!;
+    expect(document.activeElement).toBe(copyBtn);
+
+    // 2. Focus pending-ops disclosure toggle, undo last op -> focus moves to a focusable control (not body)
+    h.update(undefined, { readOnly: false });
+    const toggle = h.element.querySelector<HTMLButtonElement>('.as-dp-pending-toggle')!;
+    toggle.focus();
+    expect(document.activeElement).toBe(toggle);
+
+    h.undo();
+    expect(h.element.querySelector('.as-dp-pending-toggle')).toBeNull();
+    expect(document.activeElement).not.toBe(document.body);
+    expect(h.element.contains(document.activeElement)).toBe(true);
+    expect(document.activeElement?.getAttribute('data-dp-action')).toBe('copy');
+
+    h.destroy();
+  });
+
+  it('wraps capacity label byte values in <bdi> elements for RTL legibility', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    const firstCap = h.element.querySelector<HTMLElement>('.as-dp-disk-cap')!;
+    const bdis = Array.from(firstCap.querySelectorAll('bdi')).map((b) => b.textContent);
+    expect(bdis).toEqual(['278 GiB', '500 GiB']);
+    expect(firstCap.textContent?.trim()).toBe('278 GiB / 500 GiB free');
+
+    h.destroy();
+  });
+
+  it('reduces drive card padding at narrow viewports and prevents gap titles from wrapping letter-by-letter', () => {
+    const css = readFileSync(resolve(repoRoot, 'src/web/primitives.css'), 'utf8');
+    expect(css).toMatch(/@media\s*\(max-width:\s*480px\)\s*\{[\s\S]*?\.as-dp-disk\s*\{[\s\S]*?padding:\s*var\(--as-space-2\)/);
+    const titleStart = css.indexOf('.as-dp-gap-title {');
+    const titleEnd = css.indexOf('}', titleStart);
+    const titleRule = css.slice(titleStart, titleEnd);
+    expect(titleRule).toContain('white-space: nowrap');
+    expect(titleRule).toContain('overflow: hidden');
+    expect(titleRule).toContain('text-overflow: ellipsis');
   });
 });

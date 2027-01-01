@@ -4982,7 +4982,7 @@
 .as-dp-disks {
   display: flex;
   flex-direction: column;
-  gap: var(--as-space-4);
+  gap: var(--as-space-3);
   min-width: 0;
   background: transparent;
 }
@@ -4990,11 +4990,19 @@
 .as-dp-disk {
   display: flex;
   flex-direction: column;
-  gap: var(--as-space-1);
-  background: transparent;
-  border: 0;
-  padding: 0;
+  gap: var(--as-space-2);
+  background: var(--as-bg-elevated);
+  border: 1px solid var(--as-border-hairline);
+  border-radius: var(--as-radius-md);
+  padding: var(--as-space-3) var(--as-space-4);
   min-width: 0;
+  overflow-x: clip;
+}
+
+@media (max-width: 480px) {
+  .as-dp-disk {
+    padding: var(--as-space-2) var(--as-space-2);
+  }
 }
 
 .as-dp-disk-meta {
@@ -5221,6 +5229,14 @@
   cursor: grabbing;
 }
 
+.as-dp-part.is-sliding {
+  z-index: 5;
+  cursor: grabbing;
+  border-color: var(--as-accent);
+  box-shadow: 0 2px 10px color-mix(in srgb, var(--as-text-primary) 16%, transparent);
+  transition: none;
+}
+
 .as-dp-part.is-resizing {
   z-index: 4;
   border-color: var(--as-accent);
@@ -5431,6 +5447,10 @@
   font-size: 11px;
   font-weight: var(--as-font-weight-medium);
   color: var(--as-text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .as-dp-gap.as-dp-drop-valid.is-drop-hover .as-dp-gap-title {
@@ -5513,8 +5533,8 @@
   display: flex;
   flex-direction: column;
   gap: var(--as-space-2);
-  padding-top: var(--as-space-3);
-  border-top: 1px dotted var(--as-border-strong);
+  padding-top: var(--as-space-1);
+  border-top: 0;
   background: transparent;
   min-width: 0;
   overflow-x: clip;
@@ -5529,15 +5549,72 @@
   min-width: 0;
 }
 
-.as-dp-pending-label {
+.as-dp-footer-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.as-dp-pending-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--as-space-1);
+  padding: var(--as-space-1) 0;
+  border: 0;
+  border-radius: var(--as-radius-xs);
+  background: transparent;
+  color: var(--as-text-muted);
+  font-family: inherit;
   font-size: var(--as-font-size-xs);
-  font-variant-numeric: tabular-nums;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: color var(--as-motion-fast) var(--as-ease-standard);
+}
+
+.as-dp-pending-toggle:hover {
   color: var(--as-text-secondary);
 }
 
-.as-dp-pending-label:not([data-count="0"]) {
-  color: var(--as-accent);
-  font-weight: var(--as-font-weight-medium);
+.as-dp-pending-toggle:focus-visible {
+  outline: var(--as-focus-width) solid var(--as-border-focus);
+  outline-offset: var(--as-focus-distance);
+}
+
+.as-dp-pending-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: currentColor;
+  transition: transform var(--as-motion-fast) var(--as-ease-standard);
+}
+
+.as-dp-pending-chevron svg {
+  width: 12px;
+  height: 12px;
+}
+
+.as-dp-pending-toggle[aria-expanded="true"] .as-dp-pending-chevron {
+  transform: rotate(90deg);
+}
+
+.as-dp-pending-toggle:dir(rtl) .as-dp-pending-chevron {
+  transform: rotate(180deg);
+}
+
+.as-dp-pending-toggle:dir(rtl)[aria-expanded="true"] .as-dp-pending-chevron {
+  transform: rotate(90deg);
+}
+
+.as-dp-pending-label {
+  font-size: var(--as-font-size-xs);
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+}
+
+.as-dp-pending-body {
+  padding-top: var(--as-space-1);
 }
 
 .as-dp-actions {
@@ -5626,9 +5703,9 @@
   gap: var(--as-space-1);
   max-height: 220px;
   overflow-y: auto;
-  background: var(--as-bg-subtle);
-  border: 1px solid var(--as-border-hairline);
-  border-radius: var(--as-radius-md);
+  background: transparent;
+  border: 0;
+  border-radius: var(--as-radius-sm);
 }
 
 .as-dp-op-row {
@@ -5724,11 +5801,10 @@
 
 @media (forced-colors: active) {
   .as-dp[data-surface="card"],
-  .as-dp-op-list,
+  .as-dp-disk,
   .as-dp-part,
   .as-dp-gap,
   .as-dp-node,
-  .as-dp-footer,
   .as-dp-op-row,
   .as-dp-btn,
   .as-dp-drag-ghost,
@@ -5775,7 +5851,7 @@
   @media (prefers-reduced-motion: reduce) {
     :is(.as-fold, .as-fold-body, .as-live-mark, .as-live-rays, .as-live-shape, .as-shimmer, .as-roll, .as-roll-text,
       .as-press, .as-active-arc, .as-button, .as-progress-fill, .as-progress-failed),
-    :is(.as-rt-row, .as-rt-swap > *, .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg, .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-sb-lead-icon, .as-sb-lead-chevron),
+    :is(.as-rt-row, .as-rt-swap > *, .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg, .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-dp-pending-toggle, .as-dp-pending-chevron, .as-sb-lead-icon, .as-sb-lead-chevron),
     .as-rt-action::before,
     .as-button[aria-busy="true"]::before {
       animation: none !important;
@@ -5796,7 +5872,7 @@
   :is(.as-fold, .as-fold-body, .as-live-mark, .as-live-rays, .as-live-shape, .as-shimmer, .as-roll, .as-roll-text, .as-press,
     .as-active-arc, .as-button, .as-progress-fill, .as-progress-failed, .as-rt-row, .as-rt-swap > *,
     .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg,
-    .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-sb-lead-icon, .as-sb-lead-chevron):is([data-as-motion="reduced"], [data-as-motion="reduced"] *),
+    .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-dp-pending-toggle, .as-dp-pending-chevron, .as-sb-lead-icon, .as-sb-lead-chevron):is([data-as-motion="reduced"], [data-as-motion="reduced"] *),
   .as-rt-action:is([data-as-motion="reduced"], [data-as-motion="reduced"] *)::before,
   .as-button[aria-busy="true"]:is([data-as-motion="reduced"], [data-as-motion="reduced"] *)::before {
     animation: none !important;
