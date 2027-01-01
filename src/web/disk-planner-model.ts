@@ -106,6 +106,7 @@ export interface DiskPlanOperation {
 export type DiskPlanValidationCode =
   | 'ok'
   | 'read_only'
+  | 'applying'
   | 'not_found'
   | 'locked'
   | 'below_used'

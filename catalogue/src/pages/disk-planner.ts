@@ -279,6 +279,7 @@ export function diskPlannerPage(): Page {
   let lastShowUsed = true;
   let lastAllowCross = true;
   let lastReadOnly = false;
+  let latestCtx: Ctx | null = null;
 
   const getPreset = (ctx: Ctx): string => {
     const raw = ctx.view.props['preset'];
@@ -344,10 +345,9 @@ export function diskPlannerPage(): Page {
       return h(
         'section',
         {
-          class: 'thread',
+          class: 'thread dp-feed',
           'data-own': 'disk-planner-feed',
           'data-k': 'disk-planner-feed',
-          style: 'width: 100%; min-width: 0; height: auto; min-height: 0; overflow: visible;',
         },
         h(
           'header',
@@ -357,10 +357,10 @@ export function diskPlannerPage(): Page {
         ),
         h(
           'div',
-          { class: 'thread-scroll', style: 'overflow: visible;' },
+          { class: 'thread-scroll dp-feed-scroll' },
           h(
             'ol',
-            { class: 'thread-rows', style: 'list-style: none; margin: 0; padding: var(--as-space-5) var(--as-space-4);' },
+            { class: 'thread-rows dp-feed-rows' },
             h(
               'li',
               { class: 'msg', 'data-state': 'committed' },
@@ -376,7 +376,7 @@ export function diskPlannerPage(): Page {
               { class: 'reply' },
               h(
                 'p',
-                { style: 'margin: 0; color: var(--as-text-primary); line-height: var(--as-line-height-normal);' },
+                { class: 'dp-feed-reply' },
                 'Here is the current storage snapshot across the selected nodes. Drag any unlocked partition edge to resize (clamped at used space) or drag a partition body onto an unallocated gap to move it. When you are ready, click Apply to commit the planned layout or Copy JSON to inspect the diff.',
               ),
             ),
@@ -384,9 +384,9 @@ export function diskPlannerPage(): Page {
               'li',
               { class: 'part', 'data-wide': '' },
               h('div', {
+                class: 'dp-feed-mount',
                 'data-own': 'disk-planner-mount',
                 'data-k': 'disk-planner-mount',
-                style: 'width: 100%; min-width: 0;',
               }),
             ),
             h(
@@ -395,9 +395,9 @@ export function diskPlannerPage(): Page {
               h(
                 'p',
                 {
+                  class: 'dp-feed-status',
                   'data-own': 'disk-planner-apply-status',
                   'data-k': 'disk-planner-apply-status',
-                  style: 'margin: 0; color: var(--as-text-muted); font-size: var(--as-font-size-xs);',
                 },
                 lastAppliedSummary || `${lastOpCount} pending ${lastOpCount === 1 ? 'operation' : 'operations'}`,
               ),
@@ -411,6 +411,7 @@ export function diskPlannerPage(): Page {
         ? stage
         : stage.querySelector<HTMLElement>('[data-own="disk-planner-mount"]');
       if (!mount) return;
+      latestCtx = next;
       statusEl = stage.querySelector<HTMLElement>('[data-own="disk-planner-apply-status"]');
       const presetKey = getPreset(next);
       const surfaceMode = getSurface(next);
@@ -420,17 +421,12 @@ export function diskPlannerPage(): Page {
       const snapshot = PRESETS[presetKey] ?? PRESETS['cluster']!;
 
       const handleApply = (plan: DiskPlanExport): void => {
-        const committed = handle?.getState().currentSnapshot ?? snapshot;
         lastOpCount = 0;
         lastAppliedSummary = `Applied ${plan.operationCount} ${plan.operationCount === 1 ? 'operation' : 'operations'} to the planned layout.`;
         updateStatusText();
-        handle?.update(committed, {
-          surface: surfaceMode,
-          showUsedOverlay: showUsed,
-          allowCrossNode: allowCross,
-          readOnly,
-        });
-        syncThemeAttributes(mount, handle!.element, next);
+        if (handle && latestCtx) {
+          syncThemeAttributes(mount, handle.element, latestCtx);
+        }
       };
 
       if (!handle || mount !== mountedEl) {
@@ -457,7 +453,7 @@ export function diskPlannerPage(): Page {
             updateStatusText();
           },
           onExportPlan: (plan) => {
-            next.copy(JSON.stringify(plan, null, 2), 'disk plan JSON');
+            (latestCtx ?? next).copy(JSON.stringify(plan, null, 2), 'disk plan JSON');
           },
           onApply: handleApply,
         });
@@ -485,14 +481,22 @@ export function diskPlannerPage(): Page {
         lastReadOnly = readOnly;
         if (snapshotChanged) {
           lastAppliedSummary = '';
+          handle.update(snapshot, {
+            surface: surfaceMode,
+            showUsedOverlay: showUsed,
+            allowCrossNode: allowCross,
+            readOnly,
+            onApply: handleApply,
+          });
+        } else {
+          handle.update(undefined, {
+            surface: surfaceMode,
+            showUsedOverlay: showUsed,
+            allowCrossNode: allowCross,
+            readOnly,
+            onApply: handleApply,
+          });
         }
-        handle.update(snapshotChanged ? snapshot : handle.getState().currentSnapshot, {
-          surface: surfaceMode,
-          showUsedOverlay: showUsed,
-          allowCrossNode: allowCross,
-          readOnly,
-          onApply: handleApply,
-        });
         syncThemeAttributes(mount, handle.element, next);
         updateStatusText();
       } else {
@@ -513,6 +517,7 @@ export function diskPlannerPage(): Page {
       handle = null;
       mountedEl = null;
       statusEl = null;
+      latestCtx = null;
     },
   };
 }

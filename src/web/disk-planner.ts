@@ -106,7 +106,7 @@ export interface DiskPlannerOptions {
 
 export interface DiskPlannerHandle {
   readonly element: HTMLElement;
-  update(snapshot: DiskLayoutSnapshot, nextOptions?: Partial<DiskPlannerOptions>): void;
+  update(snapshot?: DiskLayoutSnapshot, nextOptions?: Partial<DiskPlannerOptions>): void;
   getState(): DiskPlannerState;
   resizePartition(request: ResizeRequest): OperationResult;
   movePartition(request: MoveRequest): OperationResult;
@@ -252,6 +252,7 @@ export function renderDiskPartitionPlanner(
   let applyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let applyFeedbackText = '';
   let isApplying = false;
+  let applyEpoch = 0;
   let activeDragCleanup: (() => void) | null = null;
   let activeDragPointerId: number | null = null;
   let suppressNextClick = false;
@@ -311,8 +312,10 @@ export function renderDiskPartitionPlanner(
         `[data-dp-action="${cssEscape(key.action)}"]`,
       );
       if (target && (target as HTMLButtonElement).disabled) {
-        // When a button becomes disabled after acting (e.g. Undo exhausted), fall back cleanly.
-        const fallbacks = ['redo', 'undo', 'reset', 'apply', 'copy'];
+        // When a button becomes disabled after acting (e.g. Undo exhausted or Apply committed), fall back cleanly.
+        const fallbacks = key.action === 'apply'
+          ? ['copy', 'reset', 'undo', 'redo']
+          : ['redo', 'undo', 'reset', 'copy', 'apply'];
         target = null;
         for (const name of fallbacks) {
           const candidate = root.querySelector<HTMLButtonElement>(
@@ -322,6 +325,9 @@ export function renderDiskPartitionPlanner(
             target = candidate;
             break;
           }
+        }
+        if (!target) {
+          target = root.querySelector<HTMLElement>('.as-dp-pending-label') ?? root;
         }
       }
     }
@@ -404,12 +410,25 @@ export function renderDiskPartitionPlanner(
     emitChange();
   }
 
+  function isInteractionLocked(): boolean {
+    return readOnly || isApplying;
+  }
+
   function resizePartition(request: ResizeRequest): OperationResult {
     if (readOnly) {
       const validation: DiskPlanValidation = {
         ok: false,
         code: 'read_only',
         reason: 'Planner is in read-only mode.',
+      };
+      reject(validation);
+      return { ok: false, snapshot: currentSnapshot, validation };
+    }
+    if (isApplying) {
+      const validation: DiskPlanValidation = {
+        ok: false,
+        code: 'applying',
+        reason: 'Cannot edit while apply is in progress.',
       };
       reject(validation);
       return { ok: false, snapshot: currentSnapshot, validation };
@@ -444,6 +463,15 @@ export function renderDiskPartitionPlanner(
       reject(validation);
       return { ok: false, snapshot: currentSnapshot, validation };
     }
+    if (isApplying) {
+      const validation: DiskPlanValidation = {
+        ok: false,
+        code: 'applying',
+        reason: 'Cannot edit while apply is in progress.',
+      };
+      reject(validation);
+      return { ok: false, snapshot: currentSnapshot, validation };
+    }
     const result = applyMove(
       currentSnapshot,
       {
@@ -474,6 +502,15 @@ export function renderDiskPartitionPlanner(
       reject(validation);
       return { ok: false, snapshot: currentSnapshot, validation };
     }
+    if (isApplying) {
+      const validation: DiskPlanValidation = {
+        ok: false,
+        code: 'applying',
+        reason: 'Cannot edit while apply is in progress.',
+      };
+      reject(validation);
+      return { ok: false, snapshot: currentSnapshot, validation };
+    }
     const result = applyReorder(currentSnapshot, request, opSeq);
     if (!result.ok || !result.operation) {
       reject(result.validation);
@@ -496,6 +533,9 @@ export function renderDiskPartitionPlanner(
   }
 
   function undo(): boolean {
+    if (isApplying) {
+      return false;
+    }
     activeDragCleanup?.();
     if (undoStack.length === 0) {
       return false;
@@ -514,6 +554,9 @@ export function renderDiskPartitionPlanner(
   }
 
   function redo(): boolean {
+    if (isApplying) {
+      return false;
+    }
     activeDragCleanup?.();
     if (redoStack.length === 0) {
       return false;
@@ -532,6 +575,13 @@ export function renderDiskPartitionPlanner(
   }
 
   function reset(): void {
+    applyEpoch += 1;
+    isApplying = false;
+    applyFeedbackText = '';
+    if (applyFeedbackTimer) {
+      clearTimeout(applyFeedbackTimer);
+      applyFeedbackTimer = null;
+    }
     activeDragCleanup?.();
     currentSnapshot = cloneSnapshot(initialSnapshot);
     operations = [];
@@ -587,26 +637,47 @@ export function renderDiskPartitionPlanner(
   }
 
   async function applyPlan(): Promise<DiskPlanExport | null> {
-    if (readOnly || isApplying || operations.length === 0) {
+    if (readOnly || isApplying || !onApply || operations.length === 0) {
       return null;
     }
-    const plan = buildDiskPlanExport(initialSnapshot, currentSnapshot, operations);
-    const label = `${plan.operationCount} ${plan.operationCount === 1 ? 'op' : 'ops'}`;
-    if (!onApply) {
-      setApplyFeedback(`Applied (${label})`);
-      announce(`Applied plan with ${plan.operationCount} pending operations.`);
-      return plan;
-    }
+    activeDragCleanup?.();
+    const epoch = ++applyEpoch;
+    const snapshotAtStart = cloneSnapshot(currentSnapshot);
+    const plan = buildDiskPlanExport(initialSnapshot, snapshotAtStart, operations);
+    const appliedOpsCount = plan.operationCount;
+    const label = `${appliedOpsCount} ${appliedOpsCount === 1 ? 'op' : 'ops'}`;
     isApplying = true;
-    renderFooter();
+    applyFeedbackText = '';
+    if (applyFeedbackTimer) {
+      clearTimeout(applyFeedbackTimer);
+      applyFeedbackTimer = null;
+    }
+    render();
     try {
       await onApply(plan);
+      if (destroyed || epoch !== applyEpoch) {
+        return null;
+      }
       isApplying = false;
+      initialSnapshot = cloneSnapshot(snapshotAtStart);
+      currentSnapshot = cloneSnapshot(snapshotAtStart);
+      operations = [];
+      undoStack = [];
+      redoStack = [];
+      undoOpsStack = [];
+      redoOpsStack = [];
+      lastValidation = null;
+      render();
       setApplyFeedback(`Applied (${label})`);
-      announce(`Applied plan with ${plan.operationCount} pending operations.`);
+      announce(`Applied plan with ${appliedOpsCount} ${appliedOpsCount === 1 ? 'operation' : 'operations'}.`);
+      emitChange();
       return plan;
     } catch {
+      if (destroyed || epoch !== applyEpoch) {
+        return null;
+      }
       isApplying = false;
+      render();
       setApplyFeedback('Apply failed');
       announce('Failed to apply planned operations.');
       return null;
@@ -1400,8 +1471,8 @@ export function renderDiskPartitionPlanner(
 
       if (isGapJump) {
         event.preventDefault();
-        if (readOnly || part.locked) {
-          announce(readOnly ? 'Planner is in read-only mode.' : `${part.label} is locked and cannot be moved.`);
+        if (isInteractionLocked() || part.locked) {
+          announce(readOnly ? 'Planner is in read-only mode.' : isApplying ? 'Cannot edit while apply is in progress.' : `${part.label} is locked and cannot be moved.`);
           return;
         }
         const dir: 1 | -1 =
@@ -1411,7 +1482,7 @@ export function renderDiskPartitionPlanner(
       }
 
       if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
-        if (!readOnly && !part.locked) {
+        if (!isInteractionLocked() && !part.locked) {
           const merged = findMergedSelfGap(disk, node.id, part);
           const dir = event.key === 'ArrowRight' ? 1 : -1;
           const baseStep = disk.sizeBytes >= 10 * GIB
@@ -1455,7 +1526,7 @@ export function renderDiskPartitionPlanner(
     });
 
     // Pure Pointer Events body drag-move / slide (no HTML5 draggable).
-    if (!readOnly && !part.locked) {
+    if (!isInteractionLocked() && !part.locked) {
       partEl.addEventListener('pointerdown', (downEvent) => {
         if (downEvent.button !== 0 && downEvent.pointerType === 'mouse') {
           return;
@@ -1468,7 +1539,7 @@ export function renderDiskPartitionPlanner(
     }
 
     // Left and right pointer drag-resize handles (siblings of bodyBtn inside role="group").
-    if (!readOnly && !part.locked) {
+    if (!isInteractionLocked() && !part.locked) {
       partEl.appendChild(createResizeHandle(disk, part, 'left', partEl, bar));
       partEl.appendChild(createResizeHandle(disk, part, 'right', partEl, bar));
     }
@@ -1715,26 +1786,27 @@ export function renderDiskPartitionPlanner(
       `${operations.length} pending ${operations.length === 1 ? 'operation' : 'operations'}`,
     );
     status.dataset['count'] = String(operations.length);
+    status.tabIndex = -1;
 
     const actions = el(doc, 'div', 'as-dp-actions');
     const undoBtn = makeButton(doc, 'Undo', 'as-dp-btn', {
       icon: 'undo',
       action: 'undo',
-      disabled: readOnly || undoStack.length === 0,
+      disabled: isInteractionLocked() || undoStack.length === 0,
       ariaLabel: 'Undo last operation',
       onClick: () => undo(),
     });
     const redoBtn = makeButton(doc, 'Redo', 'as-dp-btn', {
       icon: 'repeat',
       action: 'redo',
-      disabled: readOnly || redoStack.length === 0,
+      disabled: isInteractionLocked() || redoStack.length === 0,
       ariaLabel: 'Redo operation',
       onClick: () => redo(),
     });
     const resetBtn = makeButton(doc, 'Reset', 'as-dp-btn', {
       icon: 'refresh',
       action: 'reset',
-      disabled: readOnly || (operations.length === 0 && undoStack.length === 0),
+      disabled: isInteractionLocked() || (operations.length === 0 && undoStack.length === 0),
       ariaLabel: 'Reset all planned changes',
       onClick: () => reset(),
     });
@@ -1757,11 +1829,16 @@ export function renderDiskPartitionPlanner(
       {
         icon: 'check',
         action: 'apply',
-        disabled: readOnly || isApplying || operations.length === 0,
-        ariaLabel:
-          operations.length === 0
-            ? 'Apply planned operations (no pending operations)'
-            : `Apply ${operations.length} pending ${operations.length === 1 ? 'operation' : 'operations'}`,
+        disabled: isInteractionLocked() || !onApply || operations.length === 0,
+        ariaLabel: isApplying
+          ? 'Applying…'
+          : applyFeedbackText
+            ? applyFeedbackText
+            : !onApply
+              ? 'Apply unavailable (no apply handler configured)'
+              : operations.length === 0
+                ? 'Apply planned operations (no pending operations)'
+                : `Apply ${operations.length} pending ${operations.length === 1 ? 'operation' : 'operations'}`,
         onClick: () => {
           void applyPlan();
         },
@@ -1820,7 +1897,7 @@ export function renderDiskPartitionPlanner(
 
   return {
     element: root,
-    update(nextSnapshot: DiskLayoutSnapshot, nextOptions?: Partial<DiskPlannerOptions>): void {
+    update(nextSnapshot?: DiskLayoutSnapshot, nextOptions?: Partial<DiskPlannerOptions>): void {
       activeDragCleanup?.();
       if (nextOptions) {
         if (nextOptions.surface !== undefined) {
@@ -1838,19 +1915,30 @@ export function renderDiskPartitionPlanner(
         }
         if (nextOptions.onChange !== undefined) onChange = nextOptions.onChange;
         if (nextOptions.onExportPlan !== undefined) onExportPlan = nextOptions.onExportPlan;
-        if (nextOptions.onApply !== undefined) onApply = nextOptions.onApply;
+        if ('onApply' in nextOptions) onApply = nextOptions.onApply;
       }
-      initialSnapshot = cloneSnapshot(nextSnapshot);
-      currentSnapshot = cloneSnapshot(nextSnapshot);
-      operations = [];
-      undoStack = [];
-      redoStack = [];
-      undoOpsStack = [];
-      redoOpsStack = [];
-      lastValidation = null;
-      selectedPartitionId = findFirstPartitionId(currentSnapshot);
+      if (nextSnapshot !== undefined) {
+        applyEpoch += 1;
+        isApplying = false;
+        applyFeedbackText = '';
+        if (applyFeedbackTimer) {
+          clearTimeout(applyFeedbackTimer);
+          applyFeedbackTimer = null;
+        }
+        initialSnapshot = cloneSnapshot(nextSnapshot);
+        currentSnapshot = cloneSnapshot(nextSnapshot);
+        operations = [];
+        undoStack = [];
+        redoStack = [];
+        undoOpsStack = [];
+        redoOpsStack = [];
+        lastValidation = null;
+        selectedPartitionId = findFirstPartitionId(currentSnapshot);
+        render();
+        emitChange();
+        return;
+      }
       render();
-      emitChange();
     },
     getState,
     resizePartition,
@@ -1864,6 +1952,8 @@ export function renderDiskPartitionPlanner(
     applyPlan,
     destroy(): void {
       destroyed = true;
+      applyEpoch += 1;
+      isApplying = false;
       activeDragCleanup?.();
       if (exportFeedbackTimer) {
         clearTimeout(exportFeedbackTimer);

@@ -1616,4 +1616,165 @@ describe('disk-planner PR #38 regression tests', () => {
 
     h.destroy();
   });
+
+  it('uses zero inline style attributes in catalogue/src/pages/disk-planner.ts and defines breakout feed CSS', () => {
+    const pageSrc = readFileSync(resolve(repoRoot, 'catalogue/src/pages/disk-planner.ts'), 'utf8');
+    expect(pageSrc).not.toMatch(/\bstyle\s*:\s*['"`]/);
+    expect(pageSrc).not.toMatch(/\bstyle\s*=\s*['"`]/);
+    expect(pageSrc).not.toMatch(/setAttribute\(\s*['"`]style['"`]/);
+
+    const studioCss = readFileSync(resolve(repoRoot, 'catalogue/src/studio.css'), 'utf8');
+    expect(studioCss).toContain('.dp-feed');
+    expect(studioCss).toContain('--prose:');
+    expect(studioCss).toContain('--breakout:');
+    expect(studioCss).toContain('.dp-feed-mount');
+  });
+
+  it('preserves pending operations and undo stack when updating display options without a new snapshot', () => {
+    const h = renderDiskPartitionPlanner(makeFixture(), { surface: 'card', onApply: vi.fn() });
+    document.body.replaceChildren(h.element);
+
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    expect(h.getState().operations).toHaveLength(1);
+    expect(h.getState().canUndo).toBe(true);
+
+    h.update(undefined, { surface: 'plain', showUsedOverlay: false });
+    expect(h.element.dataset['surface']).toBe('plain');
+    expect(h.getState().operations).toHaveLength(1);
+    expect(h.getState().canUndo).toBe(true);
+    expect(h.getState().initialSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(100 * GIB);
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(120 * GIB);
+
+    h.destroy();
+  });
+
+  it('keeps focus inside planner when pressing Apply and syncs accessible name with status text', async () => {
+    let resolveApply!: () => void;
+    const onApply = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveApply = resolve;
+        }),
+    );
+    const h = renderDiskPartitionPlanner(makeFixture(), { onApply });
+    document.body.replaceChildren(h.element);
+
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    const applyBtn = h.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    applyBtn.focus();
+    expect(document.activeElement).toBe(applyBtn);
+
+    applyBtn.click();
+    // During in-flight apply: status text and aria-label say Applying…, focus is NOT on body
+    const applyingBtn = h.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    expect(applyingBtn.disabled).toBe(true);
+    expect(applyingBtn.textContent).toContain('Applying…');
+    expect(applyingBtn.getAttribute('aria-label')).toBe('Applying…');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(h.element.contains(document.activeElement)).toBe(true);
+
+    // Mutating operations are locked during in-flight apply
+    const lockedResize = h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 130 * GIB });
+    expect(lockedResize.ok).toBe(false);
+    expect(lockedResize.validation.code).toBe('applying');
+    expect(h.undo()).toBe(false);
+
+    resolveApply();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    // After resolve: applied ops cleared, baseline updated, second Apply cannot resend, focus still inside planner
+    expect(h.getState().operations).toHaveLength(0);
+    expect(h.getState().canUndo).toBe(false);
+    expect(h.getState().initialSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(120 * GIB);
+    const appliedBtn = h.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    expect(appliedBtn.disabled).toBe(true);
+    expect(appliedBtn.textContent).toContain('Applied (1 op)');
+    expect(appliedBtn.getAttribute('aria-label')).toBe('Applied (1 op)');
+    expect(document.activeElement).not.toBe(document.body);
+    expect(h.element.contains(document.activeElement)).toBe(true);
+    expect(await h.applyPlan()).toBeNull();
+    expect(onApply).toHaveBeenCalledTimes(1);
+
+    h.destroy();
+  });
+
+  it('ignores stale async onApply resolution if update(snapshot) runs in flight', async () => {
+    let resolveApply!: () => void;
+    const onApply = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveApply = resolve;
+        }),
+    );
+    const h = renderDiskPartitionPlanner(makeFixture(), { onApply });
+    document.body.replaceChildren(h.element);
+
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    const applyPromise = h.applyPlan();
+
+    // Replace layout while apply is in flight
+    const base = makeFixture();
+    const replacement: DiskLayoutSnapshot = {
+      ...base,
+      nodes: base.nodes.map((node, ni) =>
+        ni !== 0
+          ? node
+          : {
+              ...node,
+              disks: node.disks.map((disk, di) =>
+                di !== 0
+                  ? disk
+                  : {
+                      ...disk,
+                      partitions: disk.partitions.map((part, pi) =>
+                        pi !== 1 ? part : { ...part, sizeBytes: 90 * GIB },
+                      ),
+                    },
+              ),
+            },
+      ),
+    };
+    h.update(replacement);
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(90 * GIB);
+
+    // Now the stale apply finishes — it must NOT overwrite the replacement snapshot or show Applied
+    resolveApply();
+    expect(await applyPromise).toBeNull();
+    expect(h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(90 * GIB);
+    const applyBtn = h.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    expect(applyBtn.textContent).not.toContain('Applied');
+
+    h.destroy();
+  });
+
+  it('shows Apply failed in accessible name when onApply rejects and keeps pending ops', async () => {
+    const onApply = vi.fn().mockRejectedValue(new Error('boom'));
+    const h = renderDiskPartitionPlanner(makeFixture(), { onApply });
+    document.body.replaceChildren(h.element);
+
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    const result = await h.applyPlan();
+    expect(result).toBeNull();
+    expect(h.getState().operations).toHaveLength(1);
+    const applyBtn = h.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    expect(applyBtn.disabled).toBe(false);
+    expect(applyBtn.textContent).toContain('Apply failed');
+    expect(applyBtn.getAttribute('aria-label')).toBe('Apply failed');
+
+    h.destroy();
+  });
+
+  it('disables Apply and does not report Applied when no onApply handler is configured', async () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    h.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    const applyBtn = h.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    expect(applyBtn.disabled).toBe(true);
+    expect(await h.applyPlan()).toBeNull();
+    expect(applyBtn.textContent).not.toContain('Applied');
+
+    h.destroy();
+  });
 });
