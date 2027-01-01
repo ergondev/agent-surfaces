@@ -345,7 +345,7 @@ export function diskPlannerPage(): Page {
       return h(
         'section',
         {
-          class: 'thread dp-feed',
+          class: 'thread dp-feed as-root',
           'data-own': 'disk-planner-feed',
           'data-k': 'disk-planner-feed',
         },

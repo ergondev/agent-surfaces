@@ -844,7 +844,7 @@ body {
 
 .dp-feed {
   --prose: min(42.5em, 72cqi);
-  --prose-narrow: calc(100cqi - 16px);
+  --prose-narrow: calc(100cqi - 32px);
   --breakout: 88cqi;
   --breakout-narrow: calc(100cqi - 16px);
   width: 100%;

@@ -1777,4 +1777,183 @@ describe('disk-planner PR #38 regression tests', () => {
 
     h.destroy();
   });
+
+  it('includes as-root on the feed section and matches measure.ts narrow prose width', async () => {
+    const { diskPlannerPage } = await import('../catalogue/src/pages/disk-planner.js');
+    const page = diskPlannerPage();
+    const ctx = {
+      view: { path: 'surfaces/disk-planner', props: {}, mode: 'dark', skin: 'ergon', density: 'comfortable', font: 'system' },
+      copy: () => {},
+      go: () => {},
+    } as any;
+    const stageEl = page.stage(ctx) as HTMLElement;
+    expect(stageEl.matches('section.thread.dp-feed.as-root')).toBe(true);
+
+    const studioCss = readFileSync(resolve(repoRoot, 'catalogue/src/studio.css'), 'utf8');
+    expect(studioCss).toContain('--prose-narrow: calc(100cqi - 32px);');
+    page.close?.();
+  });
+
+  it('preserves pending operations and undo history when toggling display controls on the catalogue page', async () => {
+    const { morph } = await import('../catalogue/src/dom.js');
+    const { diskPlannerPage } = await import('../catalogue/src/pages/disk-planner.js');
+
+    const page = diskPlannerPage();
+    const makeCtx = (props: Record<string, string>, mode = 'dark', skin = 'ergon') => ({
+      view: { path: 'surfaces/disk-planner', props, mode, skin, density: 'comfortable', font: 'system' },
+      copy: () => {},
+      go: () => {},
+    });
+
+    const ctx1 = makeCtx({ preset: 'cluster', surface: 'card' }) as any;
+    const stageEl = page.stage(ctx1) as HTMLElement;
+    document.body.replaceChildren(stageEl);
+    page.after?.(stageEl, ctx1);
+
+    const mount = stageEl.querySelector<HTMLElement>('[data-own="disk-planner-mount"]')!;
+    const shadow = mount.shadowRoot!;
+
+    // Trigger a resize via keyboard handle on a-root so we have 1 pending op and undo enabled
+    const rightHandle = shadow.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="a-root"]')!;
+    rightHandle.focus();
+    rightHandle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+
+    const statusEl = stageEl.querySelector<HTMLElement>('[data-own="disk-planner-apply-status"]')!;
+    expect(statusEl.textContent).toBe('1 pending operation');
+    expect(shadow.querySelectorAll('.as-dp-op-row')).toHaveLength(1);
+    const undoBtnBefore = shadow.querySelector<HTMLButtonElement>('[data-dp-action="undo"]')!;
+    expect(undoBtnBefore.disabled).toBe(false);
+
+    // Toggle surface from 'card' -> 'plain' (exercises update(undefined, ...) path)
+    const ctx2 = makeCtx({ preset: 'cluster', surface: 'plain' }) as any;
+    const nextStageEl = page.stage(ctx2) as HTMLElement;
+    morph(stageEl, nextStageEl);
+    page.after?.(stageEl, ctx2);
+
+    expect(shadow.querySelector<HTMLElement>('.as-dp')?.dataset['surface']).toBe('plain');
+    expect(shadow.querySelectorAll('.as-dp-op-row')).toHaveLength(1);
+    expect(statusEl.textContent).toBe('1 pending operation');
+    const undoBtnAfter = shadow.querySelector<HTMLButtonElement>('[data-dp-action="undo"]')!;
+    expect(undoBtnAfter.disabled).toBe(false);
+
+    // Undo should still revert the operation performed before the surface toggle
+    undoBtnAfter.click();
+    expect(shadow.querySelectorAll('.as-dp-op-row')).toHaveLength(0);
+    expect(statusEl.textContent).toBe('0 pending operations');
+
+    page.close?.();
+  });
+
+  it('preserves the active theme/context when clicking Apply after switching theme on the catalogue page', async () => {
+    const { morph } = await import('../catalogue/src/dom.js');
+    const { diskPlannerPage } = await import('../catalogue/src/pages/disk-planner.js');
+
+    const page = diskPlannerPage();
+    const makeCtx = (props: Record<string, string>, mode = 'dark', skin = 'ergon') => ({
+      view: { path: 'surfaces/disk-planner', props, mode, skin, density: 'comfortable', font: 'system' },
+      copy: () => {},
+      go: () => {},
+    });
+
+    const ctx1 = makeCtx({ preset: 'cluster', surface: 'card' }, 'dark', 'ergon') as any;
+    const stageEl = page.stage(ctx1) as HTMLElement;
+    document.body.replaceChildren(stageEl);
+    page.after?.(stageEl, ctx1);
+
+    const mount = stageEl.querySelector<HTMLElement>('[data-own="disk-planner-mount"]')!;
+    const shadow = mount.shadowRoot!;
+
+    // Create 1 pending operation while in dark / ergon theme
+    const rightHandle = shadow.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="a-root"]')!;
+    rightHandle.focus();
+    rightHandle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }));
+    expect(shadow.querySelectorAll('.as-dp-op-row')).toHaveLength(1);
+
+    // Switch theme/context to light / t3 without changing preset/display options
+    const ctx2 = makeCtx({ preset: 'cluster', surface: 'card' }, 'light', 't3') as any;
+    const nextStageEl = page.stage(ctx2) as HTMLElement;
+    morph(stageEl, nextStageEl);
+    page.after?.(stageEl, ctx2);
+
+    const plannerBeforeApply = shadow.querySelector<HTMLElement>('.as-dp')!;
+    expect(plannerBeforeApply.getAttribute('data-as-theme')).toBe('light');
+    expect(plannerBeforeApply.getAttribute('data-as-scheme')).toBe('t3');
+
+    // Click Apply — handleApply must sync using latestCtx (light / t3), not stale ctx1 (dark / ergon)
+    const applyBtn = shadow.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    applyBtn.click();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const statusEl = stageEl.querySelector<HTMLElement>('[data-own="disk-planner-apply-status"]')!;
+    expect(statusEl.textContent).toContain('Applied 1 operation');
+    const plannerAfterApply = shadow.querySelector<HTMLElement>('.as-dp')!;
+    expect(mount.getAttribute('data-as-theme')).toBe('light');
+    expect(mount.getAttribute('data-as-scheme')).toBe('t3');
+    expect(plannerAfterApply.getAttribute('data-as-theme')).toBe('light');
+    expect(plannerAfterApply.getAttribute('data-as-scheme')).toBe('t3');
+
+    page.close?.();
+  });
+
+  it('ignores stale async onApply resolution and rejection when reset() runs in flight', async () => {
+    // 1. Stale resolution after reset()
+    let resolveApply!: () => void;
+    const onApplyResolve = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          resolveApply = resolve;
+        }),
+    );
+    const h1 = renderDiskPartitionPlanner(makeFixture(), { onApply: onApplyResolve });
+    document.body.replaceChildren(h1.element);
+
+    h1.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    const p1 = h1.applyPlan();
+    expect(h1.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!.textContent).toContain('Applying…');
+
+    h1.reset();
+    expect(h1.getState().operations).toHaveLength(0);
+    expect(h1.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(100 * GIB);
+    // isApplying is cleared so new mutations are allowed immediately
+    const postResetResize = h1.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 110 * GIB });
+    expect(postResetResize.ok).toBe(true);
+    expect(h1.getState().operations).toHaveLength(1);
+    const applyBtn1 = h1.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    expect(applyBtn1.disabled).toBe(false);
+    expect(applyBtn1.textContent).not.toContain('Applying…');
+
+    // Resolve the stale promise — must be ignored
+    resolveApply();
+    expect(await p1).toBeNull();
+    expect(h1.getState().operations).toHaveLength(1);
+    expect(h1.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p-root')!.sizeBytes).toBe(110 * GIB);
+    const applyBtn1After = h1.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    expect(applyBtn1After.textContent).not.toContain('Applied');
+    expect(applyBtn1After.disabled).toBe(false);
+    h1.destroy();
+
+    // 2. Stale rejection after reset()
+    let rejectApply!: (err: Error) => void;
+    const onApplyReject = vi.fn(
+      () =>
+        new Promise<void>((_resolve, reject) => {
+          rejectApply = reject;
+        }),
+    );
+    const h2 = renderDiskPartitionPlanner(makeFixture(), { onApply: onApplyReject });
+    document.body.replaceChildren(h2.element);
+
+    h2.resizePartition({ partitionId: 'p-root', edge: 'right', newSizeBytes: 120 * GIB });
+    const p2 = h2.applyPlan();
+    h2.reset();
+    expect(h2.getState().operations).toHaveLength(0);
+
+    // Reject the stale promise — must be ignored (no "Apply failed")
+    rejectApply(new Error('stale failure'));
+    expect(await p2).toBeNull();
+    const applyBtn2After = h2.element.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    expect(applyBtn2After.textContent).not.toContain('Apply failed');
+    h2.destroy();
+  });
 });
