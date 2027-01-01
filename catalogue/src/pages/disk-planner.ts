@@ -286,13 +286,16 @@ export function diskPlannerPage(): Page {
     path: 'surfaces/disk-planner',
     title: 'Disk & Partition Planner',
     summary:
-      'Interactive, non-destructive disk and partition planner with minimal transparent dotted node groups, inline Pointer Events edge-resize and body-drag across disks and nodes, keyboard handle resize, and structured JSON plan export.',
+      'Interactive, non-destructive disk and partition planner with a precision capacity tick-ruler, full-height dual-tone interior fill, tactile grip handles, inline drop footprint preview, minimal transparent dotted node groups, and structured JSON plan export.',
     ...history({
       '0.5.0': FIRST,
     }),
     rules: [
+      'A 5-tick capacity ruler (tabular-nums) sits above each disk bar with hairline ticks at exact 0%–100% positions and zero horizontal overflow.',
+      'Full-height dual-tone interior fill distinguishes used content from reclaimable space, with a dashed vertical hairline at the content-floor boundary when partially used.',
+      'Resizing is clamped strictly at each partition\'s used-content floor so partitions can never shrink below used bytes.',
       'All resizing and moving happens inline on the disk bars via window-delegated Pointer Events (no inspector panel, no HTML5 draggable).',
-      'Partitions can never shrink below their used content floor (shown by the inner fill bar and live "at content floor" readout).',
+      'Unlocked partitions show tactile vertical grip bars on hover, focus, or active drag, and dragging over a valid gap previews the inline landing footprint.',
       'Locked partitions (for example EFI boot partitions) cannot be resized, moved, or reordered.',
       'Resize handles are keyboard-accessible separators (ArrowLeft/ArrowRight, Shift for larger step) with live region announcements.',
       'Transparent layout with dotted fieldset/legend borders per node and zero one-sided thick left accent borders.',

@@ -4868,6 +4868,74 @@
   color: var(--as-tone-success);
 }
 
+.as-dp-ruler {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 18px;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-x: clip;
+  container-type: inline-size;
+  font-family: var(--as-font-mono);
+  font-size: 10px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  color: var(--as-text-muted);
+}
+
+.as-dp-ruler-tick {
+  position: absolute;
+  inset-block-end: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+  transform: translateX(-50%);
+}
+
+.as-dp-ruler-tick::after {
+  content: '';
+  width: 1px;
+  height: 4px;
+  background: var(--as-border-strong);
+}
+
+.as-dp-ruler-tick-start {
+  align-items: flex-start;
+  transform: none;
+}
+
+.as-dp-ruler-tick-end {
+  align-items: flex-end;
+  transform: translateX(-100%);
+}
+
+.as-dp-ruler-tick:dir(rtl) {
+  transform: translateX(50%);
+}
+
+.as-dp-ruler-tick-start:dir(rtl) {
+  transform: none;
+}
+
+.as-dp-ruler-tick-end:dir(rtl) {
+  transform: translateX(100%);
+}
+
+@container (max-width: 300px) {
+  .as-dp-ruler-tick-quarter {
+    display: none;
+  }
+}
+
+@container (max-width: 210px) {
+  .as-dp-ruler-tick-mid {
+    display: none;
+  }
+}
+
 .as-dp-bar {
   display: flex;
   align-items: stretch;
@@ -4894,9 +4962,18 @@
   box-sizing: border-box;
 }
 
+/* Full-height dual-tone interior fill: lighter tint for reclaimable free space,
+ * darker tint for used-content floor, subtle dashed hairline at boundary. */
+.as-dp-fs-ext4  { --as-dp-fs-color: var(--as-participant-1); }
+.as-dp-fs-btrfs { --as-dp-fs-color: var(--as-participant-2); }
+.as-dp-fs-xfs   { --as-dp-fs-color: var(--as-participant-3); }
+.as-dp-fs-zfs   { --as-dp-fs-color: var(--as-participant-4); }
+.as-dp-fs-vfat  { --as-dp-fs-color: var(--as-tone-warning); }
+.as-dp-fs-swap  { --as-dp-fs-color: var(--as-tone-neutral); }
+
 .as-dp-part {
   border: 1px solid var(--as-border-control);
-  background: transparent;
+  background: color-mix(in srgb, var(--as-dp-fs-color, var(--as-accent)) 10%, transparent);
   cursor: grab;
   user-select: none;
   touch-action: none;
@@ -4957,30 +5034,18 @@
   position: absolute;
   inset-block: 0;
   inset-inline-start: 0;
-  background: var(--as-accent-subtle);
-  border-inline-end: 1px solid var(--as-border-hairline);
+  background: color-mix(in srgb, var(--as-dp-fs-color, var(--as-accent)) 28%, transparent);
   pointer-events: none;
   z-index: 0;
 }
 
-/* Subtle top stripe per filesystem via background-image — NO thick left border. */
-.as-dp-fs-ext4 {
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--as-participant-1) 42%, transparent) 0 4px, transparent 4px);
-}
-.as-dp-fs-btrfs {
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--as-participant-2) 42%, transparent) 0 4px, transparent 4px);
-}
-.as-dp-fs-xfs {
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--as-participant-3) 42%, transparent) 0 4px, transparent 4px);
-}
-.as-dp-fs-zfs {
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--as-participant-4) 42%, transparent) 0 4px, transparent 4px);
-}
-.as-dp-fs-vfat {
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--as-tone-warning) 48%, transparent) 0 4px, transparent 4px);
-}
-.as-dp-fs-swap {
-  background-image: linear-gradient(to bottom, color-mix(in srgb, var(--as-tone-neutral) 44%, transparent) 0 4px, transparent 4px);
+.as-dp-used-floor-line {
+  position: absolute;
+  inset-block: 0;
+  width: 0;
+  border-inline-end: 1px dashed color-mix(in srgb, var(--as-text-primary) 35%, transparent);
+  pointer-events: none;
+  z-index: 0;
 }
 
 .as-dp-part-content {
@@ -5049,7 +5114,7 @@
 
 .as-dp-part-fs {
   font-family: var(--as-font-mono);
-  color: var(--as-text-muted);
+  color: var(--as-text-secondary);
 }
 
 .as-dp-part-size {
@@ -5077,13 +5142,14 @@
 
 .as-dp-handle::after {
   content: '';
-  width: 2px;
-  height: 18px;
-  border-radius: 1px;
+  width: 3px;
+  height: 20px;
+  border-radius: 3px;
   background: var(--as-border-strong);
-  opacity: 0.45;
+  opacity: 0;
   transition: opacity var(--as-motion-fast) var(--as-ease-standard),
-    background var(--as-motion-fast) var(--as-ease-standard);
+    background var(--as-motion-fast) var(--as-ease-standard),
+    height var(--as-motion-fast) var(--as-ease-standard);
 }
 
 .as-dp-handle-left {
@@ -5094,10 +5160,22 @@
   inset-inline-end: 0;
 }
 
+:where(.as-dp-part:hover) .as-dp-handle::after {
+  background: var(--as-text-primary);
+  opacity: 0.82;
+}
+
+@media (hover: none), (pointer: coarse) {
+  .as-dp-handle::after {
+    background: var(--as-text-secondary);
+    opacity: 0.78;
+  }
+}
+
 .as-dp-handle:hover,
 .as-dp-handle:focus-visible,
 .as-dp-part.is-resizing .as-dp-handle {
-  background: color-mix(in srgb, var(--as-accent) 32%, transparent);
+  background: color-mix(in srgb, var(--as-accent) 28%, transparent);
 }
 
 .as-dp-handle:focus-visible {
@@ -5109,6 +5187,7 @@
 .as-dp-handle:focus-visible::after,
 .as-dp-part.is-resizing .as-dp-handle::after {
   background: var(--as-accent);
+  height: 26px;
   opacity: 1;
 }
 
@@ -5126,6 +5205,8 @@
 }
 
 .as-dp-gap-content {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -5138,10 +5219,26 @@
   pointer-events: none;
 }
 
+.as-dp-gap-footprint {
+  position: absolute;
+  inset-inline-start: 0;
+  inset-block: 3px;
+  box-sizing: border-box;
+  border: 1.5px dashed var(--as-tone-success);
+  border-radius: var(--as-radius-xs);
+  background: color-mix(in srgb, var(--as-tone-success) 16%, transparent);
+  pointer-events: none;
+  z-index: 1;
+}
+
 .as-dp-gap-title {
   font-size: 11px;
   font-weight: var(--as-font-weight-medium);
   color: var(--as-text-muted);
+}
+
+.as-dp-gap.as-dp-drop-valid.is-drop-hover .as-dp-gap-title {
+  color: var(--as-text-primary);
 }
 
 .as-dp-gap-size {
@@ -5433,6 +5530,26 @@
   .as-dp-used-fill {
     background: Highlight;
     opacity: 0.25;
+  }
+
+  .as-dp-used-floor-line {
+    border-inline-end-color: CanvasText;
+  }
+
+  .as-dp-ruler-tick::after,
+  .as-dp-handle::after {
+    background: CanvasText;
+  }
+
+  .as-dp-handle:hover::after,
+  .as-dp-handle:focus-visible::after,
+  .as-dp-part.is-resizing .as-dp-handle::after {
+    background: Highlight;
+  }
+
+  .as-dp-gap-footprint {
+    border-color: Highlight;
+    background: transparent;
   }
 }
 
