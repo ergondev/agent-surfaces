@@ -322,9 +322,9 @@ describe('workspace shell controls', () => {
     expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-subtle\);/s);
     expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-2px;\s*\}/s);
     expect(surfaces).not.toContain('margin-inline-start: -5px');
-    expect(surfaces).toMatch(/\.side \.side-group:focus-visible,[\s\S]*?outline-offset:\s*-2px;/);
+    expect(surfaces).toMatch(/\.side \.side-group:focus-visible,[\s\S]*?outline-offset:\s*calc\(var\(--as-focus-width\) \* -1\);/);
     expect(surfaces).toMatch(/\.side \.side-hosts button\s*\{\s*min-height:\s*26px;\s*padding-inline:\s*8px;\s*gap:\s*8px;\s*\}/);
-    expect(surfaces).toMatch(/\.side \.side-hosts button > \.as-icon\s*\{\s*width:\s*16px;\s*height:\s*16px;\s*flex:\s*none;\s*\}/);
+    expect(surfaces).toMatch(/\.side \.side-hosts button > \.as-icon\s*\{\s*display:\s*inline-flex;\s*align-items:\s*center;\s*justify-content:\s*center;\s*width:\s*16px;\s*height:\s*16px;\s*flex:\s*none;\s*\}/);
     expect(surfaces).toContain('.side[data-as-sidebar-indicator="left"] .side-ind-right');
     expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator="right"\] \.side-ind-left\s*\{\s*display:\s*none;\s*\}/s);
     expect(surfaces).not.toMatch(/\.side\[data-as-sidebar-indicator="right"\] \.side-ind-left\s*\{\s*visibility:\s*hidden;\s*\}/s);

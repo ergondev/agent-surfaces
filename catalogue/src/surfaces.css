@@ -353,7 +353,7 @@
 .side .side-group:focus-visible,
 .side .side-project-row:focus-visible,
 .side .side-hosts button:focus-visible {
-  outline-offset: -2px;
+  outline-offset: calc(var(--as-focus-width) * -1);
 }
 .side .side-project-row:hover,
 .side .side-project-row:focus-visible {
@@ -470,7 +470,7 @@
 .side-hosts { padding-top: 8px; }
 .side-hosts strong { display: block; padding: 4px 8px; font-size: var(--as-font-size-xs); }
 .side .side-hosts button { min-height: 26px; padding-inline: 8px; gap: 8px; }
-.side .side-hosts button > .as-icon { width: 16px; height: 16px; flex: none; }
+.side .side-hosts button > .as-icon { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; flex: none; }
 .side .side-hosts button[aria-pressed='true'] { color: var(--as-text-primary); }
 .side-hosts .as-mark { margin-inline: auto 0; }
 .side-tools { height: 40px; }
