@@ -26,7 +26,7 @@ import type { Ctx } from '../catalogue/src/page.js';
 import { workspacePage } from '../catalogue/src/pages/workspace.js';
 import { ICON_PATHS } from '../catalogue/src/preview/icons.js';
 import { NO_TWEAKS } from '../catalogue/src/theme.js';
-import { ThreadList } from '../catalogue/src/workspace.js';
+import { ThreadList, sortAttentionKinds } from '../catalogue/src/workspace.js';
 
 describe('workspace shell controls', () => {
   it('renders grouped threads and toggles a group without losing its heading', () => {
@@ -289,10 +289,12 @@ describe('workspace shell controls', () => {
     const list = new ThreadList(() => undefined, () => undefined);
     const root = list.draw('uploads', 2, () => undefined);
 
-    // Projects section title is a quiet non-interactive label with no chevron or hover button.
+    // Projects section title is a quiet non-interactive heading with no chevron or hover button.
     const projectsSection = root.querySelector('section[data-k="Projects"]');
     const projectsTitle = projectsSection?.querySelector('.side-section-title');
-    expect(projectsTitle?.tagName).toBe('DIV');
+    expect(projectsSection?.getAttribute('aria-labelledby')).toBe('side-projects-heading');
+    expect(projectsTitle?.tagName).toBe('H3');
+    expect(projectsTitle?.id).toBe('side-projects-heading');
     expect(projectsTitle?.textContent?.trim()).toBe('Projects');
     expect(projectsTitle?.querySelector('.as-icon, svg, button')).toBeNull();
     expect(projectsSection?.querySelector('.side-group')).toBeNull();
@@ -309,8 +311,8 @@ describe('workspace shell controls', () => {
       expect(btn.lastElementChild?.classList.contains('as-icon')).toBe(false);
     }
 
-    // Distinct custom inline SVG app/repo badges on each project row.
-    const projectIcons = [...root.querySelectorAll('.side-project-row .side-project-icon')];
+    // Distinct custom inline SVG app/repo badges with CSP-safe CSS custom properties on each project row.
+    const projectIcons = [...root.querySelectorAll<HTMLElement>('.side-project-row .side-project-icon')];
     expect(projectIcons.length).toBe(3);
     const iconPaths = projectIcons.map((el) => el.querySelector('svg path')?.getAttribute('d'));
     expect(new Set(iconPaths).size).toBe(3);
@@ -319,13 +321,28 @@ describe('workspace shell controls', () => {
       'web-app',
       'docs-site',
     ]);
+    const badgeBgs = projectIcons.map((el) => el.style.getPropertyValue('--project-badge-bg'));
+    const badgeFgs = projectIcons.map((el) => el.style.getPropertyValue('--project-badge-fg'));
+    expect(badgeBgs.every((v) => v.length > 0)).toBe(true);
+    expect(badgeFgs.every((v) => v.length > 0)).toBe(true);
+    expect(new Set(badgeBgs).size).toBe(3);
+    expect(new Set(badgeFgs).size).toBe(3);
+    const workspaceSrc = readFileSync(resolve(process.cwd(), 'catalogue/src/workspace.ts'), 'utf8');
+    expect(workspaceSrc).not.toMatch(/style:\s*`--project-badge-bg/);
+    expect(workspaceSrc).toMatch(/style:\s*\{\s*'--project-badge-bg':\s*project\.badgeBg,\s*'--project-badge-fg':\s*project\.badgeFg\s*\}/);
 
-    // Stacked attention icons on Priority rows.
+    // Priority-ordered stacked attention icons on Priority rows.
+    expect(sortAttentionKinds(['adr-review', 'ready-for-test', 'question', 'approval'])).toEqual([
+      'approval',
+      'question',
+      'ready-for-test',
+      'adr-review',
+    ]);
     const uploadsStack = root.querySelector('[data-k="uploads"] .side-ind-left .as-sb-attn-stack');
     expect(uploadsStack?.getAttribute('data-attn-count')).toBe('2');
     expect([...(uploadsStack?.querySelectorAll('[data-attn]') ?? [])].map((el) => el.getAttribute('data-attn'))).toEqual([
-      'ready-for-test',
       'question',
+      'ready-for-test',
     ]);
     expect(uploadsStack?.getAttribute('aria-label')).toContain('Ready for test');
     expect(uploadsStack?.getAttribute('aria-label')).toContain('Question prompt');
@@ -333,8 +350,8 @@ describe('workspace shell controls', () => {
     const daysStack = root.querySelector('[data-k="days"] .side-ind-left .as-sb-attn-stack');
     expect(daysStack?.getAttribute('data-attn-count')).toBe('2');
     expect([...(daysStack?.querySelectorAll('[data-attn]') ?? [])].map((el) => el.getAttribute('data-attn'))).toEqual([
-      'adr-review',
       'approval',
+      'adr-review',
     ]);
 
     // Single-state attention rows.
@@ -359,6 +376,31 @@ describe('workspace shell controls', () => {
     expect(surfaces).toMatch(/\.side \.side-row\s*\{[^}]*gap:\s*8px;[^}]*padding-inline:\s*8px;/s);
   });
 
+  it('collapses individual projects instead of stranding the Projects section on Collapse all groups', () => {
+    const list = new ThreadList(() => undefined, () => undefined);
+    const root = list.draw('uploads', 2, () => undefined);
+    root.querySelector<HTMLButtonElement>('[aria-label="Collapse all groups"]')?.click();
+    const collapsed = list.draw('uploads', 2, () => undefined);
+
+    expect(collapsed.querySelector('#threads-Priority')?.hasAttribute('hidden')).toBe(true);
+    expect(collapsed.querySelector('#threads-Snoozed')?.hasAttribute('hidden')).toBe(true);
+    expect(collapsed.querySelector('#threads-Settled')?.hasAttribute('hidden')).toBe(true);
+    expect(collapsed.querySelector('#threads-Projects')?.hasAttribute('hidden')).toBe(false);
+    for (const id of ['api-gateway', 'web-app', 'docs-site']) {
+      expect(collapsed.querySelector(`[aria-controls="threads-project-${id}"]`)?.getAttribute('aria-expanded')).toBe('false');
+      expect(collapsed.querySelector(`#threads-project-${id}`)?.hasAttribute('hidden')).toBe(true);
+    }
+
+    collapsed.querySelector<HTMLButtonElement>('[aria-label="Expand all groups"]')?.click();
+    const expanded = list.draw('uploads', 2, () => undefined);
+    expect(expanded.querySelector('#threads-Priority')?.hasAttribute('hidden')).toBe(false);
+    expect(expanded.querySelector('#threads-Projects')?.hasAttribute('hidden')).toBe(false);
+    for (const id of ['api-gateway', 'web-app', 'docs-site']) {
+      expect(expanded.querySelector(`[aria-controls="threads-project-${id}"]`)?.getAttribute('aria-expanded')).toBe('true');
+      expect(expanded.querySelector(`#threads-project-${id}`)?.hasAttribute('hidden')).toBe(false);
+    }
+  });
+
   it('collapses left indicator slot and empty left wrapper with display: none in primitives.css and surfaces.css', () => {
     const primitives = readFileSync(resolve(process.cwd(), 'src/web/primitives.css'), 'utf8');
     expect(primitives).toContain('.as-sb-right-ind');
@@ -367,9 +409,12 @@ describe('workspace shell controls', () => {
     expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
     expect(primitives).not.toMatch(/\.as-sb-ind\s*\{[^}]*(?<!min-)width:\s*16px;/s);
     expect(primitives).toMatch(/\.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-sidebar,\s*var\(--as-bg-subtle\)\);/s);
-    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-4px;\s*\}/s);
+    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-2px;\s*\}/s);
     expect(primitives).not.toContain('margin-inline-start: -5px');
+    expect(primitives).not.toContain('margin-inline-start: -4px');
     expect(primitives).toContain('[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon');
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*1px;\s*\}/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-ind \.as-mark\[data-shape='check'\],[\s\S]*?background:\s*transparent;/);
     expect(primitives).toContain('[data-as-sidebar-indicator-stack="single"] .as-sb-attn-stack');
     expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*display:\s*none;/s);
     expect(primitives).not.toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*hidden;/s);
@@ -383,8 +428,12 @@ describe('workspace shell controls', () => {
     expect(surfaces).toMatch(/\.side \.side-title\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/s);
     expect(surfaces).toMatch(/\.side \.side-ind-left\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
     expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-subtle\);/s);
-    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-4px;\s*\}/s);
+    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-2px;\s*\}/s);
     expect(surfaces).not.toContain('margin-inline-start: -5px');
+    expect(surfaces).not.toContain('margin-inline-start: -4px');
+    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*1px;\s*\}/s);
+    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-ind \.as-mark\[data-shape='check'\],[\s\S]*?background:\s*transparent;/);
+    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator="left"\] \.side-project-threads \.side-left\s*\{\s*min-width:\s*16px;\s*width:\s*auto;\s*flex:\s*0 0 auto;/s);
     expect(surfaces).toMatch(/\.side \.side-section-title\s*\{[^}]*font-size:\s*11px;[^}]*color:\s*var\(--as-text-muted\);[^}]*cursor:\s*default;/s);
     expect(surfaces).toMatch(/\.side \.side-section-title:hover\s*\{[^}]*background:\s*transparent;/s);
     expect(surfaces).toContain('.side[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon');

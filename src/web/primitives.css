@@ -4639,7 +4639,9 @@
  * - data-as-sidebar-indicator-stack: "stagger" (default) or "single". When "stagger",
  *   multiple indicators overlap horizontally with a knockout ring; when "single",
  *   indicators stack purely vertically (z-index) in a fixed 16px slot so only the
- *   highest-priority indicator is visible.
+ *   highest-priority indicator (first DOM child) is visible. Renderers must order
+ *   items highest-priority first: approval / input-needed / failed > running /
+ *   ready-for-test > adr / info > done.
  */
 .as-sb-row {
   display: flex;
@@ -4730,7 +4732,7 @@
 }
 
 .as-sb-attn-icon + .as-sb-attn-icon {
-  margin-inline-start: -4px;
+  margin-inline-start: -2px;
 }
 
 .as-sb-attn-icon:nth-child(1) { z-index: 4; }
@@ -4768,7 +4770,7 @@
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon {
   width: 12px;
   height: 12px;
-  box-shadow: 0 0 0 1.5px var(--as-bg-sidebar, var(--as-bg-subtle));
+  box-shadow: 0 0 0 1px var(--as-bg-sidebar, var(--as-bg-subtle));
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon svg {
@@ -4785,7 +4787,7 @@
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon + .as-sb-attn-icon {
-  margin-inline-start: -4px;
+  margin-inline-start: 1px;
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-ind .as-mark svg,
@@ -4800,6 +4802,14 @@
   justify-content: center;
   width: 12px;
   height: 12px;
+}
+
+[data-as-sidebar-indicator-style="dots"] .as-sb-ind .as-mark[data-shape='check'],
+[data-as-sidebar-indicator-style="dots"] .as-sb-right-ind .as-mark[data-shape='check'] {
+  padding: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--as-tone-success);
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-ind .as-mark::before,

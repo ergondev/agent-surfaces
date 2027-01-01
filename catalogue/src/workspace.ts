@@ -115,17 +115,29 @@ export const attentionIcon = (kind: AttentionKind): HTMLElement => {
   );
 };
 
+const ATTENTION_PRIORITY: Readonly<Record<AttentionKind, number>> = {
+  approval: 0,
+  question: 1,
+  'ready-for-test': 2,
+  'adr-review': 3,
+};
+
+/** Sort attention kinds highest-priority first so `single` stack mode shows the most urgent badge. */
+export const sortAttentionKinds = (items: readonly AttentionKind[]): AttentionKind[] =>
+  [...items].sort((a, b) => ATTENTION_PRIORITY[a] - ATTENTION_PRIORITY[b]);
+
 export const attentionStack = (items: readonly AttentionKind[]): HTMLElement => {
-  const label = items.map((kind) => ATTENTION_META[kind].label).join(', ');
+  const ordered = sortAttentionKinds(items);
+  const label = ordered.map((kind) => ATTENTION_META[kind].label).join(', ');
   return h(
     'span',
     {
       class: 'as-sb-attn-stack',
-      'data-attn-count': String(items.length),
+      'data-attn-count': String(ordered.length),
       title: label,
       'aria-label': label,
     },
-    items.map(attentionIcon),
+    ordered.map(attentionIcon),
   );
 };
 
@@ -175,7 +187,7 @@ export const projectAppIcon = (project: ProjectInfo): HTMLElement =>
     {
       class: 'side-project-icon',
       'data-project-icon': project.id,
-      style: `--project-badge-bg: ${project.badgeBg}; --project-badge-fg: ${project.badgeFg}`,
+      style: { '--project-badge-bg': project.badgeBg, '--project-badge-fg': project.badgeFg },
       'aria-hidden': 'true',
     },
     s(
@@ -201,8 +213,8 @@ const talk = (ask: string, answer: string): readonly DeliveryEvent[] => [
 ];
 
 export const THREADS: readonly ThreadInfo[] = [
-  { id: 'uploads', title: 'Large files stop on a slow network', group: 'Priority', state: 'working', attention: ['ready-for-test', 'question'], note: 'Builder tests the repair', opening: mainStory() },
-  { id: 'days', title: 'How long we keep an open upload', group: 'Priority', state: 'waiting', attention: ['adr-review', 'approval'], note: 'Waits for your answer', opening: talk('How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?') },
+  { id: 'uploads', title: 'Large files stop on a slow network', group: 'Priority', state: 'working', attention: ['question', 'ready-for-test'], note: 'Builder tests the repair', opening: mainStory() },
+  { id: 'days', title: 'How long we keep an open upload', group: 'Priority', state: 'waiting', attention: ['approval', 'adr-review'], note: 'Waits for your answer', opening: talk('How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?') },
   { id: 'inbox', title: 'Inbox', group: null, state: 'waiting', attention: ['question'], note: 'One question', opening: talk('What needs my attention?', 'The upload team needs a decision on how long to keep incomplete files. Shall I collect the retention figures?') },
   { id: 'retry', title: 'Retry limit on mobile', group: 'Priority', state: 'warning', attention: ['approval'], note: 'Test failed', opening: talk('Check the retry limit on a phone.', 'The client stopped after eight attempts. The server allows twelve. I will check the client settings.') },
   { id: 'rate-limit', title: 'Token bucket burst limit', group: 'Projects', project: 'api-gateway', state: 'working', attention: ['ready-for-test'], note: 'Running load check', opening: talk('Verify the token bucket burst limit.', 'Burst handling passed at 2x baseline. Running one more soak check before handoff.') },
@@ -311,7 +323,7 @@ export class ThreadList {
     const renderGroup = (name: Group): HTMLElement | null => {
       const threads = found.filter((thread) => thread.group === name);
       if (!threads.length) return null;
-      const expanded = !this.closed.has(name);
+      const expanded = name === 'Projects' ? true : !this.closed.has(name);
       const id = `threads-${name}`;
       const body = name === 'Projects'
         ? h('div', { class: 'side-list side-projects', id, hidden: !expanded },
@@ -338,8 +350,9 @@ export class ThreadList {
           )
         : h('ul', { class: 'side-list', id, hidden: !expanded }, threads.map((item) => h('li', { 'data-k': item.id }, row(item))));
       if (name === 'Projects') {
-        return h('section', { 'data-k': name },
-          h('div', { class: 'side-section-title' },
+        const headingId = 'side-projects-heading';
+        return h('section', { 'data-k': name, 'aria-labelledby': headingId },
+          h('h3', { class: 'side-section-title', id: headingId },
             h('span', { class: 'side-group-label' }, name)),
           body,
         );
@@ -419,7 +432,10 @@ export class ThreadList {
           this.redraw();
         }),
         workspaceButton('Collapse all groups', 'chevron-right', () => {
-          for (const group of Object.keys(GROUPS) as Group[]) this.closed.add(group);
+          for (const group of Object.keys(GROUPS) as Group[]) {
+            if (group !== 'Projects') this.closed.add(group);
+          }
+          for (const project of PROJECTS) this.closedProjects.add(project.id);
           this.redraw();
         }),
         workspaceButton('Show settled threads', 'archive', () => {
