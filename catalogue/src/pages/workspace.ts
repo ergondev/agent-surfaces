@@ -117,6 +117,7 @@ export function workspacePage(): Page {
       'A small screen shows one part at a time, and each part keeps its state.',
       'Sidebar status indicators support left (default) and right placement via data-as-sidebar-indicator, collapsing the left slot when empty so text shifts cleanly left.',
       'Numeric count badges toggle independently via data-as-sidebar-counts (show or hide) so all four position and count combinations work.',
+      'Section headers (Priority, Projects, Snoozed, Settled) and project rows share exact horizontal padding and icon/label columns with Inbox, swap their leading icon to a chevron on hover/focus, and support stackable attention icons.',
     ],
     controls: {
       indicator: { kind: 'choice', options: [...SIDEBAR_INDICATOR_POSITIONS] },

@@ -7,7 +7,7 @@ import {
   type SidebarIndicatorPosition,
 } from '../../src/web/sidebar-indicator.js';
 import type { DeliveryEvent } from './delivery.js';
-import { h, render, type Child } from './dom.js';
+import { h, render, s, type Child } from './dom.js';
 import { avatar, icon, mark, p, participant } from './preview/draw.js';
 import { mainStory } from './story.js';
 
@@ -56,15 +56,73 @@ export function hereNow(presence: PresenceName): Child {
 
 // ---------------------------------------------------------------- the left panel
 
-const GROUPS = {
+const TOP_GROUPS = {
   Priority: 'star',
-  Snoozed: 'clock',
   Projects: 'folder',
-  Orchestrators: 'branch',
+} as const;
+
+const BOTTOM_GROUPS = {
+  Snoozed: 'clock',
   Settled: 'archive',
 } as const;
 
+const GROUPS = {
+  ...TOP_GROUPS,
+  ...BOTTOM_GROUPS,
+} as const;
+
 type Group = keyof typeof GROUPS;
+
+export type AttentionKind = 'ready-for-test' | 'adr-review' | 'question' | 'approval';
+
+const ATTENTION_META: Readonly<Record<AttentionKind, { readonly label: string; readonly path: string }>> = {
+  'ready-for-test': {
+    label: 'Ready for test',
+    path: 'M6 2h4M7 2v3.5L3.5 12a1 1 0 0 0 .9 1.5h7.2a1 1 0 0 0 .9-1.5L9 5.5V2M5.5 10h5',
+  },
+  'adr-review': {
+    label: 'ADR / plan review',
+    path: 'M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M6 8h4M6 10.5h4',
+  },
+  question: {
+    label: 'Question prompt',
+    path: 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM6.3 6.3a1.75 1.75 0 0 1 3.4.6c0 1.2-1.7 1.4-1.7 2.4M8 11.4h.01',
+  },
+  approval: {
+    label: 'Approval needed',
+    path: 'M8 2.5l5 2v4c0 2.8-2.2 4.5-5 5-2.8-.5-5-2.2-5-5v-4z',
+  },
+};
+
+export const attentionIcon = (kind: AttentionKind): HTMLElement => {
+  const meta = ATTENTION_META[kind];
+  return h(
+    'span',
+    {
+      class: 'as-sb-attn-icon',
+      'data-attn': kind,
+      title: meta.label,
+      'aria-label': meta.label,
+      role: 'img',
+    },
+    s('svg', { viewBox: '0 0 16 16', 'aria-hidden': 'true' }, s('path', { d: meta.path })),
+  );
+};
+
+export const attentionStack = (items: readonly AttentionKind[]): HTMLElement => {
+  const label = items.map((kind) => ATTENTION_META[kind].label).join(', ');
+  return h(
+    'span',
+    {
+      class: 'as-sb-attn-stack',
+      'data-attn-count': String(items.length),
+      title: label,
+      'aria-label': label,
+    },
+    items.map(attentionIcon),
+  );
+};
+
 const STATE_MARK = {
   working: () => mark('ring', 'progress'),
   waiting: () => mark('question', 'info'),
@@ -73,11 +131,25 @@ const STATE_MARK = {
   idle: () => mark('hollow', 'neutral'),
 } as const;
 
+export interface ProjectInfo {
+  readonly id: string;
+  readonly name: string;
+  readonly icon: string;
+}
+
+export const PROJECTS: readonly ProjectInfo[] = [
+  { id: 'api-gateway', name: 'api-gateway', icon: 'code' },
+  { id: 'web-app', name: 'web-app', icon: 'table' },
+  { id: 'docs-site', name: 'docs-site', icon: 'document' },
+];
+
 export interface ThreadInfo {
   readonly id: string;
   readonly title: string;
   readonly group: Group | null;
+  readonly project?: string;
   readonly state: keyof typeof STATE_MARK;
+  readonly attention?: readonly AttentionKind[];
   readonly note: string;
   readonly opening: readonly DeliveryEvent[];
 }
@@ -87,16 +159,16 @@ const talk = (ask: string, answer: string): readonly DeliveryEvent[] => [
 ];
 
 export const THREADS: readonly ThreadInfo[] = [
-  { id: 'uploads', title: 'Large files stop on a slow network', group: 'Priority', state: 'working', note: 'Builder tests the repair', opening: mainStory() },
-  { id: 'days', title: 'How long we keep an open upload', group: 'Priority', state: 'waiting', note: 'Waits for your answer', opening: talk('How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?') },
-  { id: 'inbox', title: 'Inbox', group: null, state: 'waiting', note: 'One question', opening: talk('What needs my attention?', 'The upload team needs a decision on how long to keep incomplete files. Shall I collect the retention figures?') },
-  { id: 'retry', title: 'Retry limit on mobile', group: 'Priority', state: 'warning', note: 'Test failed', opening: talk('Check the retry limit on a phone.', 'The client stopped after eight attempts. The server allows twelve. I will check the client settings.') },
+  { id: 'uploads', title: 'Large files stop on a slow network', group: 'Priority', state: 'working', attention: ['ready-for-test', 'question'], note: 'Builder tests the repair', opening: mainStory() },
+  { id: 'days', title: 'How long we keep an open upload', group: 'Priority', state: 'waiting', attention: ['adr-review', 'approval'], note: 'Waits for your answer', opening: talk('How long must the server keep an open upload?', 'Most people come back on the same day. The last one came back after five days.\n\nIs it correct that we keep an open upload for seven days?') },
+  { id: 'inbox', title: 'Inbox', group: null, state: 'waiting', attention: ['question'], note: 'One question', opening: talk('What needs my attention?', 'The upload team needs a decision on how long to keep incomplete files. Shall I collect the retention figures?') },
+  { id: 'retry', title: 'Retry limit on mobile', group: 'Priority', state: 'warning', attention: ['approval'], note: 'Test failed', opening: talk('Check the retry limit on a phone.', 'The client stopped after eight attempts. The server allows twelve. I will check the client settings.') },
+  { id: 'rate-limit', title: 'Token bucket burst limit', group: 'Projects', project: 'api-gateway', state: 'working', attention: ['ready-for-test'], note: 'Running load check', opening: talk('Verify the token bucket burst limit.', 'Burst handling passed at 2x baseline. Running one more soak check before handoff.') },
+  { id: 'words', title: 'Clear words for each error', group: 'Projects', project: 'web-app', state: 'done', note: 'Review complete', opening: talk('Find every error text that blames the person.', 'I found three of them. "Invalid file" is the worst one, because the server was only too slow.\n\n- "Invalid file" is now "The file did not arrive. Try again."\n- "Bad request" is now "We could not read this file."\n- "Denied" is now "Only an owner can do this."') },
+  { id: 'docs', title: 'Help centre', group: 'Projects', project: 'docs-site', state: 'waiting', attention: ['adr-review'], note: 'Waiting for review', opening: talk('Is the help page ready?', 'The draft covers lost connections and the retry limit. Can you check the last paragraph?') },
   { id: 'numbers', title: 'Upload numbers for December', group: 'Snoozed', state: 'done', note: 'Report ready', opening: talk('How many uploads failed this month?', '412 of 18,300 uploads failed. 371 of them had a file above 100 MB, and the repair is for exactly this case.') },
-  { id: 'words', title: 'Clear words for each error', group: 'Projects', state: 'done', note: 'Review complete', opening: talk('Find every error text that blames the person.', 'I found three of them. "Invalid file" is the worst one, because the server was only too slow.\n\n- "Invalid file" is now "The file did not arrive. Try again."\n- "Bad request" is now "We could not read this file."\n- "Denied" is now "Only an owner can do this."') },
-  { id: 'docs', title: 'Help centre', group: 'Projects', state: 'waiting', note: 'Waiting for review', opening: talk('Is the help page ready?', 'The draft covers lost connections and the retry limit. Can you check the last paragraph?') },
-  { id: 'release', title: 'Release coordinator', group: 'Orchestrators', state: 'waiting', note: 'Waiting for a date', opening: talk('Organise the next release.', 'The release notes are ready. Which day should we publish them?') },
   { id: 'empty', title: 'An upload with an empty file', group: 'Settled', state: 'done', note: 'Test passed', opening: talk('What happens with an empty file?', 'It now gives a clear reason and no retry. A test makes sure that it stays like this.') },
-  { id: 'new', title: 'New thread', group: 'Projects', state: 'idle', note: 'Ready for a message', opening: [] },
+  { id: 'new', title: 'New thread', group: 'Projects', project: 'api-gateway', state: 'idle', note: 'Ready for a message', opening: [] },
 ];
 
 export const noteOf = ({ id, note }: Pick<ThreadInfo, 'id' | 'note'>, waits: number): string => (id !== 'uploads' || waits === 0 ? note : waits === 1 ? '1 finding waits' : `${waits} findings wait`);
@@ -110,6 +182,8 @@ export class ThreadList {
   private attention = false;
   private readonly collapsed = new Set<Group>(['Snoozed', 'Settled']);
   private readonly searchCollapsed = new Set<Group>();
+  private readonly collapsedProjects = new Set<string>();
+  private readonly searchCollapsedProjects = new Set<string>();
   private visits: string[] = [];
   private at = -1;
   environment = 'local';
@@ -120,8 +194,17 @@ export class ThreadList {
     return this.query.trim() ? this.searchCollapsed : this.collapsed;
   }
 
+  private get closedProjects(): Set<string> {
+    return this.query.trim() ? this.searchCollapsedProjects : this.collapsedProjects;
+  }
+
   private toggle(group: Group): void {
     if (!this.closed.delete(group)) this.closed.add(group);
+    this.redraw();
+  }
+
+  private toggleProject(projectId: string): void {
+    if (!this.closedProjects.delete(projectId)) this.closedProjects.add(projectId);
     this.redraw();
   }
 
@@ -133,33 +216,88 @@ export class ThreadList {
     }
   }
 
+  private leadSwap(glyph: string, expanded: boolean): HTMLElement {
+    return h(
+      'span',
+      { class: 'side-lead-swap as-sb-lead-swap', 'aria-hidden': 'true' },
+      h('span', { class: 'side-lead-icon as-sb-lead-icon' }, icon(glyph)),
+      h('span', { class: 'side-lead-chevron as-sb-lead-chevron' }, icon(expanded ? 'chevron-down' : 'chevron-right')),
+    );
+  }
+
   draw(chosen: string, waits: number, close: () => void, indicator: SidebarIndicatorPosition = 'left', showCounts = true): HTMLElement {
     const position = normalizeSidebarIndicatorPosition(indicator);
     const right = position === 'right';
     const counts = showCounts ? 'show' : 'hide';
     if (this.visits[this.at] !== chosen) this.visits.splice(++this.at, Infinity, chosen);
     const query = this.query.trim().toLowerCase();
-    const found = THREADS.filter(({ id, title, state }) =>
+    const found = THREADS.filter(({ id, title, state, attention }) =>
       (id !== 'new' || this.visits.includes(id)) && title.toLowerCase().includes(query) &&
-      (!this.attention || state === 'waiting' || state === 'warning' || (id === 'uploads' && waits > 0)),
+      (!this.attention || state === 'waiting' || state === 'warning' || (attention?.length ?? 0) > 0 || (id === 'uploads' && waits > 0)),
     );
+    const renderIndicator = (thread: ThreadInfo): HTMLElement =>
+      thread.attention && thread.attention.length > 0 ? attentionStack(thread.attention) : STATE_MARK[thread.state]();
     const row = (thread: ThreadInfo): HTMLElement => {
-      const { id, title, state, group } = thread;
+      const { id, title, group } = thread;
       const note = noteOf(thread, waits);
       const badge = id === 'uploads' && waits > 0 ? waits : null;
-      const leadingIcon = !group ? icon('inbox') : group === 'Orchestrators' ? icon('agent') : null;
+      const isInbox = group === null;
+      const leadingIcon = isInbox ? icon('inbox') : null;
       return h('button', {
         class: 'side-row as-sb-row', type: 'button', 'data-k': id, 'aria-current': id === chosen ? 'true' : null,
         title: `${title} · ${note}`, onclick: () => this.pick(id),
       },
       h('span', { class: 'side-left as-sb-left-slot' },
         leadingIcon,
-        h('span', { class: 'side-ind-left as-sb-ind', 'aria-hidden': right ? 'true' : null }, STATE_MARK[state]()),
+        !isInbox ? h('span', { class: 'side-ind-left as-sb-ind', 'aria-hidden': right ? 'true' : null }, renderIndicator(thread)) : null,
       ),
       h('span', { class: 'side-title' }, title),
       badge !== null ? h('span', { class: 'side-count as-sb-badge', 'aria-hidden': 'true' }, badge) : null,
-      h('span', { class: 'side-ind-right as-sb-right-ind', 'aria-hidden': !right ? 'true' : null }, STATE_MARK[state]()),
+      h('span', { class: 'side-ind-right as-sb-right-ind', 'aria-hidden': !isInbox && !right ? 'true' : null }, renderIndicator(thread)),
       h('span', { class: 'sr' }, note));
+    };
+    const renderGroup = (name: Group): HTMLElement | null => {
+      const threads = found.filter((thread) => thread.group === name);
+      if (!threads.length) return null;
+      const expanded = !this.closed.has(name);
+      const id = `threads-${name}`;
+      const body = name === 'Projects'
+        ? h('div', { class: 'side-list side-projects', id, hidden: !expanded },
+            PROJECTS.map((project) => {
+              const pThreads = threads.filter((thread) => thread.project === project.id);
+              if (!pThreads.length) return null;
+              const pExpanded = !this.closedProjects.has(project.id);
+              const pid = `threads-project-${project.id}`;
+              return h('div', { class: 'side-project', 'data-k': `project-${project.id}` },
+                h('button', {
+                  type: 'button',
+                  class: 'side-project-row as-sb-toggle',
+                  'aria-controls': pid,
+                  'aria-expanded': pExpanded,
+                  onclick: () => this.toggleProject(project.id),
+                },
+                this.leadSwap(project.icon, pExpanded),
+                h('span', { class: 'side-project-label' }, project.name),
+                h('span', { class: 'side-count as-sb-badge' }, pThreads.length)),
+                h('ul', { class: 'side-list side-project-threads', id: pid, hidden: !pExpanded },
+                  pThreads.map((item) => h('li', { 'data-k': item.id }, row(item)))),
+              );
+            }),
+          )
+        : h('ul', { class: 'side-list', id, hidden: !expanded }, threads.map((item) => h('li', { 'data-k': item.id }, row(item))));
+      return h('section', { 'data-k': name },
+        h('button', {
+          type: 'button',
+          class: 'side-group as-sb-toggle',
+          'aria-controls': id,
+          'aria-expanded': expanded,
+          onclick: () => this.toggle(name),
+        },
+        this.leadSwap(GROUPS[name], expanded),
+        h('span', { class: 'side-group-label' }, name),
+        h('span', { class: 'side-count as-sb-badge' }, threads.length)),
+        body,
+      );
     };
     return h(
       'nav', { class: 'side', id: 'workspace-threads', 'aria-label': 'Threads', 'data-k': 'side', [SIDEBAR_INDICATOR_ATTR]: position, [SIDEBAR_COUNTS_ATTR]: counts },
@@ -174,6 +312,7 @@ export class ThreadList {
           oninput: (event: Event) => {
             this.query = (event.currentTarget as HTMLInputElement).value;
             this.searchCollapsed.clear();
+            this.searchCollapsedProjects.clear();
             this.redraw();
           },
         }),
@@ -185,23 +324,17 @@ export class ThreadList {
           this.query = '';
           this.attention = false;
           this.collapsed.delete('Projects');
+          this.collapsedProjects.delete('api-gateway');
           this.pick('new');
         }),
       ),
       h('div', { class: 'side-groups' },
         found.filter(({ group }) => group === null).map(row),
         found.length === 0 ? h('p', { class: 'as-empty' }, 'No matching threads') : null,
-        (Object.keys(GROUPS) as Group[]).map((name) => {
-          const threads = found.filter((thread) => thread.group === name);
-          if (!threads.length) return null;
-          const expanded = !this.closed.has(name);
-          const id = `threads-${name}`;
-          return h('section', { 'data-k': name },
-            h('button', { type: 'button', class: 'side-group', 'aria-controls': id, 'aria-expanded': expanded, onclick: () => this.toggle(name) },
-              icon(GROUPS[name]), h('span', null, name), h('span', { class: 'side-count as-sb-badge' }, threads.length), icon(expanded ? 'chevron-down' : 'chevron-right')),
-            h('ul', { class: 'side-list', id, hidden: !expanded }, threads.map((item) => h('li', { 'data-k': item.id }, row(item)))),
-          );
-        }),
+        (Object.keys(TOP_GROUPS) as Group[]).map(renderGroup),
+        h('div', { class: 'side-groups-bottom' },
+          (Object.keys(BOTTOM_GROUPS) as Group[]).map(renderGroup),
+        ),
       ),
       h('section', { class: 'side-hosts', 'aria-label': 'Environments' },
         h('strong', null, 'Environments'),
@@ -211,7 +344,11 @@ export class ThreadList {
         }, icon('terminal'), host, this.environment === host ? mark('check', 'success') : null)),
       ),
       h('div', { class: 'side-tools' },
-        workspaceButton('Expand all groups', 'chevron-down', () => { this.closed.clear(); this.redraw(); }),
+        workspaceButton('Expand all groups', 'chevron-down', () => {
+          this.closed.clear();
+          this.closedProjects.clear();
+          this.redraw();
+        }),
         workspaceButton('Collapse all groups', 'chevron-right', () => {
           for (const group of Object.keys(GROUPS) as Group[]) this.closed.add(group);
           this.redraw();
