@@ -447,29 +447,31 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   flex: none;
-  border-radius: 9999px;
-  background: var(--as-bg-subtle);
-  box-shadow: 0 0 0 1.5px var(--as-bg-subtle);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
   box-sizing: border-box;
-}
-.side .side-row[aria-current] .as-sb-attn-icon,
-.side .side-row:hover .as-sb-attn-icon {
-  background: color-mix(in srgb, var(--as-text-primary) 8%, var(--as-bg-subtle));
-  box-shadow: 0 0 0 1.5px color-mix(in srgb, var(--as-text-primary) 8%, var(--as-bg-subtle));
+  transition: margin-inline-start 140ms ease;
 }
 .side .as-sb-attn-icon + .as-sb-attn-icon {
   margin-inline-start: -6px;
+}
+.side .as-sb-attn-stack:hover .as-sb-attn-icon + .as-sb-attn-icon,
+.side .as-sb-attn-stack:focus-within .as-sb-attn-icon + .as-sb-attn-icon,
+.side .side-row:hover .as-sb-attn-icon + .as-sb-attn-icon,
+.side .side-row:focus-within .as-sb-attn-icon + .as-sb-attn-icon {
+  margin-inline-start: 2px;
 }
 .side .as-sb-attn-icon:nth-child(1) { z-index: 4; }
 .side .as-sb-attn-icon:nth-child(2) { z-index: 3; }
 .side .as-sb-attn-icon:nth-child(3) { z-index: 2; }
 .side .as-sb-attn-icon:nth-child(n+4) { z-index: 1; }
 .side .as-sb-attn-icon svg {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -483,10 +485,18 @@
 .side[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon {
   width: 10px;
   height: 10px;
-  box-shadow: 0 0 0 1.5px var(--as-bg-subtle);
+  background: transparent;
+  box-shadow: none;
+  border: 0;
 }
 .side[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon + .as-sb-attn-icon {
   margin-inline-start: -4px;
+}
+.side[data-as-sidebar-indicator-style="dots"] .as-sb-attn-stack:hover .as-sb-attn-icon + .as-sb-attn-icon,
+.side[data-as-sidebar-indicator-style="dots"] .as-sb-attn-stack:focus-within .as-sb-attn-icon + .as-sb-attn-icon,
+.side[data-as-sidebar-indicator-style="dots"] .side-row:hover .as-sb-attn-icon + .as-sb-attn-icon,
+.side[data-as-sidebar-indicator-style="dots"] .side-row:focus-within .as-sb-attn-icon + .as-sb-attn-icon {
+  margin-inline-start: 3px;
 }
 .side[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon svg {
   display: none;
@@ -539,10 +549,17 @@
   grid-area: 1 / 1;
   margin-inline-start: 0;
 }
-.side[data-as-sidebar-indicator-stack="single"] .as-sb-attn-icon + .as-sb-attn-icon {
+.side[data-as-sidebar-indicator-stack="single"] .as-sb-attn-icon + .as-sb-attn-icon,
+.side[data-as-sidebar-indicator-stack="single"] .as-sb-attn-stack:hover .as-sb-attn-icon + .as-sb-attn-icon,
+.side[data-as-sidebar-indicator-stack="single"] .as-sb-attn-stack:focus-within .as-sb-attn-icon + .as-sb-attn-icon,
+.side[data-as-sidebar-indicator-stack="single"] .side-row:hover .as-sb-attn-icon + .as-sb-attn-icon,
+.side[data-as-sidebar-indicator-stack="single"] .side-row:focus-within .as-sb-attn-icon + .as-sb-attn-icon {
   margin-inline-start: 0;
   visibility: hidden;
   pointer-events: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .side .as-sb-attn-icon { transition: none; }
 }
 .side .side-row > .as-icon { color: var(--as-text-muted); }
 .side .side-left { display: inline-flex; align-items: center; justify-content: flex-start; gap: 6px; width: auto; min-width: 0; flex: none; color: var(--as-text-muted); }
@@ -608,7 +625,37 @@
   flex: 0 0 auto;
   justify-content: center;
 }
-.side .as-mark[data-shape='check'] { border-radius: 50%; padding: 2px; background: var(--as-tone-success); color: var(--as-bg-surface); }
+.side .as-sb-ind .as-mark,
+.side .as-sb-right-ind .as-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  box-sizing: border-box;
+}
+.side .as-sb-ind .as-mark svg,
+.side .as-sb-right-ind .as-mark svg {
+  width: 14px;
+  height: 14px;
+}
+.side .as-mark[data-shape='check'] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--as-tone-success);
+  color: var(--as-bg-surface);
+  box-sizing: border-box;
+}
+.side .as-mark[data-shape='check'] svg {
+  width: 10px;
+  height: 10px;
+}
 .side-hosts { padding-top: 8px; }
 .side-hosts strong { display: block; padding: 4px 8px; font-size: var(--as-font-size-xs); }
 .side .side-hosts button { min-height: 26px; padding-inline: 8px; gap: 8px; }

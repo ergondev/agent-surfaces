@@ -26,7 +26,7 @@ const presenceOf = (view: View): PresenceName => (Object.hasOwn(PRESENCES, view.
 const threadOf = (view: View): (typeof THREADS)[number] => THREADS.find((thread) => thread.id === view.props['thread']) ?? (THREADS[0] as (typeof THREADS)[number]);
 const pillOf = (view: View): PillPanel => (PILL_PANELS.includes(view.props['pill'] as PillPanel) ? (view.props['pill'] as PillPanel) : 'collapsed');
 const indicatorOf = (view: View): SidebarIndicatorPosition => normalizeSidebarIndicatorPosition(view.props['indicator']);
-const countsOf = (view: View): boolean => view.props['counts'] !== 'false';
+const countsOf = (view: View): boolean => view.props['counts'] === 'true';
 const indicatorStyleOf = (view: View): SidebarIndicatorStyle => normalizeSidebarIndicatorStyle(view.props['style']);
 const indicatorStackOf = (view: View): SidebarIndicatorStack => normalizeSidebarIndicatorStack(view.props['stack']);
 
@@ -123,9 +123,9 @@ export function workspacePage(): Page {
       'Queued messages appear above the composer on a distinct tonal surface as clean rows with a left queued icon and no heavy wrapper box.',
       'Presence is a face, a soft ground and a name at the cursor. It never moves a row, and it never needs a box.',
       'A small screen shows one part at a time, and each part keeps its state.',
-      'Sidebar status indicators support left (default) and right placement via data-as-sidebar-indicator, collapsing the left slot when empty so text shifts cleanly left.',
-      'Numeric count badges toggle independently via data-as-sidebar-counts (show or hide) so all four position and count combinations work.',
-      'Indicator glyph style (icons or dots) and stacking mode (stagger or single) toggle independently via data-as-sidebar-indicator-style and data-as-sidebar-indicator-stack.',
+      'Sidebar status indicators support right (default) and left placement via data-as-sidebar-indicator, collapsing the left slot when empty so text shifts cleanly left.',
+      'Numeric count badges toggle independently via data-as-sidebar-counts (hide by default, or show) so all four position and count combinations work.',
+      'Indicator glyph style (icons by default, or dots) and stacking mode (stagger by default, or single) toggle independently via data-as-sidebar-indicator-style and data-as-sidebar-indicator-stack.',
       'Projects renders as a quiet non-interactive section label with no hover or chevron; each project row displays a distinct app icon that swaps to a chevron on hover/focus.',
     ],
     controls: {

@@ -4629,19 +4629,19 @@
 /* ---------------------------------------------------------------- sidebar status indicator placement */
 
 /* Framework-agnostic placement contract controlled by four independent attributes:
- * - data-as-sidebar-indicator: "left" (default) or "right". When "right", the left
+ * - data-as-sidebar-indicator: "right" (default) or "left". When "right", the left
  *   indicator is collapsed (display: none) and .as-sb-left-slot collapses when it has
  *   no visible children so row text shifts cleanly left with zero dead gap.
- * - data-as-sidebar-counts: "show" (default) or "hide". When "hide", numeric
+ * - data-as-sidebar-counts: "hide" (default) or "show". When "hide", numeric
  *   .as-sb-badge elements are collapsed (display: none).
  * - data-as-sidebar-indicator-style: "icons" (default) or "dots". When "dots",
  *   attention/status glyphs render as crisp coloured semantic dots.
  * - data-as-sidebar-indicator-stack: "stagger" (default) or "single". When "stagger",
- *   multiple indicators overlap horizontally with a knockout ring; when "single",
- *   indicators stack purely vertically (z-index) in a fixed 16px slot so only the
- *   highest-priority indicator (first DOM child) is visible. Renderers must order
- *   items highest-priority first: approval / input-needed / failed > running /
- *   ready-for-test > adr / info > done.
+ *   multiple indicators overlap cleanly without an outline ring and spread apart
+ *   on hover/focus-within; when "single", indicators stack purely vertically (z-index)
+ *   in a fixed 16px slot so only the highest-priority indicator (first DOM child)
+ *   is visible. Renderers must order items highest-priority first: approval /
+ *   input-needed / failed > running / ready-for-test > adr / info > done.
  */
 .as-sb-row {
   display: flex;
@@ -4710,7 +4710,7 @@
   }
 }
 
-/* Stackable attention/status icons (staggered ~50% horizontal overlap matching T3 Infinity, or single vertical stack) */
+/* Stackable attention/status icons (staggered overlap with hover/focus unstagger, or single vertical stack) */
 .as-sb-attn-stack {
   display: inline-flex;
   align-items: center;
@@ -4726,18 +4726,26 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 14px;
+  height: 14px;
   flex: none;
-  border-radius: 9999px;
-  background: var(--as-bg-sidebar, var(--as-bg-subtle));
-  box-shadow: 0 0 0 1.5px var(--as-bg-sidebar, var(--as-bg-subtle));
+  background: transparent;
+  box-shadow: none;
+  border: 0;
   box-sizing: border-box;
+  transition: margin-inline-start 140ms ease;
 }
 
-/* ~50% overlap on 16px circular badges (matching T3 Infinity desktop & Android: margin -6px / cutout ring) */
+/* Stagger overlap without outline rings; spreads apart cleanly on hover/focus-within */
 .as-sb-attn-icon + .as-sb-attn-icon {
   margin-inline-start: -6px;
+}
+
+.as-sb-attn-stack:hover .as-sb-attn-icon + .as-sb-attn-icon,
+.as-sb-attn-stack:focus-within .as-sb-attn-icon + .as-sb-attn-icon,
+.as-sb-row:hover .as-sb-attn-icon + .as-sb-attn-icon,
+.as-sb-row:focus-within .as-sb-attn-icon + .as-sb-attn-icon {
+  margin-inline-start: 2px;
 }
 
 .as-sb-attn-icon:nth-child(1) { z-index: 4; }
@@ -4746,8 +4754,8 @@
 .as-sb-attn-icon:nth-child(n+4) { z-index: 1; }
 
 .as-sb-attn-icon svg {
-  width: 11px;
-  height: 11px;
+  width: 14px;
+  height: 14px;
   fill: none;
   stroke: currentColor;
   stroke-width: 1.5;
@@ -4771,11 +4779,13 @@
   color: var(--as-tone-warning);
 }
 
-/* Dots style: crisp semantic status dots with ~50% staggered overlap */
+/* Dots style: crisp semantic status dots with staggered overlap and hover unstagger */
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon {
   width: 10px;
   height: 10px;
-  box-shadow: 0 0 0 1.5px var(--as-bg-sidebar, var(--as-bg-subtle));
+  background: transparent;
+  box-shadow: none;
+  border: 0;
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon svg {
@@ -4793,6 +4803,13 @@
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon + .as-sb-attn-icon {
   margin-inline-start: -4px;
+}
+
+[data-as-sidebar-indicator-style="dots"] .as-sb-attn-stack:hover .as-sb-attn-icon + .as-sb-attn-icon,
+[data-as-sidebar-indicator-style="dots"] .as-sb-attn-stack:focus-within .as-sb-attn-icon + .as-sb-attn-icon,
+[data-as-sidebar-indicator-style="dots"] .as-sb-row:hover .as-sb-attn-icon + .as-sb-attn-icon,
+[data-as-sidebar-indicator-style="dots"] .as-sb-row:focus-within .as-sb-attn-icon + .as-sb-attn-icon {
+  margin-inline-start: 3px;
 }
 
 [data-as-sidebar-indicator-style="dots"] .as-sb-ind .as-mark svg,
@@ -4842,10 +4859,20 @@
   margin-inline-start: 0;
 }
 
-[data-as-sidebar-indicator-stack="single"] .as-sb-attn-icon + .as-sb-attn-icon {
+[data-as-sidebar-indicator-stack="single"] .as-sb-attn-icon + .as-sb-attn-icon,
+[data-as-sidebar-indicator-stack="single"] .as-sb-attn-stack:hover .as-sb-attn-icon + .as-sb-attn-icon,
+[data-as-sidebar-indicator-stack="single"] .as-sb-attn-stack:focus-within .as-sb-attn-icon + .as-sb-attn-icon,
+[data-as-sidebar-indicator-stack="single"] .as-sb-row:hover .as-sb-attn-icon + .as-sb-attn-icon,
+[data-as-sidebar-indicator-stack="single"] .as-sb-row:focus-within .as-sb-attn-icon + .as-sb-attn-icon {
   margin-inline-start: 0;
   visibility: hidden;
   pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .as-sb-attn-icon {
+    transition: none;
+  }
 }
 
 .as-sb-ind {
@@ -4855,6 +4882,40 @@
   min-width: 16px;
   height: 16px;
   flex: 0 0 auto;
+}
+
+/* Uniform 14px box across all sidebar status marks (including done check) */
+.as-sb-ind .as-mark,
+.as-sb-right-ind .as-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+.as-sb-ind .as-mark svg,
+.as-sb-right-ind .as-mark svg {
+  width: 14px;
+  height: 14px;
+}
+
+.as-sb-ind .as-mark[data-shape='check'],
+.as-sb-right-ind .as-mark[data-shape='check'] {
+  width: 14px;
+  height: 14px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--as-tone-success);
+  color: var(--as-bg-surface);
+}
+
+.as-sb-ind .as-mark[data-shape='check'] svg,
+.as-sb-right-ind .as-mark[data-shape='check'] svg {
+  width: 10px;
+  height: 10px;
 }
 
 .as-sb-badge {
@@ -5863,7 +5924,7 @@
   @media (prefers-reduced-motion: reduce) {
     :is(.as-fold, .as-fold-body, .as-live-mark, .as-live-rays, .as-live-shape, .as-shimmer, .as-roll, .as-roll-text,
       .as-press, .as-active-arc, .as-button, .as-progress-fill, .as-progress-failed),
-    :is(.as-rt-row, .as-rt-swap > *, .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg, .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-dp-pending-toggle, .as-dp-pending-chevron, .as-sb-lead-icon, .as-sb-lead-chevron),
+    :is(.as-rt-row, .as-rt-swap > *, .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg, .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-dp-pending-toggle, .as-dp-pending-chevron, .as-sb-lead-icon, .as-sb-lead-chevron, .as-sb-attn-icon),
     .as-rt-action::before,
     .as-button[aria-busy="true"]::before {
       animation: none !important;
@@ -5884,7 +5945,7 @@
   :is(.as-fold, .as-fold-body, .as-live-mark, .as-live-rays, .as-live-shape, .as-shimmer, .as-roll, .as-roll-text, .as-press,
     .as-active-arc, .as-button, .as-progress-fill, .as-progress-failed, .as-rt-row, .as-rt-swap > *,
     .as-rt-chevron > svg, .as-rt-span, .as-rt-playhead, .as-rt-plan-fill, .as-rt-usage-seg,
-    .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-dp-pending-toggle, .as-dp-pending-chevron, .as-sb-lead-icon, .as-sb-lead-chevron):is([data-as-motion="reduced"], [data-as-motion="reduced"] *),
+    .as-rt-cite-chip, .as-rt-cite-overflow, .as-rt-cite-ref, .as-rt-extraction, .as-rt-gate-bar-fill, .as-rt-batch-filter, .as-dp-part, .as-dp-gap, .as-dp-handle, .as-dp-btn, .as-dp-pending-toggle, .as-dp-pending-chevron, .as-sb-lead-icon, .as-sb-lead-chevron, .as-sb-attn-icon):is([data-as-motion="reduced"], [data-as-motion="reduced"] *),
   .as-rt-action:is([data-as-motion="reduced"], [data-as-motion="reduced"] *)::before,
   .as-button[aria-busy="true"]:is([data-as-motion="reduced"], [data-as-motion="reduced"] *)::before {
     animation: none !important;
