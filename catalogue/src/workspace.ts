@@ -84,11 +84,11 @@ export type AttentionKind = 'ready-for-test' | 'adr-review' | 'question' | 'appr
 const ATTENTION_META: Readonly<Record<AttentionKind, { readonly label: string; readonly path: string }>> = {
   'ready-for-test': {
     label: 'Ready for test',
-    path: 'M6 2h4M7 2v3.5L3.5 12a1 1 0 0 0 .9 1.5h7.2a1 1 0 0 0 .9-1.5L9 5.5V2M5.5 10h5',
+    path: 'M6 2h4M7 2v3.8L3.6 12.2a1 1 0 0 0 .9 1.5h7a1 1 0 0 0 .9-1.5L9 5.8V2M5.5 10.2h5',
   },
   'adr-review': {
     label: 'ADR / plan review',
-    path: 'M4 2.5h5.5l3 3v8H4zM9.5 2.5v3h3M6 8h4M6 10.5h4',
+    path: 'M3.5 2h6l3 3v9h-9zM9.5 2v3h3M5.8 8h4.4M5.8 10.8h4.4',
   },
   question: {
     label: 'Question prompt',
@@ -96,7 +96,7 @@ const ATTENTION_META: Readonly<Record<AttentionKind, { readonly label: string; r
   },
   approval: {
     label: 'Approval needed',
-    path: 'M8 2.5l5 2v4c0 2.8-2.2 4.5-5 5-2.8-.5-5-2.2-5-5v-4z',
+    path: 'M8 2l5.2 2.1v4.2c0 3-2.3 4.8-5.2 5.7-2.9-.9-5.2-2.7-5.2-5.7V4.1z',
   },
 };
 
@@ -283,8 +283,8 @@ export class ThreadList {
     chosen: string,
     waits: number,
     close: () => void,
-    indicator: SidebarIndicatorPosition = 'left',
-    showCounts = true,
+    indicator: SidebarIndicatorPosition = 'right',
+    showCounts = false,
     indicatorStyle: SidebarIndicatorStyle = 'icons',
     indicatorStack: SidebarIndicatorStack = 'stagger',
   ): HTMLElement {

@@ -19,7 +19,7 @@ export function normalizeSidebarIndicatorPosition(value: unknown): SidebarIndica
   if (value === 'right' || value === 'left') {
     return value;
   }
-  return 'left';
+  return 'right';
 }
 
 export function normalizeSidebarIndicatorStyle(value: unknown): SidebarIndicatorStyle {

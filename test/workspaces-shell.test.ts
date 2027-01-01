@@ -151,11 +151,11 @@ describe('workspace shell controls', () => {
     expect(SIDEBAR_INDICATOR_STACK_ATTR).toBe('data-as-sidebar-indicator-stack');
     expect(normalizeSidebarIndicatorPosition('left')).toBe('left');
     expect(normalizeSidebarIndicatorPosition('right')).toBe('right');
-    expect(normalizeSidebarIndicatorPosition('right-clean')).toBe('left');
-    expect(normalizeSidebarIndicatorPosition('unknown')).toBe('left');
-    expect(normalizeSidebarIndicatorPosition(null)).toBe('left');
-    expect(normalizeSidebarIndicatorPosition(undefined)).toBe('left');
-    expect(normalizeSidebarIndicatorPosition(123)).toBe('left');
+    expect(normalizeSidebarIndicatorPosition('right-clean')).toBe('right');
+    expect(normalizeSidebarIndicatorPosition('unknown')).toBe('right');
+    expect(normalizeSidebarIndicatorPosition(null)).toBe('right');
+    expect(normalizeSidebarIndicatorPosition(undefined)).toBe('right');
+    expect(normalizeSidebarIndicatorPosition(123)).toBe('right');
 
     expect(normalizeSidebarIndicatorStyle('icons')).toBe('icons');
     expect(normalizeSidebarIndicatorStyle('dots')).toBe('dots');
@@ -168,12 +168,12 @@ describe('workspace shell controls', () => {
     expect(normalizeSidebarIndicatorStack(undefined)).toBe('stagger');
 
     const el = document.createElement('nav');
-    expect(applySidebarIndicatorPosition(el, 'right')).toBe('right');
-    expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('right');
     expect(applySidebarIndicatorPosition(el, 'left')).toBe('left');
     expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('left');
-    expect(applySidebarIndicatorPosition(el, 'invalid' as never)).toBe('left');
-    expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('left');
+    expect(applySidebarIndicatorPosition(el, 'right')).toBe('right');
+    expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('right');
+    expect(applySidebarIndicatorPosition(el, 'invalid' as never)).toBe('right');
+    expect(el.getAttribute(SIDEBAR_INDICATOR_ATTR)).toBe('right');
 
     expect(applySidebarIndicatorStyle(el, 'dots')).toBe('dots');
     expect(el.getAttribute(SIDEBAR_INDICATOR_STYLE_ATTR)).toBe('dots');
@@ -213,7 +213,7 @@ describe('workspace shell controls', () => {
     });
 
     const combos = [
-      { props: {}, expectedPos: 'left', expectedStyle: 'icons', expectedStack: 'stagger', expectedCounts: true, expectedCountsAttr: 'show' },
+      { props: {}, expectedPos: 'right', expectedStyle: 'icons', expectedStack: 'stagger', expectedCounts: false, expectedCountsAttr: 'hide' },
       { props: { indicator: 'left', style: 'dots', stack: 'single', counts: 'false' }, expectedPos: 'left', expectedStyle: 'dots', expectedStack: 'single', expectedCounts: false, expectedCountsAttr: 'hide' },
       { props: { indicator: 'right', style: 'dots', stack: 'stagger', counts: 'true' }, expectedPos: 'right', expectedStyle: 'dots', expectedStack: 'stagger', expectedCounts: true, expectedCountsAttr: 'show' },
       { props: { indicator: 'right', style: 'icons', stack: 'single', counts: 'false' }, expectedPos: 'right', expectedStyle: 'icons', expectedStack: 'single', expectedCounts: false, expectedCountsAttr: 'hide' },
@@ -423,28 +423,54 @@ describe('workspace shell controls', () => {
     expect(primitives).toContain('.as-sb-right-ind');
     expect(primitives).toMatch(/\.as-sb-left-slot\s*\{[^}]*justify-content:\s*flex-start;[^}]*min-width:\s*0;[^}]*flex:\s*none;/s);
     expect(primitives).not.toMatch(/\.as-sb-left-slot\s*\{[^}]*min-width:\s*16px;/s);
-    expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
+    expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*display:\s*none;[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
     expect(primitives).not.toMatch(/\.as-sb-ind\s*\{[^}]*(?<!min-)width:\s*16px;/s);
-    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-sidebar,\s*var\(--as-bg-subtle\)\);/s);
-    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-6px;\s*\}/s);
+    expect(primitives).toMatch(/\.as-sb-badge\s*\{[^}]*display:\s*none;/s);
+    expect(primitives).toMatch(/\.as-sb-right-ind\s*\{[^}]*display:\s*inline-flex;[^}]*min-width:\s*16px;[^}]*height:\s*16px;/s);
+    expect(primitives).toMatch(/\.as-sb-left-slot:not\(:has\(> :not\(\.as-sb-ind\)\)\)\s*\{\s*display:\s*none;/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator="left"\] \.as-sb-left-slot \.as-sb-ind,\s*\[data-as-sidebar-indicator="left"\] \.as-sb-ind\s*\{\s*display:\s*inline-flex;/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator="left"\] \.as-sb-left-slot:not\(:empty\)\s*\{\s*display:\s*inline-flex;/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator="left"\] \.as-sb-right-ind\s*\{\s*display:\s*none;/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-counts="show"\] \.as-sb-badge\s*\{\s*display:\s*inline-flex;/s);
+    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;[^}]*border:\s*0;[^}]*transition:\s*margin-inline-start 140ms ease;/s);
+    expect(primitives).not.toMatch(/\.as-sb-attn-icon\s*\{[^}]*box-shadow:\s*0 0 0 1\.5px/s);
+    expect(primitives).toMatch(/\.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-6px;\s*\}/s);
+    expect(primitives).toMatch(/\.as-sb-attn-stack:hover \.as-sb-attn-icon \+ \.as-sb-attn-icon,[\s\S]*?margin-inline-start:\s*2px;/);
+    expect(primitives).toMatch(/\.as-sb-row:hover \.as-sb-attn-icon \+ \.as-sb-attn-icon,[\s\S]*?margin-inline-start:\s*2px;/);
+    expect(primitives).toMatch(/\.as-sb-attn-icon svg\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;/s);
+    expect(primitives).toMatch(/\.as-sb-ind \.as-mark,\s*\.as-sb-right-ind \.as-mark\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;/s);
+    expect(primitives).toMatch(/\.as-sb-ind \.as-mark\[data-shape='check'\],\s*\.as-sb-right-ind \.as-mark\[data-shape='check'\]\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;/s);
+    expect(primitives).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.as-sb-attn-icon\s*\{\s*transition:\s*none;/s);
     expect(primitives).toContain('[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon');
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon\s*\{[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/s);
     expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-4px;\s*\}/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-stack:hover \.as-sb-attn-icon \+ \.as-sb-attn-icon,[\s\S]*?margin-inline-start:\s*3px;/);
     expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-ind \.as-mark\[data-shape='check'\],[\s\S]*?background:\s*transparent;/);
     expect(primitives).toContain('[data-as-sidebar-indicator-stack="single"] .as-sb-attn-stack');
-    expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*display:\s*none;/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind,[\s\S]*?display:\s*none;/);
     expect(primitives).not.toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*visibility:\s*hidden;/s);
     expect(primitives).toContain('[data-as-sidebar-indicator="right"] .as-sb-left-slot:not(:has(> :not(.as-sb-ind)))');
+    expect(primitives).toContain('[data-as-sidebar-indicator="right-clean"] .as-sb-right-ind');
+    expect(primitives).toContain('[data-as-sidebar-indicator="right-clean"]:not([data-as-sidebar-counts="show"]) .as-sb-badge');
     expect(primitives).toContain('.as-sb-left-slot > .as-sb-chevron');
     expect(primitives).toContain('[data-as-sidebar-counts="hide"] .as-sb-badge');
-    expect(primitives).not.toContain('right-clean');
 
     const surfaces = readFileSync(resolve(process.cwd(), 'catalogue/src/surfaces.css'), 'utf8');
     expect(surfaces).toMatch(/\.side \.side-row\s*\{[^}]*display:\s*flex;[^}]*align-items:\s*center;/s);
     expect(surfaces).toMatch(/\.side \.side-title\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/s);
     expect(surfaces).toMatch(/\.side \.side-ind-left\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
-    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-subtle\);/s);
-    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-6px;\s*\}/s);
+    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;[^}]*border:\s*0;[^}]*transition:\s*margin-inline-start 140ms ease;/s);
+    expect(surfaces).not.toMatch(/\.side \.as-sb-attn-icon\s*\{[^}]*box-shadow:\s*0 0 0 1\.5px/s);
+    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-6px;\s*\}/s);
+    expect(surfaces).toMatch(/\.side \.as-sb-attn-stack:hover \.as-sb-attn-icon \+ \.as-sb-attn-icon,[\s\S]*?margin-inline-start:\s*2px;/);
+    expect(surfaces).toMatch(/\.side \.side-row:hover \.as-sb-attn-icon \+ \.as-sb-attn-icon,[\s\S]*?margin-inline-start:\s*2px;/);
+    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon svg\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;/s);
+    expect(surfaces).toMatch(/\.side \.as-sb-ind \.as-mark,\s*\.side \.as-sb-right-ind \.as-mark\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;/s);
+    expect(surfaces).toMatch(/\.side \.as-mark\[data-shape='check'\]\s*\{[^}]*width:\s*14px;[^}]*height:\s*14px;/s);
+    expect(surfaces).toMatch(/@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.side \.as-sb-attn-icon\s*\{\s*transition:\s*none;/s);
+    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon\s*\{[^}]*background:\s*transparent;[^}]*box-shadow:\s*none;/s);
     expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-4px;\s*\}/s);
+    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-stack:hover \.as-sb-attn-icon \+ \.as-sb-attn-icon,[\s\S]*?margin-inline-start:\s*3px;/);
     expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-ind \.as-mark\[data-shape='check'\],[\s\S]*?background:\s*transparent;/);
     expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator="left"\] \.side-project-threads \.side-left\s*\{\s*min-width:\s*16px;\s*width:\s*auto;\s*flex:\s*0 0 auto;/s);
     expect(surfaces).not.toMatch(/\.side :is\([^)]*\.side-group:hover[^)]*\)/);
