@@ -4876,7 +4876,7 @@
 }
 
 .as-sb-ind {
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   min-width: 16px;
@@ -4919,36 +4919,24 @@
 }
 
 .as-sb-badge {
-  display: inline-flex;
+  display: none;
   align-items: center;
   justify-content: center;
   flex: none;
   font-variant-numeric: tabular-nums;
 }
 
-.as-sb-right-ind {
+.as-sb-left-slot:not(:has(> :not(.as-sb-ind))) {
   display: none;
 }
 
-[data-as-sidebar-indicator="left"] .as-sb-right-ind {
-  display: none;
-}
-
-[data-as-sidebar-indicator="right"] .as-sb-left-slot .as-sb-ind {
-  display: none;
-}
-
-[data-as-sidebar-indicator="right"] .as-sb-left-slot:not(:has(> :not(.as-sb-ind))) {
-  display: none;
-}
-
-[data-as-sidebar-indicator="right"] .as-sb-left-slot > .as-sb-chevron {
+.as-sb-left-slot > .as-sb-chevron {
   display: inline-flex;
   opacity: 1;
   pointer-events: auto;
 }
 
-[data-as-sidebar-indicator="right"] .as-sb-right-ind {
+.as-sb-right-ind {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4958,7 +4946,55 @@
   margin-inline-start: 6px;
 }
 
-[data-as-sidebar-counts="hide"] .as-sb-badge {
+[data-as-sidebar-indicator="left"] .as-sb-left-slot .as-sb-ind,
+[data-as-sidebar-indicator="left"] .as-sb-ind {
+  display: inline-flex;
+}
+
+[data-as-sidebar-indicator="left"] .as-sb-left-slot:not(:empty) {
+  display: inline-flex;
+}
+
+[data-as-sidebar-indicator="left"] .as-sb-right-ind {
+  display: none;
+}
+
+[data-as-sidebar-indicator="right"] .as-sb-left-slot .as-sb-ind,
+[data-as-sidebar-indicator="right"] .as-sb-ind,
+[data-as-sidebar-indicator="right-clean"] .as-sb-left-slot .as-sb-ind,
+[data-as-sidebar-indicator="right-clean"] .as-sb-ind {
+  display: none;
+}
+
+[data-as-sidebar-indicator="right"] .as-sb-left-slot:not(:has(> :not(.as-sb-ind))),
+[data-as-sidebar-indicator="right-clean"] .as-sb-left-slot:not(:has(> :not(.as-sb-ind))) {
+  display: none;
+}
+
+[data-as-sidebar-indicator="right"] .as-sb-left-slot > .as-sb-chevron,
+[data-as-sidebar-indicator="right-clean"] .as-sb-left-slot > .as-sb-chevron {
+  display: inline-flex;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+[data-as-sidebar-indicator="right"] .as-sb-right-ind,
+[data-as-sidebar-indicator="right-clean"] .as-sb-right-ind {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 16px;
+  height: 16px;
+  flex: none;
+  margin-inline-start: 6px;
+}
+
+[data-as-sidebar-counts="show"] .as-sb-badge {
+  display: inline-flex;
+}
+
+[data-as-sidebar-counts="hide"] .as-sb-badge,
+[data-as-sidebar-indicator="right-clean"]:not([data-as-sidebar-counts="show"]) .as-sb-badge {
   display: none;
 }
 
