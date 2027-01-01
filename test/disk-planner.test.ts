@@ -2231,6 +2231,7 @@ describe('disk-planner PR #47 review fixes', () => {
   it('slides in the matching logical direction in RTL mode', () => {
     const h = renderDiskPartitionPlanner(makeNonAdjacentFixture());
     h.element.setAttribute('dir', 'rtl');
+    h.element.style.direction = 'rtl';
     document.body.replaceChildren(h.element);
 
     const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
@@ -2249,6 +2250,45 @@ describe('disk-planner PR #47 review fixes', () => {
       expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('250 GiB');
 
       window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 203, clientX: 200, clientY: 40 }));
+      expect(h.getState().operations).toHaveLength(1);
+      const movedP2 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p2')!;
+      expect(movedP2.startBytes).toBe(250 * GIB);
+    } finally {
+      if (origElementFromPoint) {
+        (document as { elementFromPoint: typeof origElementFromPoint }).elementFromPoint = origElementFromPoint;
+      } else {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      h.destroy();
+    }
+  });
+
+  it('does not invert slide direction for an LTR planner nested inside an RTL ancestor', () => {
+    const h = renderDiskPartitionPlanner(makeNonAdjacentFixture());
+    const rtlAncestor = document.createElement('div');
+    rtlAncestor.setAttribute('dir', 'rtl');
+    rtlAncestor.style.direction = 'rtl';
+    h.element.setAttribute('dir', 'ltr');
+    h.element.style.direction = 'ltr';
+    rtlAncestor.appendChild(h.element);
+    document.body.replaceChildren(rtlAncestor);
+
+    const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    const p2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p2"]')!;
+    mockRect(bar, 0, 10, 500, 78);
+
+    const origElementFromPoint = (document as { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint;
+    (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = () => bar;
+
+    try {
+      // Computed direction is LTR despite the RTL ancestor: dragging right (+50px) increases startBytes from 200 GiB to 250 GiB.
+      p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 204, button: 0, clientX: 250, clientY: 40, bubbles: true }));
+      window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 204, clientX: 300, clientY: 40 }));
+      expect(p2.classList.contains('is-sliding')).toBe(true);
+      expect(p2.style.transform).toBe('translateX(50.0px)');
+      expect(h.element.querySelector<HTMLElement>('.as-dp-drag-tooltip')!.textContent).toContain('250 GiB');
+
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 204, clientX: 300, clientY: 40 }));
       expect(h.getState().operations).toHaveLength(1);
       const movedP2 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p2')!;
       expect(movedP2.startBytes).toBe(250 * GIB);

@@ -39,6 +39,7 @@ import {
   type StorageNode,
   type UnallocatedGap,
 } from './disk-planner-model.js';
+import { isRightToLeft } from './dom.js';
 import { createSvgIcon } from './icons.js';
 import { revealBidiControls } from './security.js';
 
@@ -143,16 +144,6 @@ const DRAG_THRESHOLD_PX = 4;
 const SAME_DISK_DRAG_MARGIN_PX = 12;
 
 let diskPlannerInstanceSeq = 0;
-
-function isRtlElement(node: HTMLElement): boolean {
-  const view = node.ownerDocument.defaultView;
-  if (view && typeof view.getComputedStyle === 'function') {
-    if (view.getComputedStyle(node).direction === 'rtl') {
-      return true;
-    }
-  }
-  return node.closest('[dir="rtl"]') !== null;
-}
 
 function el<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
@@ -1033,7 +1024,7 @@ export function renderDiskPartitionPlanner(
     let hoveredGap: HTMLElement | null = null;
     let isSliding = false;
     let slideTargetStartBytes: number | null = null;
-    const isRtl = isRtlElement(bar);
+    const isRtl = isRightToLeft(bar);
     const dirSign = isRtl ? -1 : 1;
 
     const mergedSelfGap = findMergedSelfGap(disk, node.id, part);
