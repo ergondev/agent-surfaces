@@ -729,22 +729,22 @@ body {
 
 /* The preview and the toolbar share the space below the header on a phone. */
 @media (width < 1180px) {
-  #app:has(.page-studio [data-room="workspace"]:not([data-explicit])) {
+  #app:has(.page-studio [data-room="workspace"]:not([data-explicit]):not([data-custom-height])) {
     height: 100dvh;
     display: grid;
     grid-template: "bar" auto "main" minmax(0, 1fr) / minmax(0, 1fr);
   }
-  .page-studio[data-page="workspace"]:has(.room:not([data-explicit])) {
+  .page-studio[data-page="workspace"]:has(.room:not([data-explicit]):not([data-custom-height])) {
     height: 100%;
     grid-template-rows: minmax(0, 1fr);
     padding-block: var(--as-space-2);
   }
-  .page-studio > .canvas:has([data-room="workspace"]:not([data-explicit])) {
+  .page-studio > .canvas:has([data-room="workspace"]:not([data-explicit]):not([data-custom-height])) {
     grid-template-rows: auto minmax(0, 1fr);
     padding-block: var(--as-space-2);
     gap: var(--as-space-2);
   }
-  .page-studio [data-room="workspace"]:not([data-explicit]) :is(.stage, .workspace) { height: 100%; }
+  .page-studio [data-room="workspace"]:not([data-explicit]):not([data-custom-height]) :is(.stage, .workspace) { height: 100%; }
 }
 
 /* ---------------------------------------------------------------- three panes */

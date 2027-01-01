@@ -274,4 +274,17 @@ describe('viewport resize CSS rules', () => {
     expect(css).toMatch(/\.stage\[data-custom-height\]\s*>\s*\.shown\s*>\s*\.thread\s*\{[^}]*flex:\s*1 1 auto;[^}]*min-height:\s*0;[^}]*height:\s*100%;/);
     expect(css).toMatch(/\.page-studio\s*>\s*\.canvas\s*>\s*\.room\[data-explicit\]\s*>\s*\.viewport-shell\s*\{[^}]*margin-block:\s*0 auto;/);
   });
+
+  it('excludes both data-explicit and data-custom-height from the narrow-viewport auto-frame workspace lock rules', () => {
+    const css = readFileSync(new URL('../catalogue/src/studio.css', import.meta.url), 'utf8');
+    const match = css.match(/\/\* The preview and the toolbar share the space below the header on a phone\. \*\/\s*@media\s*\(width < 1180px\)\s*\{([\s\S]*?)\n\}/);
+    expect(match).not.toBeNull();
+    const block = match![1];
+
+    expect(block).toContain('#app:has(.page-studio [data-room="workspace"]:not([data-explicit]):not([data-custom-height]))');
+    expect(block).toContain('.page-studio[data-page="workspace"]:has(.room:not([data-explicit]):not([data-custom-height]))');
+    expect(block).toContain('.page-studio > .canvas:has([data-room="workspace"]:not([data-explicit]):not([data-custom-height]))');
+    expect(block).toContain('.page-studio [data-room="workspace"]:not([data-explicit]):not([data-custom-height]) :is(.stage, .workspace)');
+    expect(block).not.toMatch(/:not\(\[data-explicit\]\)(?!:not\(\[data-custom-height\]\))/);
+  });
 });
