@@ -388,12 +388,14 @@ body {
   min-width: 0;
   max-width: 100%;
   height: var(--tall, auto);
+  padding-block-end: 18px;
   overflow-x: clip;
   overflow-y: visible;
 }
 .room:not([data-explicit]) {
   /* Reserve space for the 14px drag handle and its 3px gap so fluid frames never overflow horizontally. */
   padding-inline-end: 18px;
+  padding-block-end: 18px;
 }
 .room[data-zoom='100'] {
   overflow-x: auto;
@@ -418,6 +420,21 @@ body {
   transform: scale(var(--scale, 1));
   transform-origin: 0 0;
 }
+.stage[data-custom-height] {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+}
+.stage[data-custom-height] > .workspace,
+.stage[data-custom-height] > .thread,
+.stage[data-custom-height] > .shown {
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+}
+.stage[data-custom-height] > .workspace {
+  --window: 100%;
+}
 .viewport-handle {
   position: absolute;
   inset-block: 0;
@@ -438,7 +455,7 @@ body {
   border-radius: var(--as-radius-pill);
   background: var(--canvas-soft);
   opacity: 0.85;
-  transition: opacity 120ms ease, background-color 120ms ease, height 120ms ease;
+  transition: opacity 120ms ease, background-color 120ms ease, width 120ms ease, height 120ms ease, border-color 120ms ease;
 }
 .viewport-handle:focus-visible {
   outline: 2px solid var(--as-border-focus);
@@ -449,6 +466,50 @@ body {
 .viewport-handle:focus-visible::after {
   height: 4.5rem;
   background: var(--as-accent);
+  opacity: 1;
+}
+.viewport-handle-y {
+  inset-block: calc(100% + 3px) auto;
+  inset-inline: 0;
+  width: auto;
+  height: 14px;
+  cursor: ns-resize;
+}
+.viewport-handle-y::after {
+  width: 3.5rem;
+  height: 5px;
+}
+.viewport-handle-y:hover::after,
+.viewport-handle-y[data-dragging]::after,
+.viewport-handle-y:focus-visible::after {
+  width: 4.5rem;
+  height: 5px;
+  background: var(--as-accent);
+  opacity: 1;
+}
+.viewport-handle-xy {
+  inset-block: calc(100% + 2px) auto;
+  inset-inline: calc(100% + 2px) auto;
+  width: 16px;
+  height: 16px;
+  cursor: nwse-resize;
+}
+.viewport-handle-xy::after {
+  width: 9px;
+  height: 9px;
+  border-radius: 0 0 3px 0;
+  background: none;
+  border-inline-end: 2px solid var(--canvas-soft);
+  border-block-end: 2px solid var(--canvas-soft);
+}
+.viewport-handle-xy:hover::after,
+.viewport-handle-xy[data-dragging]::after,
+.viewport-handle-xy:focus-visible::after {
+  width: 10px;
+  height: 10px;
+  background: none;
+  border-inline-end-color: var(--as-accent);
+  border-block-end-color: var(--as-accent);
   opacity: 1;
 }
 .item {
@@ -765,36 +826,40 @@ body {
   .page-studio > .canvas > .room:not([data-explicit]) {
     overflow-x: clip;
   }
+  .page-studio > .canvas > .room[data-custom-height] > .viewport-shell {
+    flex: none;
+    height: var(--tall, auto);
+  }
   .page-studio > .canvas > .room[data-explicit] > .viewport-shell {
     flex: none;
     height: var(--tall, auto);
     margin: auto;
   }
-  .page-studio > .canvas > .room:not([data-explicit]) > .viewport-shell {
+  .page-studio > .canvas > .room:not([data-explicit]):not([data-custom-height]) > .viewport-shell {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
-  .page-studio > .canvas > .room:not([data-explicit]) > .viewport-shell > .stage {
+  .page-studio > .canvas > .room:not([data-explicit]):not([data-custom-height]) > .viewport-shell > .stage {
     flex: 1 1 auto;
     min-height: 0;
     display: flex;
     flex-direction: column;
   }
-  .page-studio > .canvas > .room:not([data-explicit]) .stage > .workspace,
-  .page-studio > .canvas > .room:not([data-explicit]) .stage > .thread,
-  .page-studio > .canvas > .room:not([data-explicit]) .stage > .shown {
+  .page-studio > .canvas > .room:not([data-explicit]):not([data-custom-height]) .stage > .workspace,
+  .page-studio > .canvas > .room:not([data-explicit]):not([data-custom-height]) .stage > .thread,
+  .page-studio > .canvas > .room:not([data-explicit]):not([data-custom-height]) .stage > .shown {
     flex: 1 1 auto;
     min-height: 0;
     height: 100%;
   }
-  .page-studio > .canvas > .room:not([data-explicit]) .stage > .shown {
+  .page-studio > .canvas > .room:not([data-explicit]):not([data-custom-height]) .stage > .shown {
     display: flex;
     flex-direction: column;
     gap: var(--as-space-2);
   }
-  .page-studio > .canvas > .room:not([data-explicit]) .stage > .shown > .thread {
+  .page-studio > .canvas > .room:not([data-explicit]):not([data-custom-height]) .stage > .shown > .thread {
     flex: 1 1 auto;
     min-height: 0;
     height: 100%;

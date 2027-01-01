@@ -10,7 +10,8 @@ import { HOME, allPages } from './pages/index.js';
 import { icon, inline, mark, p, setAssets, setCopy, tick } from './preview/draw.js';
 import type { Control } from './specs.js';
 import { CANVAS, DENSITIES, FONTS, NO_TWEAKS, chromeTokens, contrastPairs, stageTokens, tokensAsCss, type DensityName, type FontName, type Mode, type Tweaks } from './theme.js';
-import { FRAMES, LAYOUTS, LIMITS, TOOLBAR_FRAMES, VIEWPORT_BOUNDS, densityName, formatView, panesName, panesOpen, parseView, viewportWidth, type FrameName, type LayoutName, type Panes, type View, type ZoomMode } from './view.js';
+import { FRAMES, LAYOUTS, LIMITS, TOOLBAR_FRAMES, densityName, formatView, panesName, panesOpen, parseView, viewportHeight, viewportWidth, type FrameName, type LayoutName, type Panes, type View, type ZoomMode } from './view.js';
+import { createViewportHandle, formatViewportBadge, type ResizeAxis } from './viewport-resize.js';
 
 interface Boot {
   readonly base: string;
@@ -485,6 +486,7 @@ function inspector(page: Page, ctx: Ctx, panes: Panes, bench: Child): HTMLElemen
 interface Fit {
   readonly scale: number;
   readonly width: number;
+  readonly height: number;
   /** The height of the scaled picture on the screen. */
   readonly tall: number | null;
   /** The scaled width on screen so the interactive drag handle sits directly on the right edge. */
@@ -493,54 +495,50 @@ interface Fit {
   readonly around: number | null;
 }
 const fits = new Map<string, Fit>();
-const fitStyle = ({ scale, tall, wide: scaledW, around }: Fit): Record<string, string> => ({
+const fitStyle = ({ scale, tall, wide: scaledW, around, width, height }: Fit): Record<string, string> => ({
+  '--stage-w': `${width}px`,
+  '--stage-h': `${height}px`,
   ...(tall === null ? {} : { '--scale': scale.toFixed(4), '--tall': `${tall}px` }),
   ...(scaledW === null ? {} : { '--scaled-w': `${scaledW}px` }),
   ...(around === null ? {} : { '--around': `${around}px` }),
 });
 
-/** Interactive pointer drag handler for resizing the canvas viewport width smoothly between 360px and 1920px. */
-function startViewportResize(event: PointerEvent, path: string): void {
-  if (event.button !== 0) return;
-  event.preventDefault();
-  const target = event.currentTarget as HTMLElement;
-  target.setPointerCapture(event.pointerId);
-  target.dataset['dragging'] = 'true';
-  const startX = event.clientX;
-  const currentFit = fits.get(path);
-  const startWidth = viewportWidth(view) ?? currentFit?.width ?? 1280;
-  const currentScale = currentFit?.scale ?? 1;
-  const [minW, maxW] = VIEWPORT_BOUNDS;
-
-  const onMove = (moveEvent: PointerEvent): void => {
-    const dx = moveEvent.clientX - startX;
-    // Compensate for active auto-scale so dragging tracks naturally.
-    const nextWidth = Math.round(Math.min(maxW, Math.max(minW, startWidth + dx / Math.max(0.25, currentScale))));
-    if (nextWidth !== view.width) {
-      view = { ...view, width: nextWidth };
+function resizeHandleOptions(path: string, axis: ResizeAxis, width: number, height: number) {
+  return {
+    axis,
+    width,
+    height,
+    getStart: () => {
+      const currentFit = fits.get(path);
+      return {
+        width: viewportWidth(view) ?? currentFit?.width ?? 1280,
+        height: viewportHeight(view) ?? currentFit?.height ?? 720,
+        scale: currentFit?.scale ?? 1,
+      };
+    },
+    getCurrent: () => ({ width: view.width, height: view.height }),
+    onResize: (patch: { readonly width?: number | null; readonly height?: number | null }) => {
+      view = { ...view, ...patch };
       saveSoon();
       draw();
-    }
+    },
+    onReset: (resetAxis: ResizeAxis) => {
+      if (resetAxis === 'x') change({ width: null });
+      else if (resetAxis === 'y') change({ height: null });
+      else change({ width: null, height: null });
+    },
   };
-
-  const onEnd = (): void => {
-    delete target.dataset['dragging'];
-    target.removeEventListener('pointermove', onMove);
-    target.removeEventListener('pointerup', onEnd);
-    target.removeEventListener('pointercancel', onEnd);
-  };
-
-  target.addEventListener('pointermove', onMove);
-  target.addEventListener('pointerup', onEnd);
-  target.addEventListener('pointercancel', onEnd);
 }
 
 function viewportBar(page: Page, fit: Fit | undefined, line: Child): HTMLElement {
   const targetW = viewportWidth(view);
+  const targetH = viewportHeight(view);
   const actualW = targetW ?? fit?.width ?? 0;
+  const actualH = targetH ?? fit?.height ?? null;
   const pct = fit ? Math.round(fit.scale * 100) : 100;
-  const badgeText = actualW > 0 ? `${actualW}px · ${pct}%` : 'Auto';
+  const badgeText = formatViewportBadge(actualW, actualH, pct);
   const nextZoom: ZoomMode = view.zoom === 'fit' ? '100' : 'fit';
+  const hasCustomSize = view.width !== null || view.height !== null;
 
   return h(
     'div',
@@ -550,7 +548,7 @@ function viewportBar(page: Page, fit: Fit | undefined, line: Child): HTMLElement
       { class: 'viewport-presets' },
       TOOLBAR_FRAMES.map((id) => {
         const preset = FRAMES[id];
-        const active = view.width === null && view.frame === id;
+        const active = view.width === null && view.height === null && view.frame === id;
         const label = preset.width ? `${preset.label} ${preset.width}` : preset.label;
         return h(
           'button',
@@ -559,7 +557,7 @@ function viewportBar(page: Page, fit: Fit | undefined, line: Child): HTMLElement
             class: 'vp-btn',
             'data-k': `vp-${id}`,
             'aria-pressed': active,
-            onclick: () => change({ frame: id, width: null }),
+            onclick: () => change({ frame: id, width: null, height: null }),
           },
           label,
         );
@@ -569,7 +567,7 @@ function viewportBar(page: Page, fit: Fit | undefined, line: Child): HTMLElement
       'div',
       { class: 'viewport-meta' },
       line ? h('div', { class: 'viewport-meter', 'data-k': 'measured' }, line) : null,
-      h('span', { class: 'vp-badge', 'data-k': 'vp-badge', title: 'Logical viewport width and active scale' }, badgeText),
+      h('span', { class: 'vp-badge', 'data-k': 'vp-badge', title: 'Logical viewport width, height, and active scale' }, badgeText),
       targetW !== null
         ? h(
             'button',
@@ -584,15 +582,15 @@ function viewportBar(page: Page, fit: Fit | undefined, line: Child): HTMLElement
             view.zoom === 'fit' ? 'Auto-fit' : '1:1',
           )
         : null,
-      view.width !== null
+      hasCustomSize
         ? h(
             'button',
             {
               type: 'button',
               class: 'vp-btn',
               'data-k': 'vp-reset',
-              title: 'Reset custom dragged width to preset',
-              onclick: () => change({ width: null }),
+              title: 'Reset custom dragged size to preset',
+              onclick: () => change({ width: null, height: null }),
             },
             'Reset',
           )
@@ -603,13 +601,17 @@ function viewportBar(page: Page, fit: Fit | undefined, line: Child): HTMLElement
 
 function canvas(page: Page, ctx: Ctx, look: TokenMap, line: Child = null): HTMLElement {
   const targetW = viewportWidth(view),
+    targetH = viewportHeight(view),
     fit = fits.get(page.path),
     phone = view.width === null && view.frame === 'mobile',
-    explicit = targetW !== null;
+    explicit = targetW !== null,
+    displayW = targetW ?? fit?.width ?? 1280,
+    displayH = targetH ?? fit?.height ?? 720;
   const stageStyle: Record<string, string> = {
     ...inlineTokens(ctx.tokens),
     ...look,
     ...(explicit ? { width: phone ? `min(${targetW}px, 100%)` : `${targetW}px` } : {}),
+    ...(targetH !== null ? { height: `${targetH}px` } : {}),
   };
   return h(
     'div',
@@ -617,7 +619,14 @@ function canvas(page: Page, ctx: Ctx, look: TokenMap, line: Child = null): HTMLE
     viewportBar(page, fit, line),
     h(
       'div',
-      { class: 'room', 'data-room': page.path, 'data-explicit': explicit, 'data-zoom': view.zoom, style: fit ? fitStyle(fit) : {} },
+      {
+        class: 'room',
+        'data-room': page.path,
+        'data-explicit': explicit,
+        'data-custom-height': targetH !== null,
+        'data-zoom': view.zoom,
+        style: fit ? fitStyle(fit) : {},
+      },
       h(
         'div',
         { class: 'viewport-shell', 'data-k': 'viewport-shell' },
@@ -629,29 +638,14 @@ function canvas(page: Page, ctx: Ctx, look: TokenMap, line: Child = null): HTMLE
             'data-as-scheme': view.skin === 't3' || view.skin === 'ergon' || view.skin === 'demo' ? view.skin : null,
             'data-look': view.look,
             'data-as-device': view.frame === 'tv' && view.width === null ? 'tv' : null,
+            'data-custom-height': targetH !== null,
             style: stageStyle,
           },
           page.stage(ctx),
         ),
-        h('button', {
-          type: 'button',
-          class: 'viewport-handle',
-          'data-k': 'viewport-handle',
-          'aria-label': `Resize viewport width (${targetW ?? fit?.width ?? 1280} px). Drag or use arrow keys.`,
-          title: 'Drag to resize viewport (double-click to reset)',
-          onpointerdown: (event: Event) => startViewportResize(event as PointerEvent, page.path),
-          ondblclick: () => change({ width: null }),
-          onkeydown: (event: Event) => {
-            const e = event as KeyboardEvent;
-            if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
-            e.preventDefault();
-            const step = e.shiftKey ? 80 : 20;
-            const current = viewportWidth(view) ?? fit?.width ?? 1280;
-            const [minW, maxW] = VIEWPORT_BOUNDS;
-            const nextW = Math.min(maxW, Math.max(minW, current + (e.key === 'ArrowRight' ? step : -step)));
-            change({ width: nextW });
-          },
-        }),
+        createViewportHandle(resizeHandleOptions(page.path, 'x', displayW, displayH)),
+        createViewportHandle(resizeHandleOptions(page.path, 'y', displayW, displayH)),
+        createViewportHandle(resizeHandleOptions(page.path, 'xy', displayW, displayH)),
       ),
     ),
   );
@@ -790,7 +784,10 @@ function watch(): void {
   fit();
 }
 
-const windowIn = (within: Element): Element | null => (wide.matches && view.layout === 'studio' && viewportWidth(view) === null ? within.querySelector('.workspace, [data-window]') : null);
+const windowIn = (within: Element): Element | null =>
+  wide.matches && view.layout === 'studio' && viewportWidth(view) === null && viewportHeight(view) === null
+    ? within.querySelector('.workspace, [data-window]')
+    : null;
 
 /** Reserves room on both sides of the centred frame so the 17px right-edge drag handle is never clipped. */
 const HANDLE_SPACE = 36;
@@ -803,19 +800,21 @@ function fit(): void {
     const path = room.dataset['room'] ?? '',
       old = fits.get(path),
       targetW = viewportWidth(view),
+      targetH = viewportHeight(view),
       real = targetW === null,
       width = stage.offsetWidth || targetW || room.clientWidth;
     const avail = Math.max(200, room.clientWidth - HANDLE_SPACE);
     const scale = real || view.zoom === '100' ? 1 : Math.min(1, avail / (width || 1));
     const thread = windowIn(stage),
       around = thread && heightAround(thread.getBoundingClientRect(), room.parentElement?.getBoundingClientRect().bottom ?? 0, app.querySelector('.main')?.scrollTop ?? 0);
-    const tall = real ? null : Math.ceil(stage.offsetHeight * scale);
+    const height = targetH ?? (stage.offsetHeight || room.clientHeight || 720);
+    const tall = real && targetH === null ? null : Math.ceil(height * scale);
     const scaledW = real ? null : Math.ceil(width * scale);
-    const next: Fit = { width, scale, tall, wide: scaledW, around };
+    const next: Fit = { width, height, scale, tall, wide: scaledW, around };
     fits.set(path, next);
     const style = fitStyle(next);
-    for (const name of ['--scale', '--tall', '--scaled-w', '--around']) room.style.setProperty(name, style[name] ?? null);
-    if (!old || Math.abs(old.scale - scale) > 0.004 || old.width !== width || old.tall !== tall) news = true;
+    for (const name of ['--scale', '--tall', '--scaled-w', '--around', '--stage-w', '--stage-h']) room.style.setProperty(name, style[name] ?? null);
+    if (!old || Math.abs(old.scale - scale) > 0.004 || old.width !== width || old.height !== height || old.tall !== tall) news = true;
   }
   if (news) redraw();
 }

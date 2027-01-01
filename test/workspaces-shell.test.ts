@@ -54,7 +54,7 @@ describe('workspace shell controls', () => {
     const ctx: Ctx = {
       view: {
         path: 'workspace', layout: 'studio', look: 'tonal', panes: 'auto', skin: 'demo', mode: 'dark',
-        frame: 'desktop', width: 1280, zoom: 'fit', tweaks: NO_TWEAKS,
+        frame: 'desktop', width: 1280, height: null, zoom: 'fit', tweaks: NO_TWEAKS,
         state: 'normal', props: {},
       },
       tokens: {}, skin: DEMO, go: () => undefined, href: () => '#', redraw: () => render(root, page.stage(ctx)), copy: () => undefined,
@@ -105,7 +105,7 @@ describe('workspace shell controls', () => {
     const root = document.createElement('div');
     let view: Ctx['view'] = {
       path: 'workspace', layout: 'studio', look: 'tonal', panes: 'auto', skin: 'demo', mode: 'dark',
-      frame: 'desktop', width: 1280, zoom: 'fit', tweaks: NO_TWEAKS,
+      frame: 'desktop', width: 1280, height: null, zoom: 'fit', tweaks: NO_TWEAKS,
       state: 'normal', props: {},
     };
     const redraw = () => {
@@ -168,7 +168,7 @@ describe('workspace shell controls', () => {
     const makeCtx = (props: Record<string, string>): Ctx => ({
       view: {
         path: 'workspace', layout: 'studio', look: 'tonal', panes: 'auto', skin: 'demo', mode: 'dark',
-        frame: 'desktop', width: 1280, zoom: 'fit', tweaks: NO_TWEAKS,
+        frame: 'desktop', width: 1280, height: null, zoom: 'fit', tweaks: NO_TWEAKS,
         state: 'normal', props,
       },
       tokens: {}, skin: DEMO, go: () => undefined, href: () => '#', redraw: () => undefined, copy: () => undefined,

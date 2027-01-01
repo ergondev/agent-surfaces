@@ -956,7 +956,7 @@ describe('catalogue address', () => {
   };
 
   it('gives the same view back, below any base path', () => {
-    const view: View = { path: 'primitives/button', layout: 'docs', look: 'rail', panes: 'closed', skin: 'other', mode: 'light', frame: 'tv', width: 920, zoom: '100', tweaks: { accent: '#aa3366', radius: 1.5, border: 0.4, space: 0.9, font: 'serif' }, state: 'disabled', props: { label: 'A & B', kind: 'quiet' } };
+    const view: View = { path: 'primitives/button', layout: 'docs', look: 'rail', panes: 'closed', skin: 'other', mode: 'light', frame: 'tv', width: 920, height: 640, zoom: '100', tweaks: { accent: '#aa3366', radius: 1.5, border: 0.4, space: 0.9, font: 'serif' }, state: 'disabled', props: { label: 'A & B', kind: 'quiet' } };
     for (const base of ['/', '/design/agent/']) expect(open(formatView(view, base), base)).toEqual(view);
     expect(viewportWidth(view)).toBe(920);
     expect(viewportWidth({ frame: 'desktop', width: null })).toBe(1280);
