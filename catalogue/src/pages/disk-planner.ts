@@ -337,12 +337,7 @@ export function diskPlannerPage(): Page {
       if (name === 'readOnly') return view.props['readOnly'] === 'true';
       return undefined;
     },
-    measured: () =>
-      h(
-        'span',
-        { class: 'on-canvas' },
-        lastAppliedSummary || `${lastOpCount} pending ${lastOpCount === 1 ? 'operation' : 'operations'}`,
-      ),
+    measured: () => (lastAppliedSummary ? h('span', { class: 'on-canvas' }, lastAppliedSummary) : null),
     stage() {
       return h(
         'section',

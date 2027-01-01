@@ -2422,4 +2422,96 @@ describe('disk-planner PR #47 review fixes', () => {
     expect(nodesBox.querySelector('.as-dp-actions')).toBeNull();
     h.destroy();
   });
+
+  it('keeps live-mutated adjacent gap in slide mode across multiple pointermove events without drop-target highlight or snap-back', () => {
+    const h = renderDiskPartitionPlanner(makeNonAdjacentFixture());
+    document.body.replaceChildren(h.element);
+
+    const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    const p2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p2"]')!;
+    const afterGap = p2.nextElementSibling as HTMLElement;
+    expect(afterGap.classList.contains('as-dp-gap')).toBe(true);
+    mockRect(bar, 0, 10, 500, 78);
+
+    const origElementFromPoint = (document as { elementFromPoint?: (x: number, y: number) => Element | null }).elementFromPoint;
+    (document as { elementFromPoint: (x: number, y: number) => Element | null }).elementFromPoint = () => afterGap;
+
+    try {
+      p2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 205, button: 0, clientX: 250, clientY: 40, bubbles: true }));
+
+      // Sequential pointer moves over the live-mutated adjacent gap.
+      // After the first move, afterGap's data-start-bytes / data-size-bytes are mutated live,
+      // so an attribute-based adjacency check would falsely treat it as non-adjacent and snap back.
+      const steps: Array<{ clientX: number; expectedOffsetBytes: number }> = [
+        { clientX: 270, expectedOffsetBytes: 20 * GIB },
+        { clientX: 295, expectedOffsetBytes: 45 * GIB },
+        { clientX: 320, expectedOffsetBytes: 70 * GIB },
+        { clientX: 340, expectedOffsetBytes: 90 * GIB },
+      ];
+
+      for (const step of steps) {
+        window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 205, clientX: step.clientX, clientY: 40 }));
+        expect(p2.classList.contains('is-sliding')).toBe(true);
+        expect(afterGap.classList.contains('as-dp-drop-valid')).toBe(false);
+        expect(afterGap.classList.contains('as-dp-drop-invalid')).toBe(false);
+        expect(afterGap.classList.contains('is-drop-hover')).toBe(false);
+        expect(afterGap.querySelector('.as-dp-gap-footprint')).toBeNull();
+        const leadingGap = p2.previousElementSibling as HTMLElement;
+        expect(leadingGap.classList.contains('as-dp-gap-slide-temp')).toBe(true);
+        expect(Number(leadingGap.dataset['sizeBytes'])).toBeCloseTo(step.expectedOffsetBytes, -3);
+        expect(Number(afterGap.dataset['startBytes'])).toBeCloseTo(300 * GIB + step.expectedOffsetBytes, -3);
+      }
+
+      window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 205, clientX: 340, clientY: 40 }));
+      expect(h.getState().operations).toHaveLength(1);
+      const movedP2 = h.getState().currentSnapshot.nodes[0]!.disks[0]!.partitions.find((p) => p.id === 'p2')!;
+      expect(movedP2.startBytes).toBe(290 * GIB);
+    } finally {
+      if (origElementFromPoint) {
+        (document as { elementFromPoint: typeof origElementFromPoint }).elementFromPoint = origElementFromPoint;
+      } else {
+        delete (document as { elementFromPoint?: unknown }).elementFromPoint;
+      }
+      h.destroy();
+    }
+  });
+
+  it('does not emit a duplicate pending-operations count from catalogue measured()', async () => {
+    const { diskPlannerPage } = await import('../catalogue/src/pages/disk-planner.js');
+    const page = diskPlannerPage();
+    const ctx = {
+      view: { path: 'surfaces/disk-planner', props: {}, mode: 'dark', skin: 'ergon', density: 'comfortable', font: 'system' },
+      set: () => {},
+      copy: () => {},
+      announce: () => {},
+      motion: 'reduced',
+    } as any;
+
+    const stageEl = page.stage(ctx) as HTMLElement;
+    document.body.replaceChildren(stageEl);
+    page.after?.(stageEl, ctx);
+
+    // Clean state: measured() emits nothing (no stale "0 pending operations" in toolbar)
+    expect(page.measured?.(ctx)).toBeNull();
+
+    // Create a pending operation by resizing via a partition handle's keyboard shortcut
+    const mount = stageEl.querySelector<HTMLElement>('[data-own="disk-planner-mount"]')!;
+    const shadow = mount.shadowRoot!;
+    const handle = shadow.querySelector<HTMLElement>('.as-dp-handle[data-edge="right"]')!;
+    handle.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
+
+    // Planner itself shows strictly one pending-operations disclosure, and measured() stays empty
+    expect(shadow.querySelectorAll('.as-dp-pending-toggle')).toHaveLength(1);
+    expect(shadow.querySelector('.as-dp-pending-toggle')!.textContent).toContain('1 pending operation');
+    expect(page.measured?.(ctx)).toBeNull();
+
+    // After Apply, measured() still never emits a pending-operations count (only applied summary if set)
+    const applyBtn = shadow.querySelector<HTMLButtonElement>('[data-dp-action="apply"]')!;
+    applyBtn.click();
+    await Promise.resolve();
+    const measuredAfterApply = page.measured?.(ctx) as HTMLElement | null;
+    expect(measuredAfterApply?.textContent ?? '').not.toContain('pending operation');
+
+    page.close?.();
+  });
 });

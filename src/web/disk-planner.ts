@@ -1069,15 +1069,11 @@ export function renderDiskPartitionPlanner(
     let tempBeforeGapEl: HTMLElement | null = null;
     let tempAfterGapEl: HTMLElement | null = null;
 
-    const isGapAdjacentToPart = (gapEl: HTMLElement): boolean => {
-      if (gapEl.classList.contains('as-dp-gap-slide-temp')) {
-        return true;
-      }
-      const gapStartBytes = Number(gapEl.dataset['startBytes'] ?? '0');
-      const gapSizeBytes = Number(gapEl.dataset['sizeBytes'] ?? '0');
-      const partEnd = part.startBytes + part.sizeBytes;
-      return gapStartBytes + gapSizeBytes === part.startBytes || gapStartBytes === partEnd;
-    };
+    const isGapAdjacentToPart = (gapEl: HTMLElement): boolean =>
+      gapEl === initialBeforeGapEl ||
+      gapEl === initialAfterGapEl ||
+      gapEl === tempBeforeGapEl ||
+      gapEl === tempAfterGapEl;
 
     const isPointerWithinSameDisk = (clientY: number): boolean => {
       const barRect = bar.getBoundingClientRect();
@@ -1179,8 +1175,7 @@ export function renderDiskPartitionPlanner(
       if (!isSameDisk) {
         return { targetStartBytes: undefined, isAdjacentSameDisk: false };
       }
-      const partEnd = part.startBytes + part.sizeBytes;
-      const isAdjacent = gapStartBytes + gapSizeBytes === part.startBytes || gapStartBytes === partEnd;
+      const isAdjacent = isGapAdjacentToPart(gapEl);
       if (isAdjacent) {
         const merged = findMergedSelfGap(disk, node.id, part);
         const barRect = bar.getBoundingClientRect();
