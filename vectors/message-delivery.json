@@ -157,6 +157,98 @@
         "updatedAt": "2026-12-26T00:00:02Z",
         "consumedByModelStep": "   "
       }
+    },
+    {
+      "name": "failed",
+      "expect_ok": true,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "clientMessageId": "cmsg_01j9example0014",
+        "messageId": "msg_01j9example0014",
+        "deliveryState": "failed",
+        "boundRunId": null,
+        "sequenceOrdinal": null,
+        "queuePosition": null,
+        "failureReason": "transport timeout",
+        "updatedAt": "2026-12-26T00:00:04Z"
+      }
+    },
+    {
+      "name": "steering-with-null-watermark",
+      "expect_ok": true,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "clientMessageId": "cmsg_01j9example0015",
+        "messageId": "msg_01j9example0015",
+        "deliveryState": "steering",
+        "boundRunId": "run_01j9example0015",
+        "sequenceOrdinal": 10,
+        "queuePosition": null,
+        "failureReason": null,
+        "updatedAt": "2026-12-26T00:00:04Z",
+        "consumedByModelStep": null
+      }
+    },
+    {
+      "name": "queued-with-float-integer-position",
+      "expect_ok": true,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "clientMessageId": "cmsg_01j9example0016",
+        "messageId": "msg_01j9example0016",
+        "deliveryState": "queued",
+        "boundRunId": null,
+        "sequenceOrdinal": null,
+        "queuePosition": 1.0,
+        "failureReason": null,
+        "updatedAt": "2026-12-26T00:00:04Z"
+      }
+    },
+    {
+      "name": "committed-with-float-integer-ordinal",
+      "expect_ok": true,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "clientMessageId": "cmsg_01j9example0017",
+        "messageId": "msg_01j9example0017",
+        "deliveryState": "committed",
+        "boundRunId": "run_01j9example0017",
+        "sequenceOrdinal": 1.0,
+        "queuePosition": null,
+        "failureReason": null,
+        "updatedAt": "2026-12-26T00:00:04Z",
+        "consumedByModelStep": "step_3"
+      }
+    },
+    {
+      "name": "sending-with-extra-key-invalid",
+      "expect_ok": false,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "clientMessageId": "cmsg_01j9invalid0016",
+        "messageId": null,
+        "deliveryState": "sending",
+        "boundRunId": null,
+        "sequenceOrdinal": null,
+        "queuePosition": null,
+        "failureReason": null,
+        "updatedAt": "2026-12-26T00:00:00Z",
+        "unexpectedKey": true
+      }
+    },
+    {
+      "name": "sending-with-missing-key-invalid",
+      "expect_ok": false,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "clientMessageId": "cmsg_01j9invalid0017",
+        "messageId": null,
+        "deliveryState": "sending",
+        "boundRunId": null,
+        "sequenceOrdinal": null,
+        "queuePosition": null,
+        "failureReason": null
+      }
     }
   ],
   "events": [
@@ -255,6 +347,128 @@
           "failureReason": null,
           "updatedAt": "2026-12-26T00:00:05Z",
           "consumedByModelStep": null
+        }
+      }
+    },
+    {
+      "name": "steering-to-committed-with-bom-watermark-invalid",
+      "expect_ok": false,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "eventId": "evt_01j9invalid0018",
+        "clientMessageId": "cmsg_01j9invalid0018",
+        "messageId": "msg_01j9invalid0018",
+        "fromState": "steering",
+        "toState": "committed",
+        "occurredAt": "2026-12-26T00:00:05Z",
+        "envelope": {
+          "schemaVersion": "agent-foundry.message-delivery.v1",
+          "clientMessageId": "cmsg_01j9invalid0018",
+          "messageId": "msg_01j9invalid0018",
+          "deliveryState": "committed",
+          "boundRunId": "run_01j9invalid0018",
+          "sequenceOrdinal": 12,
+          "queuePosition": null,
+          "failureReason": null,
+          "updatedAt": "2026-12-26T00:00:05Z",
+          "consumedByModelStep": "\uFEFF"
+        }
+      }
+    },
+    {
+      "name": "steering-to-committed-with-nel-watermark",
+      "expect_ok": true,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "eventId": "evt_01j9example0018",
+        "clientMessageId": "cmsg_01j9example0018",
+        "messageId": "msg_01j9example0018",
+        "fromState": "steering",
+        "toState": "committed",
+        "occurredAt": "2026-12-26T00:00:05Z",
+        "envelope": {
+          "schemaVersion": "agent-foundry.message-delivery.v1",
+          "clientMessageId": "cmsg_01j9example0018",
+          "messageId": "msg_01j9example0018",
+          "deliveryState": "committed",
+          "boundRunId": "run_01j9example0018",
+          "sequenceOrdinal": 12,
+          "queuePosition": null,
+          "failureReason": null,
+          "updatedAt": "2026-12-26T00:00:05Z",
+          "consumedByModelStep": "\u0085"
+        }
+      }
+    },
+    {
+      "name": "committed-to-queued-forbidden-invalid",
+      "expect_ok": false,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "eventId": "evt_01j9invalid0019",
+        "clientMessageId": "cmsg_01j9invalid0019",
+        "messageId": "msg_01j9invalid0019",
+        "fromState": "committed",
+        "toState": "queued",
+        "occurredAt": "2026-12-26T00:00:06Z",
+        "envelope": {
+          "schemaVersion": "agent-foundry.message-delivery.v1",
+          "clientMessageId": "cmsg_01j9invalid0019",
+          "messageId": "msg_01j9invalid0019",
+          "deliveryState": "queued",
+          "boundRunId": null,
+          "sequenceOrdinal": null,
+          "queuePosition": 1,
+          "failureReason": null,
+          "updatedAt": "2026-12-26T00:00:06Z"
+        }
+      }
+    },
+    {
+      "name": "event-client-message-id-mismatch-invalid",
+      "expect_ok": false,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "eventId": "evt_01j9invalid0020",
+        "clientMessageId": "cmsg_01j9invalid0020_a",
+        "messageId": "msg_01j9invalid0020",
+        "fromState": "sending",
+        "toState": "queued",
+        "occurredAt": "2026-12-26T00:00:06Z",
+        "envelope": {
+          "schemaVersion": "agent-foundry.message-delivery.v1",
+          "clientMessageId": "cmsg_01j9invalid0020_b",
+          "messageId": "msg_01j9invalid0020",
+          "deliveryState": "queued",
+          "boundRunId": null,
+          "sequenceOrdinal": null,
+          "queuePosition": 1,
+          "failureReason": null,
+          "updatedAt": "2026-12-26T00:00:06Z"
+        }
+      }
+    },
+    {
+      "name": "event-state-mismatch-invalid",
+      "expect_ok": false,
+      "input": {
+        "schemaVersion": "agent-foundry.message-delivery.v1",
+        "eventId": "evt_01j9invalid0021",
+        "clientMessageId": "cmsg_01j9invalid0021",
+        "messageId": "msg_01j9invalid0021",
+        "fromState": "sending",
+        "toState": "queued",
+        "occurredAt": "2026-12-26T00:00:06Z",
+        "envelope": {
+          "schemaVersion": "agent-foundry.message-delivery.v1",
+          "clientMessageId": "cmsg_01j9invalid0021",
+          "messageId": "msg_01j9invalid0021",
+          "deliveryState": "failed",
+          "boundRunId": null,
+          "sequenceOrdinal": null,
+          "queuePosition": null,
+          "failureReason": "timeout",
+          "updatedAt": "2026-12-26T00:00:06Z"
         }
       }
     }

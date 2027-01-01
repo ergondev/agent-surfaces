@@ -134,11 +134,14 @@ pub const fn is_allowed_delivery_transition_v1(from_state: Option<DeliveryStateV
 }
 
 fn is_non_empty_string(value: &Value) -> Option<&str> {
-    value.as_str().filter(|s| !s.is_empty() && s.chars().any(|c| !c.is_whitespace()))
+    value.as_str().filter(|s| s.chars().any(|c| c == '\u{0085}' || !(c.is_whitespace() || c == '\u{FEFF}')))
 }
 
 fn is_safe_non_negative_int(value: &Value) -> Option<u64> {
-    value.as_u64().filter(|&n| n <= MAX_SAFE_INTEGER_U64)
+    if let Some(n) = value.as_u64() {
+        return (n <= MAX_SAFE_INTEGER_U64).then_some(n);
+    }
+    value.as_f64().filter(|f| (0.0..=MAX_SAFE_INTEGER_U64 as f64).contains(f) && f.fract() == 0.0).map(|f| f as u64)
 }
 
 fn is_queue_position(value: &Value) -> Option<u64> {
