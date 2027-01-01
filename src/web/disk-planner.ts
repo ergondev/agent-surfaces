@@ -643,10 +643,17 @@ export function renderDiskPartitionPlanner(
     return { canFit: true };
   }
 
+  function clearGapFootprints(): void {
+    for (const fp of root.querySelectorAll('.as-dp-gap-footprint')) {
+      fp.remove();
+    }
+  }
+
   function clearDropHighlights(): void {
     for (const g of root.querySelectorAll('.as-dp-drop-valid, .as-dp-drop-invalid, .is-drop-hover')) {
       g.classList.remove('as-dp-drop-valid', 'as-dp-drop-invalid', 'is-drop-hover');
     }
+    clearGapFootprints();
   }
 
   function highlightAllGaps(loc: PartitionLocation): void {
@@ -761,6 +768,15 @@ export function renderDiskPartitionPlanner(
     );
     meta.append(idGroup, capGroup);
 
+    const ruler = el(doc, 'div', 'as-dp-ruler');
+    ruler.setAttribute('aria-hidden', 'true');
+    const safeTotalBytes = Math.max(0, disk.sizeBytes);
+    for (let i = 0; i <= 4; i += 1) {
+      const tickLabel = i === 0 ? '0' : formatBytes((safeTotalBytes * i) / 4);
+      const tick = el(doc, 'span', 'as-dp-ruler-tick', tickLabel);
+      ruler.appendChild(tick);
+    }
+
     const bar = el(doc, 'div', 'as-dp-bar');
     bar.setAttribute('role', 'group');
     bar.setAttribute(
@@ -779,7 +795,7 @@ export function renderDiskPartitionPlanner(
       }
     }
 
-    row.append(meta, bar);
+    row.append(meta, ruler, bar);
     return row;
   }
 
@@ -861,6 +877,7 @@ export function renderDiskPartitionPlanner(
       if (hoveredGap && hoveredGap !== nextGap) {
         hoveredGap.classList.remove('is-drop-hover');
       }
+      clearGapFootprints();
       hoveredGap = nextGap;
       if (hoveredGap) {
         hoveredGap.classList.add('is-drop-hover');
@@ -873,16 +890,23 @@ export function renderDiskPartitionPlanner(
           dragTooltip.textContent = revealBidiControls(
             `${part.label} -> ${verdict.reason ?? 'Cannot drop here'}`,
           );
-        } else if (tNodeId !== node.id) {
-          dragTooltip.textContent = revealBidiControls(
-            `Migrate node: ${part.label} -> ${tNodeId} / ${tDiskId}`,
-          );
-        } else if (tDiskId !== disk.id) {
-          dragTooltip.textContent = revealBidiControls(
-            `Migrate disk: ${part.label} -> ${tDiskId}`,
-          );
         } else {
-          dragTooltip.textContent = revealBidiControls(`Move ${part.label} within ${disk.device}`);
+          const footprint = el(doc, 'div', 'as-dp-gap-footprint');
+          footprint.setAttribute('aria-hidden', 'true');
+          const footprintPct = gapSize > 0 ? Math.min(100, (part.sizeBytes / gapSize) * 100) : 100;
+          footprint.style.width = `${footprintPct.toFixed(2)}%`;
+          hoveredGap.appendChild(footprint);
+          if (tNodeId !== node.id) {
+            dragTooltip.textContent = revealBidiControls(
+              `Migrate node: ${part.label} -> ${tNodeId} / ${tDiskId}`,
+            );
+          } else if (tDiskId !== disk.id) {
+            dragTooltip.textContent = revealBidiControls(
+              `Migrate disk: ${part.label} -> ${tDiskId}`,
+            );
+          } else {
+            dragTooltip.textContent = revealBidiControls(`Move ${part.label} within ${disk.device}`);
+          }
         }
       } else {
         dragTooltip.textContent = revealBidiControls(
@@ -1206,6 +1230,12 @@ export function renderDiskPartitionPlanner(
       usedFill.style.width = `${usedPct.toFixed(2)}%`;
       usedFill.setAttribute('aria-hidden', 'true');
       bodyBtn.appendChild(usedFill);
+
+      const floorLine = el(doc, 'div', 'as-dp-used-floor-line');
+      floorLine.style.insetInlineStart = `${usedPct.toFixed(2)}%`;
+      floorLine.setAttribute('aria-hidden', 'true');
+      floorLine.hidden = !(part.usedBytes > 0 && part.usedBytes < part.sizeBytes);
+      bodyBtn.appendChild(floorLine);
     }
 
     const content = el(doc, 'div', 'as-dp-part-content');
@@ -1425,6 +1455,7 @@ export function renderDiskPartitionPlanner(
       const adjGapEl = sibling && sibling.classList.contains('as-dp-gap') ? (sibling as HTMLElement) : null;
       const adjGapStartSize = adjGapEl ? Number(adjGapEl.dataset['sizeBytes'] ?? '0') : 0;
       const usedFillEl = partEl.querySelector<HTMLElement>('.as-dp-used-fill');
+      const usedFloorLineEl = partEl.querySelector<HTMLElement>('.as-dp-used-floor-line');
 
       partEl.classList.add('is-resizing');
       dragTooltip.hidden = false;
@@ -1471,6 +1502,10 @@ export function renderDiskPartitionPlanner(
           if (usedFillEl && startSize > 0) {
             const usedPct = Math.min(100, (part.usedBytes / startSize) * 100);
             usedFillEl.style.width = `${usedPct.toFixed(2)}%`;
+            if (usedFloorLineEl) {
+              usedFloorLineEl.style.insetInlineStart = `${usedPct.toFixed(2)}%`;
+              usedFloorLineEl.hidden = !(part.usedBytes > 0 && part.usedBytes < startSize);
+            }
           }
           updateTooltip(moveEvent.clientX, moveEvent.clientY, startSize, startSize);
           return;
@@ -1488,6 +1523,10 @@ export function renderDiskPartitionPlanner(
         if (usedFillEl && latestSize > 0) {
           const usedPct = Math.min(100, (part.usedBytes / latestSize) * 100);
           usedFillEl.style.width = `${usedPct.toFixed(2)}%`;
+          if (usedFloorLineEl) {
+            usedFloorLineEl.style.insetInlineStart = `${usedPct.toFixed(2)}%`;
+            usedFloorLineEl.hidden = !(part.usedBytes > 0 && part.usedBytes < latestSize);
+          }
         }
         updateTooltip(moveEvent.clientX, moveEvent.clientY, latestSize, rawSize);
       };

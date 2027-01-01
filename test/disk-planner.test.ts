@@ -555,6 +555,181 @@ describe('disk-planner DOM component', () => {
     expect(section).toContain('min-width: 8px');
     expect(section).toContain('.as-dp [hidden]');
     expect(section).toContain('display: none !important');
+    expect(section).toContain('.as-dp-ruler');
+    expect(section).toContain('.as-dp-ruler-tick::after');
+    expect(section).toContain('.as-dp-used-floor-line');
+    expect(section).toContain('.as-dp-gap-footprint');
+    expect(section).toContain('--as-dp-fs-color');
+    expect(section).toContain('width: 3px');
+    expect(section).toContain('height: 20px');
+  });
+
+  it('renders Option B precision capacity tick-ruler above each disk bar', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    const disks = h.element.querySelectorAll<HTMLElement>('.as-dp-disk');
+    expect(disks).toHaveLength(3);
+
+    const d1 = disks[0]!;
+    const ruler = d1.querySelector<HTMLElement>('.as-dp-ruler')!;
+    const bar = d1.querySelector<HTMLElement>('.as-dp-bar')!;
+    expect(ruler).not.toBeNull();
+    expect(ruler.getAttribute('aria-hidden')).toBe('true');
+    expect(ruler.nextElementSibling).toBe(bar);
+
+    const ticks = Array.from(ruler.querySelectorAll<HTMLElement>('.as-dp-ruler-tick'));
+    expect(ticks).toHaveLength(5);
+    expect(ticks.map((t) => t.textContent)).toEqual([
+      '0',
+      '125 GiB',
+      '250 GiB',
+      '375 GiB',
+      '500 GiB',
+    ]);
+
+    h.destroy();
+  });
+
+  it('renders dual-tone interior fill and content-floor hairline only when partially used', () => {
+    const snap: DiskLayoutSnapshot = {
+      id: 'floor-line-test',
+      nodes: [
+        {
+          id: 'n1',
+          name: 'n1',
+          disks: [
+            {
+              id: 'd1',
+              device: '/dev/nvme0n1',
+              model: 'Generic',
+              bus: 'NVMe',
+              tableType: 'GPT',
+              sizeBytes: 400 * GIB,
+              partitions: [
+                { id: 'p-empty', label: 'Empty', fsType: 'ext4', startBytes: 0, sizeBytes: 100 * GIB, usedBytes: 0 },
+                { id: 'p-partial', label: 'Partial', fsType: 'btrfs', startBytes: 100 * GIB, sizeBytes: 100 * GIB, usedBytes: 35 * GIB },
+                { id: 'p-full', label: 'Full', fsType: 'xfs', startBytes: 200 * GIB, sizeBytes: 100 * GIB, usedBytes: 100 * GIB },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const emptyFill = h.element.querySelector<HTMLElement>('[data-partition-id="p-empty"] .as-dp-used-fill')!;
+    const emptyLine = h.element.querySelector<HTMLElement>('[data-partition-id="p-empty"] .as-dp-used-floor-line')!;
+    expect(emptyFill.style.width).toBe('0.00%');
+    expect(emptyLine.hidden).toBe(true);
+
+    const partialFill = h.element.querySelector<HTMLElement>('[data-partition-id="p-partial"] .as-dp-used-fill')!;
+    const partialLine = h.element.querySelector<HTMLElement>('[data-partition-id="p-partial"] .as-dp-used-floor-line')!;
+    expect(partialFill.style.width).toBe('35.00%');
+    expect(partialLine.hidden).toBe(false);
+    expect(partialLine.getAttribute('aria-hidden')).toBe('true');
+    expect(partialLine.style.insetInlineStart).toBe('35.00%');
+
+    const fullFill = h.element.querySelector<HTMLElement>('[data-partition-id="p-full"] .as-dp-used-fill')!;
+    const fullLine = h.element.querySelector<HTMLElement>('[data-partition-id="p-full"] .as-dp-used-floor-line')!;
+    expect(fullFill.style.width).toBe('100.00%');
+    expect(fullLine.hidden).toBe(true);
+
+    // Live resize updates both dual-tone fill and hairline position
+    const bar = h.element.querySelector<HTMLElement>('.as-dp-bar[data-disk-id="d1"]')!;
+    Object.defineProperty(bar, 'getBoundingClientRect', {
+      value: () => ({ left: 0, top: 0, right: 400, bottom: 68, width: 400, height: 68 }),
+    });
+    const fullHandle = h.element.querySelector<HTMLElement>('.as-dp-handle-right[data-partition-id="p-full"]')!;
+    fullHandle.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 7, button: 0, clientX: 300, clientY: 30, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 7, clientX: 400, clientY: 30 }));
+    expect(fullFill.style.width).toBe('50.00%');
+    expect(fullLine.hidden).toBe(false);
+    expect(fullLine.style.insetInlineStart).toBe('50.00%');
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+
+    h.destroy();
+  });
+
+  it('renders tactile resize handles only on unlocked partitions', () => {
+    const h = renderDiskPartitionPlanner(makeFixture());
+    document.body.replaceChildren(h.element);
+
+    expect(h.element.querySelectorAll('.as-dp-part[data-partition-id="p-efi"] .as-dp-handle')).toHaveLength(0);
+    expect(h.element.querySelectorAll('.as-dp-part[data-partition-id="p-root"] .as-dp-handle')).toHaveLength(2);
+    expect(h.element.querySelectorAll('.as-dp-part[data-partition-id="p-data"] .as-dp-handle')).toHaveLength(2);
+
+    h.destroy();
+  });
+
+  it('shows proportional drop footprint preview inside valid gaps and cleans up on leave/invalid/Escape/cancel/drop', () => {
+    const snap = makeFixture();
+    const h = renderDiskPartitionPlanner(snap);
+    document.body.replaceChildren(h.element);
+
+    const mockRect = (el: HTMLElement | null, left: number, top: number, right: number, bottom: number) => {
+      if (!el) return;
+      Object.defineProperty(el, 'getBoundingClientRect', {
+        configurable: true,
+        value: () => ({ left, top, right, bottom, width: right - left, height: bottom - top }),
+      });
+    };
+
+    const dataPart = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-data"]')!; // 120 GiB
+    const d2Gap = h.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d2"]')!; // 800 GiB
+    const d3Gap = h.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d3"]')!; // 50 GiB (too small for 120 GiB)
+    const d1Gaps = h.element.querySelectorAll<HTMLElement>('.as-dp-gap[data-disk-id="d1"]');
+    const d1AdjacentGap = d1Gaps[0]!; // 48 GiB adjacent to p-data -> valid, clamps footprint to 100%
+
+    mockRect(d1AdjacentGap, 100, 10, 180, 78);
+    mockRect(d2Gap, 100, 120, 600, 188);
+    mockRect(d3Gap, 100, 240, 300, 308);
+
+    // 1. Hover valid larger gap (120 / 800 = 15.00%)
+    dataPart.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 20, button: 0, clientX: 50, clientY: 40, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 20, clientX: 200, clientY: 150 }));
+    const fp1 = d2Gap.querySelector<HTMLElement>('.as-dp-gap-footprint');
+    expect(fp1).not.toBeNull();
+    expect(fp1!.getAttribute('aria-hidden')).toBe('true');
+    expect(fp1!.style.width).toBe('15.00%');
+
+    // 2. Move to smaller adjacent valid gap -> clamped to 100.00% and previous footprint removed
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 20, clientX: 120, clientY: 40 }));
+    expect(d2Gap.querySelector('.as-dp-gap-footprint')).toBeNull();
+    const fpAdj = d1AdjacentGap.querySelector<HTMLElement>('.as-dp-gap-footprint');
+    expect(fpAdj).not.toBeNull();
+    expect(fpAdj!.style.width).toBe('100.00%');
+
+    // 3. Move to invalid gap -> no footprint
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 20, clientX: 150, clientY: 260 }));
+    expect(h.element.querySelectorAll('.as-dp-gap-footprint')).toHaveLength(0);
+
+    // 4. Move back to valid gap, then leave into empty space -> footprint removed
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 20, clientX: 200, clientY: 150 }));
+    expect(d2Gap.querySelector('.as-dp-gap-footprint')).not.toBeNull();
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 20, clientX: 800, clientY: 800 }));
+    expect(h.element.querySelectorAll('.as-dp-gap-footprint')).toHaveLength(0);
+
+    // 5. Escape clears footprint
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 20, clientX: 200, clientY: 150 }));
+    expect(d2Gap.querySelector('.as-dp-gap-footprint')).not.toBeNull();
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(h.element.querySelectorAll('.as-dp-gap-footprint')).toHaveLength(0);
+
+    // 6. Drop clears footprint
+    const dataPart2 = h.element.querySelector<HTMLElement>('.as-dp-part[data-partition-id="p-data"]')!;
+    const d2Gap2 = h.element.querySelector<HTMLElement>('.as-dp-gap[data-disk-id="d2"]')!;
+    mockRect(d2Gap2, 100, 120, 600, 188);
+    dataPart2.dispatchEvent(new PointerEvent('pointerdown', { pointerId: 21, button: 0, clientX: 50, clientY: 40, bubbles: true }));
+    window.dispatchEvent(new PointerEvent('pointermove', { pointerId: 21, clientX: 200, clientY: 150 }));
+    expect(d2Gap2.querySelector('.as-dp-gap-footprint')).not.toBeNull();
+    window.dispatchEvent(new PointerEvent('pointerup', { pointerId: 21, clientX: 200, clientY: 150 }));
+    expect(h.element.querySelectorAll('.as-dp-gap-footprint')).toHaveLength(0);
+    expect(h.getState().operations).toHaveLength(1);
+
+    h.destroy();
   });
 });
 
