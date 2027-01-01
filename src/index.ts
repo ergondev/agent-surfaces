@@ -74,12 +74,14 @@ export type {
 } from './web/document-preview.js';
 
 export {
+  SIDEBAR_COUNTS_ATTR,
   SIDEBAR_INDICATOR_ATTR,
-  SIDEBAR_INDICATOR_MODES,
-  applySidebarIndicatorMode,
-  normalizeSidebarIndicatorMode,
+  SIDEBAR_INDICATOR_POSITIONS,
+  applySidebarCountsVisibility,
+  applySidebarIndicatorPosition,
+  normalizeSidebarIndicatorPosition,
 } from './web/sidebar-indicator.js';
-export type { SidebarIndicatorMode } from './web/sidebar-indicator.js';
+export type { SidebarIndicatorPosition } from './web/sidebar-indicator.js';
 export {
   createStatusViewRenderer,
   getStatusViewCss,

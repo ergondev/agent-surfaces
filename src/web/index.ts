@@ -25,12 +25,14 @@ export { normalizeTone, resolveStatusMeta, shapeOfState } from './statuses.js';
 export { createStatusMarkSvg } from './status-mark.js';
 export type { ResolvedStatusMeta, StatusShape } from './statuses.js';
 export {
+  SIDEBAR_COUNTS_ATTR,
   SIDEBAR_INDICATOR_ATTR,
-  SIDEBAR_INDICATOR_MODES,
-  applySidebarIndicatorMode,
-  normalizeSidebarIndicatorMode,
+  SIDEBAR_INDICATOR_POSITIONS,
+  applySidebarCountsVisibility,
+  applySidebarIndicatorPosition,
+  normalizeSidebarIndicatorPosition,
 } from './sidebar-indicator.js';
-export type { SidebarIndicatorMode } from './sidebar-indicator.js';
+export type { SidebarIndicatorPosition } from './sidebar-indicator.js';
 
 export { ICON_PATHS, createSvgIcon, lookupIconPath } from './icons.js';
 export { renderSafeMarkdown } from './markdown.js';
