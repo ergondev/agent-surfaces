@@ -87,8 +87,11 @@ export type {
   UnallocatedGap,
 };
 
+export type DiskPlannerSurface = 'card' | 'plain';
+
 export interface DiskPlannerOptions {
   readonly doc?: Document;
+  readonly surface?: DiskPlannerSurface;
   readonly showUsedOverlay?: boolean;
   readonly allowCrossNode?: boolean;
   readonly readOnly?: boolean;
@@ -98,6 +101,7 @@ export interface DiskPlannerOptions {
   readonly heading?: string;
   readonly onChange?: (state: DiskPlannerState) => void;
   readonly onExportPlan?: (plan: DiskPlanExport) => void;
+  readonly onApply?: (plan: DiskPlanExport) => void | Promise<void>;
 }
 
 export interface DiskPlannerHandle {
@@ -112,6 +116,7 @@ export interface DiskPlannerHandle {
   redo(): boolean;
   reset(): void;
   exportPlan(): DiskPlanExport;
+  applyPlan(): Promise<DiskPlanExport | null>;
   destroy(): void;
 }
 
@@ -221,6 +226,7 @@ export function renderDiskPartitionPlanner(
   }
   const win = doc.defaultView ?? globalThis;
 
+  let surface: DiskPlannerSurface = options.surface === 'plain' ? 'plain' : 'card';
   let showUsedOverlay = options.showUsedOverlay ?? true;
   let allowCrossNode = options.allowCrossNode ?? true;
   let readOnly = options.readOnly ?? false;
@@ -229,6 +235,7 @@ export function renderDiskPartitionPlanner(
   let heading = options.heading ?? 'Disk & Partition Planner';
   let onChange = options.onChange;
   let onExportPlan = options.onExportPlan;
+  let onApply = options.onApply;
 
   let initialSnapshot = cloneSnapshot(initialInput);
   let currentSnapshot = cloneSnapshot(initialInput);
@@ -242,6 +249,9 @@ export function renderDiskPartitionPlanner(
   let lastValidation: DiskPlanValidation | null = null;
   let exportFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
   let exportFeedbackText = '';
+  let applyFeedbackTimer: ReturnType<typeof setTimeout> | null = null;
+  let applyFeedbackText = '';
+  let isApplying = false;
   let activeDragCleanup: (() => void) | null = null;
   let activeDragPointerId: number | null = null;
   let suppressNextClick = false;
@@ -302,7 +312,7 @@ export function renderDiskPartitionPlanner(
       );
       if (target && (target as HTMLButtonElement).disabled) {
         // When a button becomes disabled after acting (e.g. Undo exhausted), fall back cleanly.
-        const fallbacks = ['redo', 'undo', 'reset', 'copy'];
+        const fallbacks = ['redo', 'undo', 'reset', 'apply', 'copy'];
         target = null;
         for (const name of fallbacks) {
           const candidate = root.querySelector<HTMLButtonElement>(
@@ -319,6 +329,7 @@ export function renderDiskPartitionPlanner(
   }
 
   const root = el(doc, 'section', 'as-root as-dp');
+  root.dataset['surface'] = surface;
   if (options.className) {
     for (const cls of options.className.split(/\s+/).filter(Boolean)) {
       root.classList.add(cls);
@@ -552,6 +563,53 @@ export function renderDiskPartitionPlanner(
       const focusKey = captureFocusKey();
       renderFooter();
       restoreFocusKey(focusKey);
+    }
+  }
+
+  function setApplyFeedback(text: string): void {
+    applyFeedbackText = text;
+    if (applyFeedbackTimer) {
+      clearTimeout(applyFeedbackTimer);
+    }
+    applyFeedbackTimer = setTimeout(() => {
+      applyFeedbackText = '';
+      if (!destroyed) {
+        const focusKey = captureFocusKey();
+        renderFooter();
+        restoreFocusKey(focusKey);
+      }
+    }, 2500);
+    if (!destroyed) {
+      const focusKey = captureFocusKey();
+      renderFooter();
+      restoreFocusKey(focusKey);
+    }
+  }
+
+  async function applyPlan(): Promise<DiskPlanExport | null> {
+    if (readOnly || isApplying || operations.length === 0) {
+      return null;
+    }
+    const plan = buildDiskPlanExport(initialSnapshot, currentSnapshot, operations);
+    const label = `${plan.operationCount} ${plan.operationCount === 1 ? 'op' : 'ops'}`;
+    if (!onApply) {
+      setApplyFeedback(`Applied (${label})`);
+      announce(`Applied plan with ${plan.operationCount} pending operations.`);
+      return plan;
+    }
+    isApplying = true;
+    renderFooter();
+    try {
+      await onApply(plan);
+      isApplying = false;
+      setApplyFeedback(`Applied (${label})`);
+      announce(`Applied plan with ${plan.operationCount} pending operations.`);
+      return plan;
+    } catch {
+      isApplying = false;
+      setApplyFeedback('Apply failed');
+      announce('Failed to apply planned operations.');
+      return null;
     }
   }
 
@@ -1691,8 +1749,26 @@ export function renderDiskPartitionPlanner(
         onClick: () => exportPlan(),
       },
     );
+    const applyLabel = isApplying ? 'Applying…' : (applyFeedbackText || 'Apply');
+    const applyBtn = makeButton(
+      doc,
+      applyLabel,
+      'as-dp-btn as-dp-btn-primary',
+      {
+        icon: 'check',
+        action: 'apply',
+        disabled: readOnly || isApplying || operations.length === 0,
+        ariaLabel:
+          operations.length === 0
+            ? 'Apply planned operations (no pending operations)'
+            : `Apply ${operations.length} pending ${operations.length === 1 ? 'operation' : 'operations'}`,
+        onClick: () => {
+          void applyPlan();
+        },
+      },
+    );
 
-    actions.append(undoBtn, redoBtn, resetBtn, copyBtn);
+    actions.append(undoBtn, redoBtn, resetBtn, copyBtn, applyBtn);
     bar.append(status, actions);
     footerEl.appendChild(bar);
 
@@ -1747,6 +1823,10 @@ export function renderDiskPartitionPlanner(
     update(nextSnapshot: DiskLayoutSnapshot, nextOptions?: Partial<DiskPlannerOptions>): void {
       activeDragCleanup?.();
       if (nextOptions) {
+        if (nextOptions.surface !== undefined) {
+          surface = nextOptions.surface === 'plain' ? 'plain' : 'card';
+          root.dataset['surface'] = surface;
+        }
         if (nextOptions.showUsedOverlay !== undefined) showUsedOverlay = nextOptions.showUsedOverlay;
         if (nextOptions.allowCrossNode !== undefined) allowCrossNode = nextOptions.allowCrossNode;
         if (nextOptions.readOnly !== undefined) readOnly = nextOptions.readOnly;
@@ -1758,6 +1838,7 @@ export function renderDiskPartitionPlanner(
         }
         if (nextOptions.onChange !== undefined) onChange = nextOptions.onChange;
         if (nextOptions.onExportPlan !== undefined) onExportPlan = nextOptions.onExportPlan;
+        if (nextOptions.onApply !== undefined) onApply = nextOptions.onApply;
       }
       initialSnapshot = cloneSnapshot(nextSnapshot);
       currentSnapshot = cloneSnapshot(nextSnapshot);
@@ -1780,12 +1861,17 @@ export function renderDiskPartitionPlanner(
     redo,
     reset,
     exportPlan,
+    applyPlan,
     destroy(): void {
       destroyed = true;
       activeDragCleanup?.();
       if (exportFeedbackTimer) {
         clearTimeout(exportFeedbackTimer);
         exportFeedbackTimer = null;
+      }
+      if (applyFeedbackTimer) {
+        clearTimeout(applyFeedbackTimer);
+        applyFeedbackTimer = null;
       }
       root.remove();
     },

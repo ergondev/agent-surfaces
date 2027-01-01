@@ -200,6 +200,7 @@ export type {
   DiskPlanValidationCode,
   DiskPlannerHandle,
   DiskPlannerOptions,
+  DiskPlannerSurface,
   DiskPlannerState,
   DiskSegment,
   DiskTotals,
