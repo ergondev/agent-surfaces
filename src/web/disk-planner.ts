@@ -142,6 +142,18 @@ const FS_TONE_CLASS: Readonly<Record<string, string>> = {
 const DRAG_THRESHOLD_PX = 4;
 const SAME_DISK_DRAG_MARGIN_PX = 12;
 
+let diskPlannerInstanceSeq = 0;
+
+function isRtlElement(node: HTMLElement): boolean {
+  const view = node.ownerDocument.defaultView;
+  if (view && typeof view.getComputedStyle === 'function') {
+    if (view.getComputedStyle(node).direction === 'rtl') {
+      return true;
+    }
+  }
+  return node.closest('[dir="rtl"]') !== null;
+}
+
 function el<K extends keyof HTMLElementTagNameMap>(
   doc: Document,
   tag: K,
@@ -227,6 +239,8 @@ export function renderDiskPartitionPlanner(
   }
   const win = doc.defaultView ?? globalThis;
 
+  const instanceId = ++diskPlannerInstanceSeq;
+  const pendingOpsPanelId = `as-dp-pending-ops-panel-${instanceId}`;
   let surface: DiskPlannerSurface = options.surface === 'plain' ? 'plain' : 'card';
   let showUsedOverlay = options.showUsedOverlay ?? true;
   let allowCrossNode = options.allowCrossNode ?? true;
@@ -317,11 +331,12 @@ export function renderDiskPartitionPlanner(
       target = root.querySelector<HTMLElement>(
         `[data-dp-action="${cssEscape(key.action)}"]`,
       );
-      if (target && (target as HTMLButtonElement).disabled) {
-        // When a button becomes disabled after acting (e.g. Undo exhausted or Apply committed), fall back cleanly.
+      if (!target || (target as HTMLButtonElement).disabled) {
+        // When a button becomes disabled or removed (e.g. Undo exhausted, Apply committed,
+        // or update({ readOnly: true })), fall back cleanly to a remaining focusable control.
         const fallbacks = key.action === 'apply'
           ? ['copy', 'reset', 'undo', 'redo']
-          : ['redo', 'undo', 'reset', 'copy', 'apply'];
+          : ['copy', 'redo', 'undo', 'reset', 'apply'];
         target = null;
         for (const name of fallbacks) {
           const candidate = root.querySelector<HTMLButtonElement>(
@@ -333,11 +348,17 @@ export function renderDiskPartitionPlanner(
           }
         }
         if (!target) {
-          target = root.querySelector<HTMLElement>('.as-dp-pending-toggle') ?? root;
+          target =
+            root.querySelector<HTMLElement>('.as-dp-pending-toggle') ??
+            root.querySelector<HTMLElement>('.as-dp-part-body:not([disabled])');
         }
       }
     } else if (key.kind === 'pending-toggle') {
-      target = root.querySelector<HTMLElement>('.as-dp-pending-toggle') ?? root;
+      target =
+        root.querySelector<HTMLElement>('.as-dp-pending-toggle') ??
+        root.querySelector<HTMLButtonElement>('[data-dp-action="copy"]:not([disabled])') ??
+        root.querySelector<HTMLElement>('.as-dp-part-body:not([disabled])') ??
+        root.querySelector<HTMLElement>('button:not([disabled])');
     }
     target?.focus();
   }
@@ -903,14 +924,11 @@ export function renderDiskPartitionPlanner(
       el(doc, 'span', 'as-dp-disk-model', disk.model),
     );
     const capGroup = el(doc, 'div', 'as-dp-disk-cap');
-    capGroup.append(
-      el(
-        doc,
-        'span',
-        'as-dp-num as-dp-num-free',
-        `${formatBytes(totals.freeBytes)} / ${formatBytes(totals.totalBytes)} free`,
-      ),
-    );
+    const capSpan = el(doc, 'span', 'as-dp-num as-dp-num-free');
+    const freeBdi = el(doc, 'bdi', undefined, formatBytes(totals.freeBytes));
+    const totalBdi = el(doc, 'bdi', undefined, formatBytes(totals.totalBytes));
+    capSpan.append(freeBdi, doc.createTextNode(' / '), totalBdi, doc.createTextNode(' free'));
+    capGroup.append(capSpan);
     meta.append(idGroup, capGroup);
 
     const ruler = el(doc, 'div', 'as-dp-ruler');
@@ -1013,9 +1031,19 @@ export function renderDiskPartitionPlanner(
     let dragging = false;
     let isOffDisk = false;
     let hoveredGap: HTMLElement | null = null;
+    let isSliding = false;
     let slideTargetStartBytes: number | null = null;
+    const isRtl = isRtlElement(bar);
+    const dirSign = isRtl ? -1 : 1;
 
     const mergedSelfGap = findMergedSelfGap(disk, node.id, part);
+
+    const isGapAdjacentToPart = (gapEl: HTMLElement): boolean => {
+      const gapStartBytes = Number(gapEl.dataset['startBytes'] ?? '0');
+      const gapSizeBytes = Number(gapEl.dataset['sizeBytes'] ?? '0');
+      const partEnd = part.startBytes + part.sizeBytes;
+      return gapStartBytes + gapSizeBytes === part.startBytes || gapStartBytes === partEnd;
+    };
 
     const isPointerWithinSameDisk = (clientY: number): boolean => {
       const barRect = bar.getBoundingClientRect();
@@ -1068,7 +1096,7 @@ export function renderDiskPartitionPlanner(
         const merged = findMergedSelfGap(disk, node.id, part);
         const barRect = bar.getBoundingClientRect();
         if (merged && barRect.width > 0) {
-          const dx = clientX - startX;
+          const dx = (clientX - startX) * dirSign;
           const bytesPerPx = disk.sizeBytes / barRect.width;
           return {
             targetStartBytes: Math.max(
@@ -1090,7 +1118,10 @@ export function renderDiskPartitionPlanner(
       if (gapSizeBytes >= part.sizeBytes) {
         const gapRect = gapEl.getBoundingClientRect();
         if (gapRect.width > 0) {
-          const ratio = Math.max(0, Math.min(1, (clientX - gapRect.left) / gapRect.width));
+          const rawRatio = isRtl
+            ? (gapRect.right - clientX) / gapRect.width
+            : (clientX - gapRect.left) / gapRect.width;
+          const ratio = Math.max(0, Math.min(1, rawRatio));
           const maxOffset = Math.max(0, gapSizeBytes - part.sizeBytes);
           return {
             targetStartBytes: gapStartBytes + ratio * maxOffset,
@@ -1124,8 +1155,6 @@ export function renderDiskPartitionPlanner(
       }
 
       if (!isOffDisk) {
-        // In-drive slide-drag mode: visually slide horizontally within adjacent free space
-        // on the current drive without activating cross-drive drop targets.
         const rawGap = findGapAtPoint(clientX, clientY);
         const sameDiskGap =
           rawGap &&
@@ -1139,17 +1168,47 @@ export function renderDiskPartitionPlanner(
         clearGapFootprints();
         hoveredGap = sameDiskGap;
 
-        let clampedPx = 0;
+        const isNonAdjacentSameDiskGap = sameDiskGap !== null && !isGapAdjacentToPart(sameDiskGap);
+        isSliding = false;
         slideTargetStartBytes = null;
-        if (mergedSelfGap && mergedSelfGap.sizeBytes > part.sizeBytes && barRect.width > 0) {
-          const dx = clientX - startX;
+
+        if (isNonAdjacentSameDiskGap && sameDiskGap) {
+          // Pointer is over a non-adjacent gap on the same drive: use footprint + move preview.
+          clearSlideTransform();
+          sameDiskGap.classList.add('is-drop-hover');
+          const gapStart = Number(sameDiskGap.dataset['startBytes'] ?? '0');
+          const gapSize = Number(sameDiskGap.dataset['sizeBytes'] ?? '0');
+          const verdict = evaluateGapDrop(loc, node.id, disk.id, gapStart, gapSize);
+          if (verdict.canFit) {
+            const footprint = el(doc, 'div', 'as-dp-gap-footprint');
+            footprint.setAttribute('aria-hidden', 'true');
+            const { targetStartBytes } = computeGapDropStartBytes(sameDiskGap, clientX);
+            let leftPct = 0;
+            const footprintPct = gapSize > 0 ? Math.min(100, (part.sizeBytes / gapSize) * 100) : 100;
+            if (gapSize > 0 && targetStartBytes !== undefined) {
+              leftPct = Math.max(0, Math.min(100, ((targetStartBytes - gapStart) / gapSize) * 100));
+            }
+            footprint.style.insetInlineStart = `${leftPct.toFixed(2)}%`;
+            footprint.style.width = `${Math.min(100 - leftPct, footprintPct).toFixed(2)}%`;
+            sameDiskGap.appendChild(footprint);
+            dragTooltip.textContent = revealBidiControls(`Move ${part.label} within ${disk.device}`);
+          } else {
+            dragTooltip.textContent = revealBidiControls(
+              `${part.label} -> ${verdict.reason ?? 'Cannot drop here'}`,
+            );
+          }
+        } else if (mergedSelfGap && mergedSelfGap.sizeBytes > part.sizeBytes && barRect.width > 0) {
+          // In-drive slide-drag mode: visually slide horizontally within adjacent free space
+          // on the current drive without activating cross-drive drop targets.
+          const dx = (clientX - startX) * dirSign;
           const bytesPerPx = disk.sizeBytes / barRect.width;
           const targetStart = Math.max(
             mergedSelfGap.startBytes,
             Math.min(part.startBytes + dx * bytesPerPx, mergedSelfGap.endBytes - part.sizeBytes),
           );
+          isSliding = true;
           slideTargetStartBytes = targetStart;
-          clampedPx = (targetStart - part.startBytes) / bytesPerPx;
+          const clampedPx = ((targetStart - part.startBytes) / bytesPerPx) * dirSign;
           partEl.classList.add('is-sliding');
           partEl.style.transform = `translateX(${clampedPx.toFixed(1)}px)`;
           dragTooltip.textContent = revealBidiControls(
@@ -1287,6 +1346,7 @@ export function renderDiskPartitionPlanner(
       }
       const wasDragging = dragging;
       const endedOffDisk = isOffDisk;
+      const wasSliding = isSliding;
       const finalSlideStart = slideTargetStartBytes;
       const rawTargetGap = wasDragging
         ? (findGapAtPoint(upEvent.clientX, upEvent.clientY) ?? hoveredGap)
@@ -1309,14 +1369,19 @@ export function renderDiskPartitionPlanner(
         suppressNextClick = false;
       }, 0);
 
-      if (!endedOffDisk && finalSlideStart !== null && Math.round(finalSlideStart) !== part.startBytes) {
-        movePartition({
-          partitionId: part.id,
-          targetNodeId: node.id,
-          targetDiskId: disk.id,
-          targetStartBytes: finalSlideStart,
-          allowCrossNode,
-        });
+      if (!endedOffDisk && wasSliding) {
+        // Commit only what slide preview showed; if clamped at unchanged start, commit nothing.
+        if (finalSlideStart !== null && Math.round(finalSlideStart) !== part.startBytes) {
+          movePartition({
+            partitionId: part.id,
+            targetNodeId: node.id,
+            targetDiskId: disk.id,
+            targetStartBytes: finalSlideStart,
+            allowCrossNode,
+          });
+          return;
+        }
+        render();
         return;
       }
 
@@ -1331,7 +1396,7 @@ export function renderDiskPartitionPlanner(
           upEvent.clientX <= barRect.right;
         const merged = overOwnBar ? findMergedSelfGap(disk, node.id, part) : null;
         if (merged && merged.sizeBytes > part.sizeBytes) {
-          const dx = upEvent.clientX - startX;
+          const dx = (upEvent.clientX - startX) * dirSign;
           const bytesPerPx = disk.sizeBytes / barRect.width;
           const targetStartBytes = Math.max(
             merged.startBytes,
@@ -1999,7 +2064,7 @@ export function renderDiskPartitionPlanner(
       const toggleBtn = el(doc, 'button', 'as-dp-pending-toggle');
       toggleBtn.type = 'button';
       toggleBtn.setAttribute('aria-expanded', String(opsExpanded));
-      const listId = 'as-dp-pending-ops-panel';
+      const listId = pendingOpsPanelId;
       toggleBtn.setAttribute('aria-controls', listId);
       const chevronWrap = el(doc, 'span', 'as-dp-pending-chevron');
       chevronWrap.setAttribute('aria-hidden', 'true');

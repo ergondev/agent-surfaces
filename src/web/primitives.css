@@ -4909,6 +4909,12 @@
   overflow-x: clip;
 }
 
+@media (max-width: 480px) {
+  .as-dp-disk {
+    padding: var(--as-space-2) var(--as-space-2);
+  }
+}
+
 .as-dp-disk-meta {
   display: flex;
   flex-wrap: wrap;
@@ -5351,6 +5357,10 @@
   font-size: 11px;
   font-weight: var(--as-font-weight-medium);
   color: var(--as-text-muted);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .as-dp-gap.as-dp-drop-valid.is-drop-hover .as-dp-gap-title {
