@@ -4848,7 +4848,15 @@
   transform: translateX(-100%);
 }
 
-:dir(rtl) .as-dp-ruler-tick-end {
+.as-dp-ruler-tick:dir(rtl) {
+  transform: translateX(50%);
+}
+
+.as-dp-ruler-tick-start:dir(rtl) {
+  transform: none;
+}
+
+.as-dp-ruler-tick-end:dir(rtl) {
   transform: translateX(100%);
 }
 
@@ -5088,7 +5096,7 @@
   inset-inline-end: 0;
 }
 
-.as-dp-part:hover .as-dp-handle::after {
+:where(.as-dp-part:hover) .as-dp-handle::after {
   background: var(--as-text-primary);
   opacity: 0.82;
 }
