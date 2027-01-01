@@ -299,13 +299,30 @@ describe('workspace shell controls', () => {
     expect(projectsTitle?.querySelector('.as-icon, svg, button')).toBeNull();
     expect(projectsSection?.querySelector('.side-group')).toBeNull();
 
-    const sectionButtons = [...root.querySelectorAll<HTMLButtonElement>('.side-group, .side-project-row')];
-    expect(sectionButtons.length).toBeGreaterThanOrEqual(6);
-    for (const btn of sectionButtons) {
+    const groupButtons = [...root.querySelectorAll<HTMLButtonElement>('.side-group')];
+    expect(groupButtons.map((btn) => btn.querySelector('.side-group-label')?.textContent)).toEqual([
+      'Priority',
+      'Snoozed',
+      'Settled',
+    ]);
+    for (const btn of groupButtons) {
+      expect(btn.classList.contains('as-sb-toggle')).toBe(true);
+      // Group labels sit flush left (no leading hover-swap icon/chevron).
+      expect(btn.firstElementChild?.classList.contains('side-group-label')).toBe(true);
+      expect(btn.querySelector('.side-lead-swap')).toBeNull();
+      // Trailing chevron sits on the right (after label and count).
+      const chevron = btn.lastElementChild;
+      expect(chevron?.classList.contains('side-group-chevron')).toBe(true);
+      expect(chevron?.querySelector('.as-icon')).not.toBeNull();
+    }
+
+    const projectButtons = [...root.querySelectorAll<HTMLButtonElement>('.side-project-row')];
+    expect(projectButtons.length).toBe(3);
+    for (const btn of projectButtons) {
       expect(btn.classList.contains('as-sb-toggle')).toBe(true);
       const swap = btn.firstElementChild;
       expect(swap?.classList.contains('side-lead-swap')).toBe(true);
-      expect(swap?.querySelector('.side-lead-icon .as-icon, .side-lead-icon .side-project-icon')).not.toBeNull();
+      expect(swap?.querySelector('.side-lead-icon .side-project-icon')).not.toBeNull();
       expect(swap?.querySelector('.side-lead-chevron .as-icon')).not.toBeNull();
       // Last element should never be a chevron icon.
       expect(btn.lastElementChild?.classList.contains('as-icon')).toBe(false);
@@ -409,11 +426,9 @@ describe('workspace shell controls', () => {
     expect(primitives).toMatch(/\.as-sb-ind\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
     expect(primitives).not.toMatch(/\.as-sb-ind\s*\{[^}]*(?<!min-)width:\s*16px;/s);
     expect(primitives).toMatch(/\.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-sidebar,\s*var\(--as-bg-subtle\)\);/s);
-    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-2px;\s*\}/s);
-    expect(primitives).not.toContain('margin-inline-start: -5px');
-    expect(primitives).not.toContain('margin-inline-start: -4px');
+    expect(primitives).toMatch(/\.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-6px;\s*\}/s);
     expect(primitives).toContain('[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon');
-    expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*1px;\s*\}/s);
+    expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-4px;\s*\}/s);
     expect(primitives).toMatch(/\[data-as-sidebar-indicator-style="dots"\] \.as-sb-ind \.as-mark\[data-shape='check'\],[\s\S]*?background:\s*transparent;/);
     expect(primitives).toContain('[data-as-sidebar-indicator-stack="single"] .as-sb-attn-stack');
     expect(primitives).toMatch(/\[data-as-sidebar-indicator="right"\] \.as-sb-left-slot \.as-sb-ind\s*\{[^}]*display:\s*none;/s);
@@ -428,12 +443,13 @@ describe('workspace shell controls', () => {
     expect(surfaces).toMatch(/\.side \.side-title\s*\{[^}]*flex:\s*1 1 0;[^}]*min-width:\s*0;/s);
     expect(surfaces).toMatch(/\.side \.side-ind-left\s*\{[^}]*min-width:\s*16px;[^}]*height:\s*16px;[^}]*flex:\s*0 0 auto;/s);
     expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\{[^}]*background:\s*var\(--as-bg-subtle\);/s);
-    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-2px;\s*\}/s);
-    expect(surfaces).not.toContain('margin-inline-start: -5px');
-    expect(surfaces).not.toContain('margin-inline-start: -4px');
-    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*1px;\s*\}/s);
+    expect(surfaces).toMatch(/\.side \.as-sb-attn-icon\s*\+\s*\.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-6px;\s*\}/s);
+    expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-attn-icon \+ \.as-sb-attn-icon\s*\{\s*margin-inline-start:\s*-4px;\s*\}/s);
     expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator-style="dots"\] \.as-sb-ind \.as-mark\[data-shape='check'\],[\s\S]*?background:\s*transparent;/);
     expect(surfaces).toMatch(/\.side\[data-as-sidebar-indicator="left"\] \.side-project-threads \.side-left\s*\{\s*min-width:\s*16px;\s*width:\s*auto;\s*flex:\s*0 0 auto;/s);
+    expect(surfaces).not.toMatch(/\.side :is\([^)]*\.side-group:hover[^)]*\)/);
+    expect(surfaces).toMatch(/\.side \.side-group:hover\s*\{[^}]*background:\s*transparent;/s);
+    expect(surfaces).toMatch(/\.side \.side-group-chevron\s*\{[^}]*margin-inline-start:\s*auto;/s);
     expect(surfaces).toMatch(/\.side \.side-section-title\s*\{[^}]*font-size:\s*11px;[^}]*color:\s*var\(--as-text-muted\);[^}]*cursor:\s*default;/s);
     expect(surfaces).toMatch(/\.side \.side-section-title:hover\s*\{[^}]*background:\s*transparent;/s);
     expect(surfaces).toContain('.side[data-as-sidebar-indicator-style="dots"] .as-sb-attn-icon');

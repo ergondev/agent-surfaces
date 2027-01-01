@@ -365,9 +365,9 @@ export class ThreadList {
           'aria-expanded': expanded,
           onclick: () => this.toggle(name),
         },
-        this.leadSwap(GROUPS[name], expanded),
         h('span', { class: 'side-group-label' }, name),
-        h('span', { class: 'side-count as-sb-badge' }, threads.length)),
+        h('span', { class: 'side-count as-sb-badge' }, threads.length),
+        h('span', { class: 'side-group-chevron', 'aria-hidden': 'true' }, icon(expanded ? 'chevron-down' : 'chevron-right'))),
         body,
       );
     };
